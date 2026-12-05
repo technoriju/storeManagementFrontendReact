@@ -339,7 +339,9 @@ class StockRepository {
           numProductId,
           product?.name || 'Product',
           product?.sku || '',
-          `ADJUSTMENT_${payload.adjustmentType}`,
+          payload.adjustmentType === 'SUBTRACT'
+            ? 'ADJUSTMENT_SUB'
+            : `ADJUSTMENT_${payload.adjustmentType}`,
           Math.abs(newStock - prevStock),
           prevStock,
           newStock,

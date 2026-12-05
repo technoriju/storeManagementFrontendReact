@@ -132,6 +132,46 @@ describe('StockRepository', () => {
   });
 
   describe('adjustStock', () => {
+    it('should add count and send matching backend payload', async () => {
+      (db.execute as jest.Mock)
+        .mockResolvedValueOnce({
+          rows: [{ id: 1, name: 'T-Shirt', sku: 'TS-01', stockQuantity: 20 }],
+        })
+        .mockResolvedValueOnce({ rowsAffected: 1 })
+        .mockResolvedValueOnce({ insertId: 1 });
+      (apiClient.post as jest.Mock).mockResolvedValue({
+        data: { success: true, newStock: 27 },
+      });
+
+      const result = await stockRepository.adjustStock({
+        productId: 1,
+        adjustmentType: 'ADD',
+        quantity: 7,
+        reason: 'Found stock',
+        notes: 'Audit note',
+      });
+
+      expect(db.execute).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE products SET stockQuantity = ?'),
+        expect.arrayContaining([27, 1]),
+      );
+      expect(db.execute).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO stock_transactions'),
+        expect.arrayContaining([1, 'ADJUSTMENT_ADD', 7, 20, 27]),
+      );
+      expect(apiClient.post).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          productId: 1,
+          adjustmentType: 'ADD',
+          quantity: 7,
+          reason: 'Found stock',
+          notes: 'Audit note',
+        }),
+      );
+      expect(result.newStock).toBe(27);
+    });
+
     it('should set exact count when adjustmentType is SET', async () => {
       (db.execute as jest.Mock)
         .mockResolvedValueOnce({
@@ -182,5 +222,31 @@ describe('StockRepository', () => {
         expect.arrayContaining([15, 1]), // 20 - 5 = 15
       );
     });
+
+    it('should never make local stock negative when subtracting too much', async () => {
+      (db.execute as jest.Mock)
+        .mockResolvedValueOnce({
+          rows: [{ id: 1, name: 'T-Shirt', sku: 'TS-01', stockQuantity: 3 }],
+        })
+        .mockResolvedValueOnce({ rowsAffected: 1 })
+        .mockResolvedValueOnce({ insertId: 1 });
+      (apiClient.post as jest.Mock).mockResolvedValue({ data: { success: true } });
+
+      await stockRepository.adjustStock({
+        productId: 1,
+        adjustmentType: 'SUBTRACT',
+        quantity: 10,
+      });
+
+      expect(db.execute).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE products SET stockQuantity = ?'),
+        expect.arrayContaining([0, 1]),
+      );
+      expect(db.execute).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO stock_transactions'),
+        expect.arrayContaining([1, 'ADJUSTMENT_SUB', 3, 3, 0]),
+      );
+    });
+
   });
 });
