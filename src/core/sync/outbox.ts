@@ -1,6 +1,9 @@
 import { db } from '../database/db';
 
 
+/** After this many failed attempts an item stays FAILED and is no longer retried automatically. */
+export const MAX_TOTAL_ATTEMPTS = 10;
+
 export type OutboxOperation = 'CREATE' | 'UPDATE' | 'DELETE';
 export type OutboxStatus = 'PENDING' | 'IN_FLIGHT' | 'FAILED';
 
@@ -54,8 +57,9 @@ export const outboxRepo = {
 
   getPendingItems: async (limit: number = 50): Promise<OutboxItem[]> => {
     const res = await db.execute(
-      `SELECT * FROM outbox WHERE status IN ('PENDING', 'FAILED') ORDER BY createdAt ASC LIMIT ?`,
-      [limit]
+      // FAILED items are retried a bounded number of times (MAX_TOTAL_ATTEMPTS) instead of forever
+      `SELECT * FROM outbox WHERE status = 'PENDING' OR (status = 'FAILED' AND retryCount < ?) ORDER BY createdAt ASC LIMIT ?`,
+      [MAX_TOTAL_ATTEMPTS, limit]
     );
     return (res.rows as unknown as OutboxItem[]) || [];
   },

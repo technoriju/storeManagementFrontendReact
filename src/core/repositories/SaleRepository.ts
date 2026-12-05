@@ -488,9 +488,15 @@ export class SaleRepository extends BaseRepository<Sale> {
         }
       }
       const effDate = getLocalDateString(entity.date);
+      // Use the warehouse/branch/payment method chosen for the sale when the entity carries them.
+      // When unknown, omit the ids so the server applies its default instead of forcing id 1.
+      const entityWarehouseId = Number((entity as any).warehouseId);
+      const entityBranchId = Number((entity as any).branchId);
       const apiPayload = {
-        branchId: 1,
-        warehouseId: 1,
+        branchId: entityBranchId > 0 ? entityBranchId : undefined,
+        warehouseId: entityWarehouseId > 0 ? entityWarehouseId : undefined,
+        // Stable idempotency key: a retried sync can never create the same sale twice
+        clientRequestId: `sale:${entity.invoiceNumber || entity.reference || entity.id}:${entity.id}`,
         customerId,
         invoiceNumber: entity.invoiceNumber || entity.reference || `INV-${entity.id}`,
         saleDate: `${effDate}T12:00:00.000Z`,
@@ -501,7 +507,7 @@ export class SaleRepository extends BaseRepository<Sale> {
         shipping: Number(entity.shipping || 0),
         grandTotal: Number(entity.total || 0),
         paymentAmount: Number(entity.paid || 0),
-        paymentMethod: 'CASH',
+        paymentMethod: String((entity as any).paymentMethod || 'CASH').toUpperCase(),
         paid: Number(entity.paid || 0),
         due: Number(entity.due || 0),
         previousDue: Number(entity.previousDue || 0),

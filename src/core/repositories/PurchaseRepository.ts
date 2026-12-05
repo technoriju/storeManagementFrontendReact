@@ -260,9 +260,11 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         } catch (_) {}
       }
 
+      const entityWarehouseId = Number((entity as any).warehouseId);
+      const entityBranchId = Number((entity as any).branchId);
       const apiPayload: any = {
-        branchId: 1,
-        warehouseId: 1,
+        branchId: entityBranchId > 0 ? entityBranchId : undefined,
+        warehouseId: entityWarehouseId > 0 ? entityWarehouseId : undefined,
         supplierId: supplierId || undefined,
         supplierName: entity.supplierName || undefined,
         invoiceNumber: entity.invoiceNumber || entity.reference || `PO-${entity.id}`,
