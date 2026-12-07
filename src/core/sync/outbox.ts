@@ -1,4 +1,5 @@
 import { db } from '../database/db';
+import { nextLocalId } from '../../shared/utils/localId';
 
 
 /** After this many failed attempts an item stays FAILED and is no longer retried automatically. */
@@ -27,7 +28,7 @@ export const outboxRepo = {
     payload?: any
   ): Promise<OutboxItem> => {
     const item: OutboxItem = {
-      id: Date.now(),
+      id: nextLocalId(),
       entityType,
       entityId,
       operation,
@@ -76,11 +77,38 @@ export const outboxRepo = {
     );
   },
 
-  incrementRetry: async (id: number, maxRetries: number = 3) => {
+  incrementRetry: async (id: number, maxRetries: number = 3, lastError?: string) => {
     await db.execute(
-      `UPDATE outbox SET retryCount = retryCount + 1, status = CASE WHEN retryCount + 1 >= ? THEN 'FAILED' ELSE 'PENDING' END WHERE id = ?`,
-      [maxRetries, id]
+      `UPDATE outbox SET retryCount = retryCount + 1, lastError = ?, status = CASE WHEN retryCount + 1 >= ? THEN 'FAILED' ELSE 'PENDING' END WHERE id = ?`,
+      [lastError ? String(lastError).slice(0, 500) : null, maxRetries, id]
     );
+  },
+
+  /** The server refused the change (validation / permission): retrying cannot help (audit MOB-04). */
+  markFailed: async (id: number, lastError: string) => {
+    await db.execute(
+      `UPDATE outbox SET status = 'FAILED', retryCount = ?, lastError = ? WHERE id = ?`,
+      [MAX_TOTAL_ATTEMPTS, String(lastError).slice(0, 500), id]
+    );
+  },
+
+  /** Manual retry from the Sync Queue screen. */
+  retry: async (id: number) => {
+    await db.execute(`UPDATE outbox SET status = 'PENDING', retryCount = 0, lastError = NULL WHERE id = ?`, [id]);
+  },
+
+  /** Items left IN_FLIGHT by a crash or app kill are sent again (audit MOB-03). */
+  resetInFlight: async () => {
+    await db.execute(`UPDATE outbox SET status = 'PENDING' WHERE status = 'IN_FLIGHT'`);
+  },
+
+  /** Items that need the user's attention (gave up retrying). */
+  getStuck: async (): Promise<OutboxItem[]> => {
+    const res = await db.execute(
+      `SELECT * FROM outbox WHERE status = 'FAILED' AND retryCount >= ? ORDER BY createdAt ASC`,
+      [MAX_TOTAL_ATTEMPTS]
+    );
+    return (res.rows as unknown as OutboxItem[]) || [];
   },
 
   remove: async (id: number) => {
@@ -204,7 +232,7 @@ export const outboxRepo = {
   },
   
   getPendingCount: async (): Promise<number> => {
-    const res = await db.execute(`SELECT COUNT(*) as count FROM outbox WHERE status IN ('PENDING', 'FAILED')`);
+    const res = await db.execute(`SELECT COUNT(*) as count FROM outbox WHERE status IN ('PENDING', 'FAILED', 'IN_FLIGHT')`);
     return (res.rows?.[0]?.count as number) || 0;
   }
 };

@@ -34,6 +34,9 @@ class SyncEngine {
   private syncInterval: any;
 
   init() {
+    // Anything still IN_FLIGHT was interrupted (app killed mid-sync): send it again (audit MOB-03)
+    outboxRepo.resetInFlight().catch(() => {});
+
     NetInfo.fetch().then((state) => {
       this.handleConnectivityChange(state);
     });
@@ -219,11 +222,22 @@ class SyncEngine {
           await stockRepository.syncOutboxAdjustment(item);
           await outboxRepo.remove(item.id);
         } else {
-          await outboxRepo.remove(item.id);
+          // Never drop a change silently (audit MOB-04)
+          await outboxRepo.markFailed(item.id, `No sync handler for '${item.entityType}'`);
         }
-      } catch (err) {
+      } catch (err: any) {
         console.warn(`[SyncEngine] Outbox sync error for ${item.entityType} ${item.id}:`, err);
-        await outboxRepo.incrementRetry(item.id);
+        const status = Number(err?.response?.status || 0);
+        const serverMessage = err?.response?.data?.message;
+        const message = Array.isArray(serverMessage)
+          ? serverMessage.join('; ')
+          : String(serverMessage || err?.message || err || 'Unknown error');
+        if ([400, 403, 404, 409, 422].includes(status)) {
+          // The server refused it: retrying the same request cannot succeed
+          await outboxRepo.markFailed(item.id, `HTTP ${status}: ${message}`);
+        } else {
+          await outboxRepo.incrementRetry(item.id, 3, message);
+        }
       }
     }
     await this.updatePendingCount();

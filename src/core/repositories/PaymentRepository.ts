@@ -53,7 +53,14 @@ const config: CrudConfig<Payment> = {
     updatedAt: r.updatedAt || now(),
     syncStatus: 'synced',
   }),
-  payload: (e) => ({
+  payload: (e) => {
+    // A payment for a customer/supplier created offline waits until that party is on the server
+    // (its id is rebased then); it must not be sent with a temporary id (audit MOB-02/MOB-09)
+    const isTemp = (v: any) => v !== undefined && v !== null && v !== '' && (Number(v) <= 0 || Number(v) >= 1000000000000);
+    if (isTemp(e.customerId) || isTemp(e.supplierId)) {
+      throw new Error(`Payment ${e.id}: customer/supplier is not synced yet; will retry`);
+    }
+    return {
     amount: Number(e.amount),
     paymentMethod: e.method,
     method: e.method,
@@ -63,7 +70,10 @@ const config: CrudConfig<Payment> = {
     notes: e.notes,
     customerId: e.customerId,
     supplierId: e.supplierId,
-  }),
+    // Idempotency key: a retried create never records the same payment twice (audit MOB-06)
+    clientRequestId: (e as any).clientRequestId || `pay:${e.id}`,
+    };
+  },
 };
 
 export class PaymentRepository extends OfflineCrudRepository<Payment> {

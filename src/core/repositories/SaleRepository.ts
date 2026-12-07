@@ -1,4 +1,5 @@
 import { BaseRepository } from './BaseRepository';
+import { nextLocalId } from '../../shared/utils/localId';
 import { Sale, SaleItem } from '../../types/models';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
@@ -473,18 +474,22 @@ export class SaleRepository extends BaseRepository<Sale> {
         const numId = Number(entity.customerId);
         if (numId > 0 && numId < 1000000000000) {
           customerId = numId;
-        } else if (entity.customerName) {
-          try {
-            const custRes = await db.execute(
-              `SELECT id, backendId FROM customers WHERE name = ? AND id > 0 LIMIT 1`,
-              [entity.customerName]
+        } else {
+          // Temporary (offline) customer id. Use the server id recorded for that exact local
+          // customer row. Never match by name and never fall back to walk-in: a credit sale posted
+          // without its customer loses the due (audit MOB-02). If the customer is not on the
+          // server yet, fail so the outbox retries after the customer has synced (and been rebased).
+          const custRes = await db.execute(`SELECT id, backendId FROM customers WHERE id = ? LIMIT 1`, [numId]);
+          const rows = Array.isArray(custRes.rows) ? custRes.rows : [];
+          const serverCustomerId = rows.length > 0 ? Number(rows[0].backendId || 0) : 0;
+          if (serverCustomerId > 0 && serverCustomerId < 1000000000000) {
+            customerId = serverCustomerId;
+            await db.execute(`UPDATE sales SET customerId = ? WHERE id = ?`, [customerId, entity.id]);
+          } else {
+            throw new Error(
+              `Sale ${entity.invoiceNumber || entity.id}: customer ${entity.customerName || numId} is not synced yet; will retry`,
             );
-            const rows = Array.isArray(custRes.rows) ? custRes.rows : [];
-            if (rows.length > 0 && Number(rows[0].id) > 0) {
-              customerId = Number(rows[0].backendId || rows[0].id);
-              await db.execute(`UPDATE sales SET customerId = ? WHERE id = ?`, [customerId, entity.id]);
-            }
-          } catch (_) {}
+          }
         }
       }
       const effDate = getLocalDateString(entity.date);
@@ -499,7 +504,13 @@ export class SaleRepository extends BaseRepository<Sale> {
         clientRequestId: `sale:${entity.invoiceNumber || entity.reference || entity.id}:${entity.id}`,
         customerId,
         invoiceNumber: entity.invoiceNumber || entity.reference || `INV-${entity.id}`,
-        saleDate: `${effDate}T12:00:00.000Z`,
+        // Keep the time of the sale when it was created on the same day (audit MOB-08)
+        saleDate: (() => {
+          const created = (entity as any).createdAt ? new Date((entity as any).createdAt) : null;
+          return created && !isNaN(created.getTime()) && getLocalDateString(created.toISOString()) === effDate
+            ? created.toISOString()
+            : `${effDate}T12:00:00.000Z`;
+        })(),
         status: entity.status || 'Completed',
         subTotal: Number(entity.subtotal || 0),
         taxTotal: Number((entity.orderTax || 0) + (entity.gst || 0)),
@@ -543,6 +554,8 @@ export class SaleRepository extends BaseRepository<Sale> {
         if (returnedId && returnedId !== entity.id && Number(entity.id) > 1000000000000) {
           await db.execute(`UPDATE sales SET id = ?, syncStatus = 'synced' WHERE id = ?`, [returnedId, entity.id]);
           await db.execute(`UPDATE sale_items SET saleId = ?, syncStatus = 'synced' WHERE saleId = ?`, [returnedId, entity.id]);
+          // Returns recorded against the offline sale now point at its server id
+          await db.execute(`UPDATE sale_returns SET saleId = ? WHERE saleId = ?`, [returnedId, entity.id]);
           await outboxRepo.rebaseEntity(this.tableName, entity.id, returnedId, returnedId);
         } else {
           await db.execute(`UPDATE sales SET syncStatus = 'synced' WHERE id = ?`, [entity.id]);
@@ -573,8 +586,10 @@ export class SaleRepository extends BaseRepository<Sale> {
       if (/^\d+$/.test(String(item.entityId)) && item.entityId > 0) {
         try {
           await apiClient.delete(API_ENDPOINTS.SALES.BY_ID(item.entityId));
-        } catch (e) {
-          console.warn('Failed to delete sale on API:', e);
+        } catch (e: any) {
+          // Keep the delete queued unless the sale is already gone on the server (audit MOB-05)
+          if (Number(e?.response?.status) !== 404) throw e;
+          console.warn('Sale already deleted on API:', e);
         }
       }
       return;
@@ -692,7 +707,7 @@ export class SaleRepository extends BaseRepository<Sale> {
     const items: SaleItem[] = [];
     if (Array.isArray(s.items)) {
       for (const it of s.items) {
-        const itemId = Number(it.id || Date.now() + Math.floor(Math.random() * 10000));
+        const itemId = Number(it.id || nextLocalId());
         const conversionRate = Number(it.conversionRate || it.productUnit?.conversionFactor || 1);
         const existingItem = existingSale?.items?.find(
           (x) => x.productId === Number(it.productId) || (x.id && it.id && Number(x.id) === Number(it.id))
@@ -967,7 +982,7 @@ export class SaleRepository extends BaseRepository<Sale> {
     items: Array<Omit<SaleItem, 'id' | 'saleId' | 'createdAt' | 'updatedAt' | 'syncStatus'>>
   ): Promise<Sale> {
     const now = new Date().toISOString();
-    const saleId = Date.now() + Math.floor(Math.random() * 1000);
+    const saleId = nextLocalId();
 
     const sale: Sale = {
       ...saleData,
@@ -983,7 +998,7 @@ export class SaleRepository extends BaseRepository<Sale> {
     const fullItems: SaleItem[] = [];
     // Insert items & deduct product stock
     for (const item of items) {
-      const itemId = Date.now() + Math.floor(Math.random() * 10000);
+      const itemId = nextLocalId();
       const conversionRate = item.conversionRate && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
       const unitType = item.unitType || 'base';
 
@@ -1091,7 +1106,7 @@ export class SaleRepository extends BaseRepository<Sale> {
             [freshCashPaid, sale.customerId ? Number(sale.customerId) : null, now, existingRows[0].id]
           );
         } else {
-          const paymentId = Date.now() + Math.floor(Math.random() * 10000);
+          const paymentId = nextLocalId();
           await db.execute(
             `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, customerId, createdAt, updatedAt, syncStatus)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1120,7 +1135,7 @@ export class SaleRepository extends BaseRepository<Sale> {
     if (sale.customerId && Number(sale.customerId) > 0 && Boolean(sale.showPreviousBalance) && Math.abs(adjDelta) > 0.001) {
       try {
         const invNum = sale.invoiceNumber || sale.reference || `SL-${saleId}`;
-        const adjPaymentId = Date.now() + Math.floor(Math.random() * 10000) + 1;
+        const adjPaymentId = nextLocalId();
         const adjAmount = Math.abs(adjDelta);
         const adjType = adjDelta > 0 ? 'pay' : 'receive';
         await db.execute(
@@ -1261,7 +1276,7 @@ export class SaleRepository extends BaseRepository<Sale> {
     await db.execute('DELETE FROM sale_items WHERE saleId = ?', [saleId]);
     const fullItems: SaleItem[] = [];
     for (const item of newItems) {
-      const itemId = Date.now() + Math.floor(Math.random() * 10000);
+      const itemId = nextLocalId();
       const conversionRate = item.conversionRate && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
       const unitType = item.unitType || 'base';
       const fullItem: SaleItem = {
@@ -1326,7 +1341,7 @@ export class SaleRepository extends BaseRepository<Sale> {
               [newPaid, updatedSale.customerId ? Number(updatedSale.customerId) : null, now, existingRows[0].id]
             );
           } else {
-            const paymentId = Date.now() + Math.floor(Math.random() * 10000);
+            const paymentId = nextLocalId();
             await db.execute(
               `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, customerId, createdAt, updatedAt, syncStatus)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1374,7 +1389,7 @@ export class SaleRepository extends BaseRepository<Sale> {
               [adjAmount, adjType, Number(updatedSale.customerId), `Mutual balance adjustment (${adjDelta > 0 ? '+' : '-'}₹${adjAmount.toFixed(2)}) on ${invNum}`, now, adjRows[0].id]
             );
           } else {
-            const adjPaymentId = Date.now() + Math.floor(Math.random() * 10000) + 1;
+            const adjPaymentId = nextLocalId();
             await db.execute(
               `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, customerId, createdAt, updatedAt, syncStatus)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

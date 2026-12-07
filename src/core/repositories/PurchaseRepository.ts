@@ -1,4 +1,5 @@
 import { BaseRepository } from './BaseRepository';
+import { nextLocalId } from '../../shared/utils/localId';
 import { Purchase, PurchaseItem } from '../../types/models';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
@@ -246,11 +247,6 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
             const rows = this.extractRows(sRes);
             if (rows.length > 0 && rows[0]) suppRow = rows[0];
           }
-          if (!suppRow && entity.supplierName) {
-            const sRes = await db.execute(`SELECT id, backendId FROM suppliers WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) LIMIT 1`, [entity.supplierName.trim()]);
-            const rows = this.extractRows(sRes);
-            if (rows.length > 0 && rows[0]) suppRow = rows[0];
-          }
           if (suppRow) {
             const bId = Number(suppRow.backendId);
             const lId = Number(suppRow.id);
@@ -258,6 +254,13 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
             else if (lId > 0 && lId < 1000000000000) supplierId = lId;
           }
         } catch (_) {}
+        // A purchase from a supplier created offline waits until that supplier is on the server;
+        // it is never matched by name or sent without its supplier (audit MOB-02 / PUR-04)
+        if (!supplierId && !isNaN(rawSuppId) && rawSuppId !== 0) {
+          throw new Error(
+            `Purchase ${entity.invoiceNumber || entity.id}: supplier ${entity.supplierName || rawSuppId} is not synced yet; will retry`,
+          );
+        }
       }
 
       const entityWarehouseId = Number((entity as any).warehouseId);
@@ -273,6 +276,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         subTotal: Number(entity.subtotal || 0),
         taxTotal: Number((entity.orderTax || 0) + (entity.gst || 0)),
         discountTotal: Number(entity.discount || 0),
+        shipping: Number(entity.shipping || 0),
         grandTotal: Number(entity.total || 0),
         paid: Number(entity.paid || 0),
         due: Number(entity.due || 0),
@@ -362,8 +366,10 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       if (/^\d+$/.test(String(item.entityId)) && item.entityId > 0) {
         try {
           await apiClient.delete(API_ENDPOINTS.PURCHASES.BY_ID(item.entityId));
-        } catch (e) {
-          console.warn('Failed to delete purchase on API:', e);
+        } catch (e: any) {
+          // Keep the delete queued unless the purchase is already gone on the server (audit MOB-05)
+          if (Number(e?.response?.status) !== 404) throw e;
+          console.warn('Purchase already deleted on API:', e);
         }
       }
       return;
@@ -433,7 +439,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
 
     if (Array.isArray(p.items)) {
       for (const it of p.items) {
-        const itemId = Number(it.id || Date.now() + Math.floor(Math.random() * 10000));
+        const itemId = Number(it.id || nextLocalId());
         const conversionRate = Number(it.conversionRate || it.productUnit?.conversionFactor || 1);
         const unitType = it.unitType || 'base';
         const unitPrice = Number(it.unitPrice || 0);
@@ -785,7 +791,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     items: Array<Omit<PurchaseItem, 'id' | 'purchaseId' | 'createdAt' | 'updatedAt' | 'syncStatus'>>
   ): Promise<Purchase> {
     const now = new Date().toISOString();
-    const purchaseId = Date.now() + Math.floor(Math.random() * 1000);
+    const purchaseId = nextLocalId();
     const clientRequestId = purchaseData.clientRequestId || `pur_req_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
     const purchase: Purchase = {
@@ -803,7 +809,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     // Insert items & update product stock
     const fullItems: PurchaseItem[] = [];
     for (const item of items) {
-      const itemId = Date.now() + Math.floor(Math.random() * 10000);
+      const itemId = nextLocalId();
       const conversionRate = item.conversionRate && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
       const unitType = item.unitType || 'base';
 
@@ -905,7 +911,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
             [freshCashPaid, purchase.supplierId ? Number(purchase.supplierId) : null, now, existingRows[0].id]
           );
         } else {
-          const paymentId = Date.now() + Math.floor(Math.random() * 10000);
+          const paymentId = nextLocalId();
           await db.execute(
             `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, supplierId, createdAt, updatedAt, syncStatus)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1039,7 +1045,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     await db.execute('DELETE FROM purchase_items WHERE purchaseId = ?', [purchaseId]);
     const fullItems: PurchaseItem[] = [];
     for (const item of newItems) {
-      const itemId = Date.now() + Math.floor(Math.random() * 10000);
+      const itemId = nextLocalId();
       const conversionRate = item.conversionRate && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
       const unitType = item.unitType || 'base';
       const fullItem: PurchaseItem = {
@@ -1098,7 +1104,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
               [newPaid, updatedPurchase.supplierId ? Number(updatedPurchase.supplierId) : null, now, existingRows[0].id]
             );
           } else {
-            const paymentId = Date.now() + Math.floor(Math.random() * 10000);
+            const paymentId = nextLocalId();
             await db.execute(
               `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, supplierId, createdAt, updatedAt, syncStatus)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import {
   View,
   StyleSheet,
@@ -476,7 +477,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
       await createPurchaseReturnMutation.mutateAsync({
         purchaseReturn: {
           purchaseId: purchaseId ? Number(purchaseId) : undefined,
-          returnNumber: returnNumber || `PRT-${Date.now().toString().slice(-6)}`,
+          returnNumber: returnNumber || generateDocumentNumber('PRT'),
           reference: returnNumber,
           supplierId: supplierId ? Number(supplierId) : (selectedPurchase?.supplierId || undefined),
           supplierName: selectedPurchase?.supplierName || selectedSupplier?.name || 'Supplier',

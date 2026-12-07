@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { usePermissions } from '../../../core/auth/usePermissions';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import {
   View,
   StyleSheet,
@@ -80,6 +82,9 @@ interface Props {
 }
 
 export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId }) => {
+  // Changing a party's previous balance needs 'customers:adjust_balance'; the server rejects it otherwise (audit SAL-02)
+  const { can } = usePermissions();
+  const canAdjustBalance = can('customers:adjust_balance');
   const theme = useTheme();
   const { isMobile, windowHeight } = useResponsive();
 
@@ -942,7 +947,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       const advPaymentVal = showPreviousBalance && balanceType === 'advance' ? parsedBalanceAmt : 0;
       const enteredBalance = prevDueVal > 0 ? prevDueVal : (advPaymentVal > 0 ? -advPaymentVal : 0);
       const expectedBalance = customerRawBalance;
-      const balanceAdjustment = showPreviousBalance ? Number((enteredBalance - expectedBalance).toFixed(2)) : 0;
+      const balanceAdjustment = showPreviousBalance && canAdjustBalance ? Number((enteredBalance - expectedBalance).toFixed(2)) : 0;
       const adjustedAdvance = Math.min(advPaymentVal, grandTotal);
       const netPayable = Math.max(0, grandTotal - adjustedAdvance);
       const totalPayableWithDue = prevDueVal > 0 ? grandTotal + prevDueVal : grandTotal;
@@ -994,9 +999,10 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         }
       }
 
+      const docNumber = reference || generateDocumentNumber('SL');
       const salePayload = {
-        invoiceNumber: reference || `SL-${Date.now().toString().slice(-6)}`,
-        reference: reference || `SL-${Date.now().toString().slice(-6)}`,
+        invoiceNumber: docNumber,
+        reference: docNumber,
         customerId: effectiveCustomerId,
         customerName: isWalkIn ? 'Walk-in Customer' : (custName || 'Walk-in Customer'),
         supplierId: supplierId ? Number(supplierId) : undefined,
@@ -1350,6 +1356,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                                 style={[styles.miniAmountInput, { color: theme.colors.text }]}
                                 keyboardType="decimal-pad"
                                 value={previousBalanceAmount}
+                                editable={canAdjustBalance}
                                 onChangeText={(v) => {
                                   const clean = v.replace(/[^0-9.]/g, '');
                                   const parts = clean.split('.');

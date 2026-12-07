@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import {
   View,
   StyleSheet,
@@ -446,7 +447,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
       const createdReturn = await createSaleReturnMutation.mutateAsync({
         saleReturn: {
           saleId: Number(saleId),
-          returnNumber: returnNumber || `SRT-${Date.now().toString().slice(-6)}`,
+          returnNumber: returnNumber || generateDocumentNumber('SRT'),
           reference: returnNumber,
           customerId: customerId ? Number(customerId) : (selectedSale?.customerId || undefined),
           customerName: selectedSale?.customerName || selectedCustomer?.name || 'Walk-in Customer',

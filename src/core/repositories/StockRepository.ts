@@ -310,15 +310,20 @@ class StockRepository {
     const qty = Number(payload.quantity);
     const nowIso = new Date().toISOString();
     const reference = payload.reason || `ADJ-${Date.now()}`;
+    // Idempotency key: the server applies a retried adjustment only once (audit STK-01)
+    const clientRequestId = `adj:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`;
+    let prevStock = 0;
+    let newStock = 0;
+    let localApplied = false;
 
     // 1. Update local SQLite DB
     try {
       const getRes = await db.execute(`SELECT * FROM products WHERE id = ?`, [numProductId]);
       const rawRows = this.extractRows(getRes);
       const product = rawRows[0];
-      const prevStock = product ? Number(product.stockQuantity || 0) : 0;
+      prevStock = product ? Number(product.stockQuantity || 0) : 0;
 
-      let newStock = prevStock;
+      newStock = prevStock;
       if (payload.adjustmentType === 'ADD') {
         newStock = prevStock + qty;
       } else if (payload.adjustmentType === 'SUBTRACT') {
@@ -331,6 +336,7 @@ class StockRepository {
         `UPDATE products SET stockQuantity = ?, updatedAt = ? WHERE id = ?`,
         [newStock, nowIso, numProductId],
       );
+      localApplied = true;
 
       await db.execute(
         `INSERT INTO stock_transactions (productId, productName, sku, type, quantity, previousStock, newStock, reason, reference, notes, createdAt, updatedAt)
@@ -366,15 +372,38 @@ class StockRepository {
           reason: payload.reason,
           notes: payload.notes,
           warehouseId: payload.warehouseId,
+          clientRequestId,
         });
         return apiRes.data?.data || apiRes.data;
-      } catch (apiErr) {
+      } catch (apiErr: any) {
+        if (apiErr?.response) {
+          // The server answered and refused (validation, permission, not found): do not queue a
+          // request that can never succeed. Undo the local change and surface the error.
+          if (localApplied) {
+            try {
+              await db.execute(`UPDATE products SET stockQuantity = ? WHERE id = ?`, [prevStock, numProductId]);
+            } catch {
+              // best effort: the next product pull restores the server figure
+            }
+          }
+          throw apiErr;
+        }
+
+        // Network failure: queue for later. A SET (absolute count) replayed later would wipe out
+        // sales synced in between, so it is queued as the delta the user actually made.
+        const delta = Number((newStock - prevStock).toFixed(4));
+        const queued =
+          payload.adjustmentType === 'SET'
+            ? { ...payload, adjustmentType: delta >= 0 ? 'ADD' : 'SUBTRACT', quantity: Math.abs(delta) }
+            : payload;
         console.warn('Backend sync deferred for adjustStock, queuing in outbox:', apiErr);
-        try {
-          await outboxRepo.add('stock_adjustments', Date.now(), 'CREATE', payload);
-          void import('../sync/SyncEngine').then(({ syncEngine }) => syncEngine.refreshPendingCount());
-        } catch (queueErr) {
-          console.warn('Failed to queue adjustStock in outbox:', queueErr);
+        if (payload.adjustmentType !== 'SET' || delta !== 0) {
+          try {
+            await outboxRepo.add('stock_adjustments', Date.now(), 'CREATE', { ...queued, clientRequestId });
+            void import('../sync/SyncEngine').then(({ syncEngine }) => syncEngine.refreshPendingCount());
+          } catch (queueErr) {
+            console.warn('Failed to queue adjustStock in outbox:', queueErr);
+          }
         }
       }
     }
@@ -396,6 +425,7 @@ class StockRepository {
       reason: payload.reason,
       notes: payload.notes,
       warehouseId: payload.warehouseId,
+      clientRequestId: payload.clientRequestId,
     });
   }
 

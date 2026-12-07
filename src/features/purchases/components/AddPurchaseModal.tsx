@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
+import { usePermissions } from '../../../core/auth/usePermissions';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
 import {
   View,
@@ -66,6 +68,9 @@ interface Props {
 }
 
 export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurchaseId }) => {
+  // Changing a party's previous balance needs 'suppliers:adjust_balance'; the server rejects it otherwise (audit SAL-02)
+  const { can } = usePermissions();
+  const canAdjustBalance = can('suppliers:adjust_balance');
   const theme = useTheme();
   const { isMobile, windowHeight } = useResponsive();
 
@@ -82,7 +87,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
   // Form State
   const [supplierId, setSupplierId] = useState<string>('');
   const [date, setDate] = useState<string>(() => getLocalDateString());
-  const [reference, setReference] = useState<string>(() => `PO-${Math.floor(100000 + Math.random() * 900000)}`);
+  const [reference, setReference] = useState<string>(() => generateDocumentNumber('PO'));
   const [status, setStatus] = useState<'Received' | 'Pending' | 'Ordered'>('Received');
   const [orderTax, setOrderTax] = useState<string>('0');
   const [orderDiscount, setOrderDiscount] = useState<string>('0');
@@ -357,7 +362,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
         })();
       } else {
         setDate(getLocalDateString());
-        setReference(`PO-${Math.floor(100000 + Math.random() * 900000)}`);
+        setReference(generateDocumentNumber('PO'));
         setItems([]);
         setSupplierId('');
         setOrderTax('0');
@@ -834,7 +839,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
       const advPaymentVal = showPreviousBalance && balanceType === 'advance' ? parsedBalanceAmt : 0;
       const enteredBalance = showPreviousBalance ? (balanceType === 'due' ? parsedBalanceAmt : -parsedBalanceAmt) : 0;
       const expectedBalance = supplierRawBalance;
-      const balanceAdjustment = showPreviousBalance ? Number((enteredBalance - expectedBalance).toFixed(2)) : 0;
+      const balanceAdjustment = showPreviousBalance && canAdjustBalance ? Number((enteredBalance - expectedBalance).toFixed(2)) : 0;
 
       const adjustedAdvance = Math.min(advPaymentVal, grandTotal);
       const netPayable = Math.max(0, grandTotal - adjustedAdvance);
@@ -879,9 +884,10 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
       }
 
       const clientRequestId = `req_pur_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      const docNumberFallback = generateDocumentNumber('PO');
       const purchasePayload = {
-        invoiceNumber: reference || `PO-${Date.now().toString().slice(-6)}`,
-        reference: reference || `PO-${Date.now().toString().slice(-6)}`,
+        invoiceNumber: reference || docNumberFallback,
+        reference: reference || docNumberFallback,
         clientRequestId,
         supplierId: effectiveSupplierId,
         supplierName: suppName || 'Unknown Supplier',
@@ -1161,6 +1167,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
                                 style={[styles.miniAmountInput, { color: theme.colors.text }]}
                                 keyboardType="decimal-pad"
                                 value={previousBalanceAmount}
+                                editable={canAdjustBalance}
                                 onChangeText={(v) => {
                                   const clean = v.replace(/[^0-9.]/g, '');
                                   const parts = clean.split('.');

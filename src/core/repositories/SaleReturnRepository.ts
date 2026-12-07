@@ -1,4 +1,5 @@
 import { BaseRepository } from './BaseRepository';
+import { nextLocalId } from '../../shared/utils/localId';
 import { SaleReturn, SaleReturnItem } from '../../types/models';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
@@ -227,6 +228,7 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
         const response = await apiClient.post(API_ENDPOINTS.SALES_RETURNS.BASE, {
           saleId: Number(entity.saleId),
           returnNumber: entity.returnNumber,
+          clientRequestId: `sret:${entity.returnNumber || entity.id}`,
           returnDate: entity.date ? new Date(entity.date).toISOString() : new Date().toISOString(),
           reason: entity.reason,
           subTotal: Number(entity.subtotal || 0),
@@ -316,7 +318,7 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
     const items: SaleReturnItem[] = [];
     if (Array.isArray(item.items)) {
       for (const it of item.items) {
-        const itemId = Number(it.id || Date.now() + Math.floor(Math.random() * 10000));
+        const itemId = Number(it.id || nextLocalId());
         const conversionRate = Number(it.conversionRate || 1);
         const unitType = it.unitType || 'base';
         const unitPrice = Number(it.unitPrice || 0);
@@ -507,10 +509,22 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
     const items = payloadData?.items || (await this.getItemsForSaleReturn(saleReturn.id));
     saleReturn.items = items;
 
+    if (saleReturn.saleId && Number(saleReturn.saleId) >= 1000000000000) {
+      // The sale was created offline: use its server id once it has synced, otherwise retry later
+      const rowRes = await db.execute(`SELECT saleId FROM sale_returns WHERE id = ? LIMIT 1`, [saleReturn.id]);
+      const rows: any[] = Array.isArray((rowRes as any)?.rows) ? (rowRes as any).rows : ((rowRes as any)?.rows?._array || []);
+      const current = rows.length > 0 ? Number(rows[0].saleId) : 0;
+      if (current > 0 && current < 1000000000000) {
+        saleReturn.saleId = current;
+      } else {
+        throw new Error(`Return ${saleReturn.returnNumber || saleReturn.id}: sale is not synced yet; will retry`);
+      }
+    }
     if (saleReturn.saleId) {
       const response = await apiClient.post(API_ENDPOINTS.SALES_RETURNS.BASE, {
         saleId: Number(saleReturn.saleId),
         returnNumber: saleReturn.returnNumber,
+          clientRequestId: `sret:${saleReturn.returnNumber || saleReturn.id}`,
         returnDate: saleReturn.date ? new Date(saleReturn.date).toISOString() : new Date().toISOString(),
         reason: saleReturn.reason,
         subTotal: Number(saleReturn.subtotal || 0),
@@ -547,7 +561,7 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
     items: Array<Omit<SaleReturnItem, 'id' | 'saleReturnId' | 'createdAt' | 'updatedAt' | 'syncStatus'>>
   ): Promise<SaleReturn> {
     const now = new Date().toISOString();
-    const returnId = Date.now() + Math.floor(Math.random() * 1000);
+    const returnId = nextLocalId();
 
     const saleReturn: SaleReturn = {
       ...returnData,
@@ -561,7 +575,7 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
 
     const fullItems: SaleReturnItem[] = [];
     for (const item of items) {
-      const itemId = Date.now() + Math.floor(Math.random() * 10000);
+      const itemId = nextLocalId();
       const conversionRate = item.conversionRate && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
       const unitType = item.unitType || 'base';
 

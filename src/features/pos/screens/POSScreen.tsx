@@ -25,6 +25,7 @@ import { saleRepository } from '../../../core/repositories/SaleRepository';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../components/ReceiptPrintPreviewModal';
 import { getProductPriceByType } from '../utils/priceUtils';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 
 export const POSScreen = () => {
   const {
@@ -122,7 +123,7 @@ export const POSScreen = () => {
 
     try {
       setIsSubmitting(true);
-      const invNum = `POS-${Date.now().toString().slice(-6)}`;
+      const invNum = generateDocumentNumber('POS');
       const sub = getSubtotal();
       const disc = getTotalDiscount();
       const gTax = getTotalGST();
