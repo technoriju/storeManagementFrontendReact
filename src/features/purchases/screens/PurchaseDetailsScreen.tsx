@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { usePurchase } from '../api/usePurchases';
-import { ArrowLeft, PackageCheck, User, Calendar, FileText, DollarSign, Edit, MessageCircle, Printer, Share2 } from 'lucide-react-native';
+import { ArrowLeft, PackageCheck, Edit, MessageCircle, Printer, Share2 } from 'lucide-react-native';
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { AddPurchaseModal } from '../components/AddPurchaseModal';
 import { supplierRepository } from '../../../core/repositories/SupplierRepository';
@@ -43,7 +43,7 @@ export const PurchaseDetailsScreen = ({ onNavigate, entityId }: any) => {
         if (fresh?.items && fresh.items.length > 0) {
           itemsToPrint = fresh.items;
         }
-      } catch (_) {}
+      } catch {}
     }
     const invNo = purchase.reference || purchase.invoiceNumber || `PUR-${purchase.id}`;
     const itemsForPrint = (itemsToPrint || []).map((it: any, idx: number) => {

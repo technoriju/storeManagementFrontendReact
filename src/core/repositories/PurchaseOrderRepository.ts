@@ -269,7 +269,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
       });
       order.syncStatus = 'synced';
       await this.update(order, false);
-    } catch (e) {
+    } catch {
       // Offline fallback
     }
 
@@ -281,7 +281,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
     await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [id]);
     try {
       await apiClient.delete(API_ENDPOINTS.PURCHASE_ORDERS.BY_ID(id));
-    } catch (e) {
+    } catch {
       // offline
     }
   }

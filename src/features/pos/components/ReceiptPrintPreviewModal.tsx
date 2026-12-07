@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -15,14 +15,12 @@ import {
   Printer,
   X,
   FileText,
-  Sliders,
   Check,
   Building2,
   User,
   Share2,
   ZoomIn,
   ZoomOut,
-  RotateCcw,
 } from 'lucide-react-native';
 import { useInvoiceSettingsStore } from '../../settings/store/invoiceSettings.store';
 import { QR_CODE_DATA_URI } from '../../../assets/qrCodeAsset';
@@ -1771,7 +1769,7 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
   initialCustomerType,
   initialColorMode,
 }) => {
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
   const isMobile = windowWidth < 768;
 
   const { settings } = useInvoiceSettingsStore();
@@ -1831,12 +1829,12 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
   }, [detectedCustomerType]);
 
   // Options toggles
-  const [showBusinessInfo, setShowBusinessInfo] = useState(true);
+  const [showBusinessInfo] = useState(true);
   const [showTaxBreakdown, setShowTaxBreakdown] = useState(true);
   const [showBankDetails, setShowBankDetails] = useState(true);
   const [showQrCode, setShowQrCode] = useState(true);
   const [showTerms, setShowTerms] = useState(true);
-  const [showSignatures, setShowSignatures] = useState(true);
+  const [showSignatures] = useState(true);
   const [zoomScale, setZoomScale] = useState(1);
   const handleZoomIn = () => {
     setZoomScale(prev => Math.min(1.5, Math.round((prev + 0.15) * 100) / 100));

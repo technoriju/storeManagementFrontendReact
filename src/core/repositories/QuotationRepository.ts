@@ -269,7 +269,7 @@ export class QuotationRepository extends BaseRepository<Quotation> {
       });
       quotation.syncStatus = 'synced';
       await this.update(quotation, false);
-    } catch (e) {
+    } catch {
       // Offline fallback: stays pending_insert
     }
 
@@ -281,7 +281,7 @@ export class QuotationRepository extends BaseRepository<Quotation> {
     await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [id]);
     try {
       await apiClient.delete(API_ENDPOINTS.QUOTATIONS.BY_ID(id));
-    } catch (e) {
+    } catch {
       // offline
     }
   }

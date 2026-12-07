@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, Text, Alert, FlatList, Platform, ScrollView } from 'react-native';
+import { View, StyleSheet, Text, Alert, FlatList, Platform } from 'react-native';
 import DocumentPicker, { types } from 'react-native-document-picker';
 import RNFS from 'react-native-fs';
 import * as XLSX from 'xlsx';
@@ -8,11 +8,7 @@ import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { ProductScreenType } from '../ProductsModule';
 import { useProductStore } from '../store/productStore';
-import { Product as ModelProduct, Category as ModelCategory, Brand as ModelBrand, Unit as ModelUnit } from '../../../types/models';
 import { productRepository } from '../../../core/repositories/ProductRepository';
-import { categoryRepository } from '../../../core/repositories/CategoryRepository';
-import { brandRepository } from '../../../core/repositories/BrandRepository';
-import { unitRepository } from '../../../core/repositories/UnitRepository';
 import { apiClient } from '../../../core/api/api-client';
 import { API_ENDPOINTS } from '../../../core/api/api-urls';
 
@@ -79,7 +75,7 @@ const parseStr = (val: any): string | undefined => {
 export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
   const theme = useTheme();
   const { isMobile } = useResponsive();
-  const { products, addProduct, addCategory, addBrand, addUnit, fetchProducts } = useProductStore();
+  const { products, addProduct, fetchProducts } = useProductStore();
   const [selectedFile, setSelectedFile] = useState<any>(null);
   const [parsedRows, setParsedRows] = useState<ParsedProductRow[]>([]);
   const [isParsing, setIsParsing] = useState(false);
@@ -104,7 +100,7 @@ export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
           parseWebFile(file);
         };
         input.click();
-      } catch (err) {
+      } catch {
         Alert.alert('Error', 'Failed to pick file on web');
       }
       return;
@@ -371,7 +367,7 @@ export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
 
           try {
             await productRepository.insert(localProduct as any, false);
-          } catch (_) {}
+          } catch {}
 
           addProduct(localProduct);
         }
@@ -387,7 +383,7 @@ export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
 
     try {
       await fetchProducts();
-    } catch (_) {}
+    } catch {}
 
     setIsImporting(false);
     setImportResult({ success: successCount, failed: failedCount });

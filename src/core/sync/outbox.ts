@@ -178,9 +178,9 @@ export const outboxRepo = {
             if (modified) {
               await db.execute(`UPDATE outbox SET payload = ? WHERE id = ?`, [JSON.stringify(p), d.id]);
             }
-          } catch (_) {}
+          } catch {}
         }
-      } catch (_) {}
+      } catch {}
     } else if (entityType === 'customers') {
       try {
         await db.execute(`UPDATE sales SET customerId = ? WHERE customerId = ?`, [newId, oldId]);
@@ -212,9 +212,9 @@ export const outboxRepo = {
             if (modified) {
               await db.execute(`UPDATE outbox SET payload = ? WHERE id = ?`, [JSON.stringify(p), d.id]);
             }
-          } catch (_) {}
+          } catch {}
         }
-      } catch (_) {}
+      } catch {}
     }
   },
 

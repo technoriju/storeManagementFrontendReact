@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, Text, ScrollView, TextInput, TouchableOpacity, Pressable, Platform, Alert } from 'react-native';
-import { useTheme } from '../../../shared/theme/theme';
+import { View, StyleSheet, Text, ScrollView, TouchableOpacity, Platform, Alert } from 'react-native';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { useProductStore } from '../store/productStore';
 import { ProductScreenType } from '../ProductsModule';
@@ -15,20 +14,18 @@ import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { AppRadio } from '../../../shared/components/forms/AppRadio';
 import { AppCheckbox } from '../../../shared/components/forms/AppCheckbox';
-import { 
-  Info, 
-  ChevronDown, 
-  Image as ImageIcon, 
-  Plus, 
-  Trash2, 
-  Minus, 
-  LayoutGrid, 
-  ArrowLeft, 
-  Tag, 
-  Layers, 
-  Check, 
+import {
+  Info,
+  ChevronDown,
+  Image as ImageIcon,
+  Plus,
+  Trash2,
+  Minus,
+  LayoutGrid,
+  ArrowLeft,
+  Tag,
+  Layers,
   Calculator,
-  RefreshCw
 } from 'lucide-react-native';
 import { apiClient } from '../../../core/api/api-client';
 import { API_ENDPOINTS } from '../../../core/api/api-urls';
@@ -50,7 +47,6 @@ const ORANGE = '#FF9F43';
 const BORDER = '#EBEBEB';
 const TEXT_MAIN = '#333333';
 const TEXT_MUTED = '#888888';
-const RED = '#FF4C51';
 
 const Card = ({ title, icon, children }: any) => {
   const { isMobile } = useResponsive();
@@ -301,14 +297,14 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
             populateForm(prodData);
             return;
           }
-        } catch (e) {}
+        } catch {}
 
         try {
           const localProd = await productRepository.getById(Number(productId));
           if (localProd) {
             populateForm(localProd);
           }
-        } catch (e) {}
+        } catch {}
       };
       fetchById();
     }
@@ -408,7 +404,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
             setUnits(prev => dedupeOptions([...prev, ...apiUnits]));
           }
         }
-      } catch (error) {
+      } catch {
         // Silently catch background network errors
       }
     };
@@ -444,7 +440,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
         if (Array.isArray(storeSubs) && storeSubs.length > 0) {
           allSubs = storeSubs;
         }
-      } catch (e) {}
+      } catch {}
 
       // 2. Fallback to local SQLite SubCategory repository
       if (allSubs.length === 0) {
@@ -453,7 +449,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
           if (Array.isArray(localSubs) && localSubs.length > 0) {
             allSubs = localSubs;
           }
-        } catch (e) {}
+        } catch {}
       }
 
       // Determine selected category label for name-based matching
@@ -554,7 +550,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
         if (Array.isArray(parsed) && parsed.length > 0 && isCurrent) {
           setSubCategories(filterSubCats(parsed));
         }
-      } catch (error) {
+      } catch {
         if (allSubs.length === 0 && isCurrent) {
           setSubCategories(filterSubCats([]));
         }
@@ -587,7 +583,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
           String(u.backendId) === String(selectedUnit)
         );
         subs = filtered.length > 0 ? filtered : localSubs;
-      } catch (e) {}
+      } catch {}
 
       const applySubs = (rawList: any[]) => {
         setRawSubUnits(rawList);
@@ -623,7 +619,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
         if (Array.isArray(apiSubs) && apiSubs.length > 0 && isCurrent) {
           applySubs(apiSubs);
         }
-      } catch (error) {}
+      } catch {}
     };
 
     fetchSubUnits();

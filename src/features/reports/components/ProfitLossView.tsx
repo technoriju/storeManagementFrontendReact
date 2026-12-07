@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
-import { TrendingUp, TrendingDown, DollarSign, PieChart, Percent, ArrowUpRight, ArrowDownLeft } from 'lucide-react-native';
+import { TrendingUp, TrendingDown, DollarSign, PieChart, ArrowUpRight, ArrowDownLeft } from 'lucide-react-native';
 
 interface ProfitLossViewProps {
   data: any;

@@ -11,7 +11,7 @@ export const useExpenseCategories = () => {
       try {
         const apiCategories = await expenseCategoryRepository.fetchFromApi();
         if (apiCategories.length > 0) return apiCategories;
-      } catch (_) {}
+      } catch {}
       return expenseCategoryRepository.getAll();
     },
   });

@@ -2,7 +2,6 @@ import React from 'react';
 import { View, Text, StyleSheet, ScrollView, Switch, TouchableOpacity, TextInput } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useInvoiceSettingsStore, PaperSize, TaxDisplay } from '../store/invoiceSettings.store';
-import { useResponsive } from '../../../shared/hooks/useResponsive';
 
 interface InvoiceSettingsScreenProps {
   onNavigate?: (routeId: string) => void;

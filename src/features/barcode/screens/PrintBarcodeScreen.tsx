@@ -6,7 +6,6 @@ import {
   Pressable,
   TextInput,
   ScrollView,
-  Platform,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
@@ -39,7 +38,6 @@ import {
   Check,
   Tag,
   Filter,
-  CheckCircle2,
   QrCode,
   Layers,
 } from 'lucide-react-native';
@@ -53,9 +51,9 @@ interface CategoryOption {
   name: string;
 }
 
-export const PrintBarcodeScreen: React.FC<PrintBarcodeScreenProps> = ({ onNavigateTab }) => {
+export const PrintBarcodeScreen: React.FC<PrintBarcodeScreenProps> = ({ onNavigateTab: _onNavigateTab }) => {
   const theme = useTheme();
-  const { isDesktop, windowWidth } = useResponsive();
+  const { isDesktop } = useResponsive();
   const { products, fetchProducts, fetchPaginatedProducts } = useProductStore();
   const { settings } = useInvoiceSettingsStore();
   const business = settings?.businessProfile;
@@ -111,7 +109,7 @@ export const PrintBarcodeScreen: React.FC<PrintBarcodeScreenProps> = ({ onNaviga
           }
         });
       }
-    } catch (e) {
+    } catch {
       // ignore
     }
 
@@ -126,7 +124,7 @@ export const PrintBarcodeScreen: React.FC<PrintBarcodeScreenProps> = ({ onNaviga
           }
         });
       }
-    } catch (e) {
+    } catch {
       // ignore
     }
 

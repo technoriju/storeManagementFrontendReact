@@ -182,7 +182,7 @@ export class PaymentRepository extends OfflineCrudRepository<Payment> {
           rawRows.push((results.rows as any).item(i));
         }
       } else {
-        try { rawRows = Array.from(results.rows as any); } catch (e) {}
+        try { rawRows = Array.from(results.rows as any); } catch {}
       }
     } else if (Array.isArray(results)) {
       rawRows = results;

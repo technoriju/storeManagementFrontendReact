@@ -191,13 +191,6 @@ export class SubCategoryRepository extends BaseRepository<SubCategory> {
   protected async syncWithApi(entity: SubCategory, operation: 'insert' | 'update' | 'delete'): Promise<void> {
     try {
       const {
-        syncStatus,
-        id,
-        backendId,
-        version,
-        createdAt,
-        updatedAt,
-        deletedAt,
         name,
         description,
         status,

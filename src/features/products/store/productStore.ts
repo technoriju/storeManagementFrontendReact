@@ -83,12 +83,12 @@ export const useProductStore = create<ProductState>((set, get) => ({
       if (!isNaN(numId)) {
         await productRepository.delete(numId);
       }
-    } catch (_) {}
+    } catch {}
     try {
       if (!isNaN(numId)) {
         await apiClient.delete(API_ENDPOINTS.PRODUCTS.BY_ID(numId));
       }
-    } catch (_) {}
+    } catch {}
   },
 
   setCategories: (categories) => set({ categories }),
@@ -113,7 +113,7 @@ export const useProductStore = create<ProductState>((set, get) => ({
           set({ products: localProducts as any });
         }
       }
-    } catch (_) {}
+    } catch {}
 
     // Deduplicate concurrent calls: return already running promise
     if (inFlightFetchPromise) {
@@ -167,12 +167,12 @@ export const useProductStore = create<ProductState>((set, get) => ({
       if (data && data.id) {
         return data as Product;
       }
-    } catch (_) {}
+    } catch {}
 
     try {
       const local = await productRepository.getById(numId);
       if (local) return local as Product;
-    } catch (_) {}
+    } catch {}
 
     return null;
   },

@@ -74,7 +74,7 @@ export const fetchPaginatedPurchases = async (params: {
           serverTotalPages = Math.max(1, Math.ceil(serverTotal / limit));
         }
       }
-    } catch (_) {}
+    } catch {}
 
     serverData.sort((a: any, b: any) => {
       const timeA = new Date(a.date || a.purchaseDate || a.createdAt || 0).getTime();
@@ -134,7 +134,7 @@ export const usePurchase = (id: number | null | undefined) => {
           try {
             const fresh = await purchaseRepository.fetchByIdFromApi(id);
             if (fresh) return fresh;
-          } catch (_) {}
+          } catch {}
         }
       } else if (/^\d+$/.test(String(id)) && Number(id) > 0) {
         void purchaseRepository
@@ -197,7 +197,7 @@ export const useCreatePurchase = () => {
             }
           }
         }
-      } catch (_) {}
+      } catch {}
     },
   });
 };

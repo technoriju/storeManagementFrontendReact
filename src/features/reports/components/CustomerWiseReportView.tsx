@@ -6,7 +6,6 @@ import {
   ScrollView,
   Pressable,
   TextInput,
-  ActivityIndicator,
   Platform,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
@@ -23,15 +22,12 @@ import {
   ArrowLeft,
   ChevronRight,
   TrendingUp,
-  CreditCard,
   X,
-  Clock,
   Printer,
-  Download,
   FileSpreadsheet,
   MessageCircle,
 } from 'lucide-react-native';
-import { DateFilterBar, DateRangeState, computePresetDates } from './DateFilterBar';
+import { DateRangeState, computePresetDates } from './DateFilterBar';
 import {
   exportReportToExcel,
   exportReportToPdf,
@@ -53,13 +49,11 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
   filters,
   dateRangeLabel: propDateRangeLabel,
   dateRange: propDateRange,
-  onChangeDateRange,
   selectedCustomerId: propCustomerId,
   onSelectCustomer,
-  onOpenExport,
 }) => {
   const theme = useTheme();
-  const { isMobile, windowWidth } = useResponsive();
+  const { isMobile } = useResponsive();
 
   // Internal customer selection state
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | string | null>(
@@ -67,7 +61,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
   );
 
   // Internal Date Range fallback
-  const [internalDateRange, setInternalDateRange] = useState<DateRangeState>(() => {
+  const [internalDateRange] = useState<DateRangeState>(() => {
     const init = computePresetDates('month');
     return {
       preset: 'month',
@@ -80,14 +74,6 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
   const activeDateRange = propDateRange || internalDateRange;
   const dateRangeLabel = propDateRange?.label || propDateRangeLabel || internalDateRange.label;
 
-  const handleDateRangeChange = (newRange: DateRangeState) => {
-    if (onChangeDateRange) {
-      onChangeDateRange(newRange);
-    } else {
-      setInternalDateRange(newRange);
-    }
-    setOverviewPage(1);
-  };
 
   // Data states
   const [customersList, setCustomersList] = useState<any[]>([]);

@@ -93,7 +93,7 @@ export const usePermissionsList = () => {
             module: p.module || (p.action ? p.action.split(':')[0].toUpperCase() : 'GENERAL'),
           }));
         }
-      } catch (err) {
+      } catch {
         // Fallback to default permissions list
       }
       return DEFAULT_PERMISSIONS;

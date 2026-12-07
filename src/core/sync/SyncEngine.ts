@@ -1,6 +1,6 @@
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 import { useSyncStore } from './useSyncStore';
-import { outboxRepo, syncMetadataRepo, tombstoneRepo, OutboxItem } from './outbox';
+import { outboxRepo, tombstoneRepo } from './outbox';
 import { db } from '../database/db';
 import { AppState, AppStateStatus } from 'react-native';
 import { categoryRepository } from '../repositories/CategoryRepository';

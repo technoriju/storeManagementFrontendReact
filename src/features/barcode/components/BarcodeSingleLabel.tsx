@@ -1,5 +1,4 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
 import { BarcodePrintItem, BarcodeLabelConfig } from '../types';
 import { BarcodeSvg } from './BarcodeSvg';
 

@@ -126,7 +126,7 @@ class StockRepository {
         const summary: StockSummary = data.summary || this.calculateSummary(mappedItems);
         return { items: mappedItems, summary };
       }
-    } catch (_) {
+    } catch {
       // Backend unavailable or offline, continue to local SQLite
     }
 
@@ -452,7 +452,7 @@ class StockRepository {
             createdAt: tx.createdAt,
           }));
         }
-      } catch (_) {}
+      } catch {}
     }
 
     // 2. Fallback to SQLite
@@ -481,7 +481,7 @@ class StockRepository {
         notes: r.notes,
         createdAt: r.createdAt,
       }));
-    } catch (e) {
+    } catch {
       return [];
     }
   }

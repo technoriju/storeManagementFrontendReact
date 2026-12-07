@@ -56,14 +56,14 @@ export const initializeDatabase = () => {
 
     try {
       db.execute('ALTER TABLE categories ADD COLUMN backendId INTEGER;');
-    } catch (e) {
+    } catch {
       // Column might already exist, ignore
     }
     
     // Attempt to add deletedAt if missing (for existing local DBs)
     try {
       db.execute('ALTER TABLE categories ADD COLUMN deletedAt TEXT;');
-    } catch (e) {
+    } catch {
       // Column might already exist, ignore
     }
 
@@ -85,7 +85,7 @@ export const initializeDatabase = () => {
 
     try {
       db.execute("ALTER TABLE sub_categories ADD COLUMN status TEXT DEFAULT 'active';");
-    } catch (e) {
+    } catch {
       // Column might already exist, ignore
     }
 
@@ -221,7 +221,7 @@ export const initializeDatabase = () => {
       'ALTER TABLE expenses ADD COLUMN backendId INTEGER',
       'ALTER TABLE expenses ADD COLUMN deletedAt TEXT',
     ]) {
-      try { db.execute(statement); } catch (e) { /* Existing database already migrated. */ }
+      try { db.execute(statement); } catch { /* Existing database already migrated. */ }
     }
 
     // Unit Conversions Table

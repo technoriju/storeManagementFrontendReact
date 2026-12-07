@@ -7,11 +7,9 @@ import {
   Platform,
   Alert,
   ScrollView,
-  Switch,
   TouchableOpacity,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
-import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AdvancedTable, AdvancedTableColumn } from '../../../shared/components/data-display/AdvancedTable';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { AppInput } from '../../../shared/components/forms/AppInput';
@@ -24,13 +22,10 @@ import {
   Trash2,
   Key,
   Users,
-  Check,
   ChevronDown,
   ChevronUp,
-  Search,
   CheckSquare,
   Square,
-  Lock,
 } from 'lucide-react-native';
 import {
   useRoles,
@@ -43,7 +38,6 @@ import { usePermissions } from '../../../core/auth/usePermissions';
 
 export const RolesListScreen: React.FC = () => {
   const theme = useTheme();
-  const { isMobile } = useResponsive();
   const { can } = usePermissions();
 
   const { data: roles = [], isLoading } = useRoles();
@@ -65,7 +59,7 @@ export const RolesListScreen: React.FC = () => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
-  const [permSearch, setPermSearch] = useState('');
+  const [, setPermSearch] = useState('');
   const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
   const [formError, setFormError] = useState('');
 

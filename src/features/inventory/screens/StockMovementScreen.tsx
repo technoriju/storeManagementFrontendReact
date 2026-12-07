@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, Button } from 'react-native';
 
-export const StockMovementScreen = ({ onNavigate, entityId }: any) => {
+export const StockMovementScreen = ({ onNavigate }: any) => {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>StockMovementScreen</Text>

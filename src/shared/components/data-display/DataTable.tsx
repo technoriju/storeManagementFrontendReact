@@ -18,7 +18,7 @@ export const DataTable = ({ columns, data }: any) => {
         maxToRenderPerBatch={10}
         windowSize={5}
         removeClippedSubviews={true}
-        renderItem={({ item: row, index: i }) => (
+        renderItem={({ item: row }) => (
           <View style={[styles.card, { backgroundColor: theme.colors.surface, borderRadius: theme.borderRadius.md, ...theme.shadows.sm, borderColor: theme.colors.border }]}>
             {columns.map((col: any) => (
               <View key={col.key} style={styles.cardRow}>

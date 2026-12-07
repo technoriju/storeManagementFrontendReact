@@ -9,7 +9,6 @@ import { Customer } from '../../../types/models';
 import { X } from 'lucide-react-native';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
-import { useTheme } from '../../../shared/theme/theme';
 
 interface CustomerFormScreenProps {
   customerId?: number | string | null;
@@ -18,7 +17,6 @@ interface CustomerFormScreenProps {
 
 export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customerId, onNavigate }) => {
   const queryClient = useQueryClient();
-  const theme = useTheme();
   const { isMobile } = useResponsive();
   const { addCustomer, updateCustomer } = useCustomerStore();
   

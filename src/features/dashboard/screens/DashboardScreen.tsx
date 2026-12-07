@@ -210,7 +210,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
 
   const isToday = isSameDay(selectedDate, new Date());
   const dateFormatted = format(selectedDate, 'dd/MM/yyyy');
-  const todayStr = dateFormatted;
   const greetingName = currentUser?.name || 'Admin';
   const m = metrics || {
     todaySales: 0,

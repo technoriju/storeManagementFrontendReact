@@ -144,7 +144,7 @@ export class SaleRepository extends BaseRepository<Sale> {
           if (storeProd?.name) {
             resolvedProdName = storeProd.name;
           }
-        } catch (_) {}
+        } catch {}
 
         const newItem: SaleItem = {
           id: Number(row.id),
@@ -250,7 +250,7 @@ export class SaleRepository extends BaseRepository<Sale> {
               items.push(newItem);
             }
           }
-        } catch (_) {}
+        } catch {}
       }
 
       return items;
@@ -275,7 +275,7 @@ export class SaleRepository extends BaseRepository<Sale> {
       try {
         const serverSale = await this.fetchByIdFromApi(term);
         if (serverSale) return serverSale;
-      } catch (_) {}
+      } catch {}
 
       // 2. Fallback to local SQLite
       const res = await db.execute(
@@ -569,7 +569,7 @@ export class SaleRepository extends BaseRepository<Sale> {
               `UPDATE customers SET outstandingBalance = ?, updatedAt = ? WHERE id = ? OR backendId = ?`,
               [Number(body.customer.outstandingBalance), new Date().toISOString(), targetCId, targetCId]
             );
-          } catch (_) {}
+          } catch {}
         }
       }
     } catch (error) {
@@ -761,7 +761,7 @@ export class SaleRepository extends BaseRepository<Sale> {
               } else {
                 effectiveUnitType = 'base';
               }
-            } catch (_) {
+            } catch {
               effectiveUnitType = 'base';
             }
           } else {
@@ -1483,7 +1483,7 @@ export class SaleRepository extends BaseRepository<Sale> {
       } else {
         try {
           rawRows = Array.from(results.rows as any);
-        } catch (e) {}
+        } catch {}
       }
     }
     return rawRows;
@@ -1558,9 +1558,9 @@ export class SaleRepository extends BaseRepository<Sale> {
               if (resolvedLocalId) {
                 await db.execute('UPDATE customers SET outstandingBalance = ? WHERE id = ?', [custBal, resolvedLocalId]);
               }
-            } catch (_) {}
+            } catch {}
           }
-        } catch (_) {}
+        } catch {}
       }
 
       if (custBal === null && localCustomer?.outstandingBalance !== undefined && localCustomer?.outstandingBalance !== null) {
@@ -1634,7 +1634,7 @@ export class SaleRepository extends BaseRepository<Sale> {
               const payRes = await db.execute(paySql, payArgs);
               pRows = this.extractRows(payRes);
             }
-          } catch (_) {}
+          } catch {}
 
           // Sort sales chronologically
           const sortedSales = [...sRows].sort((a, b) => {
@@ -1734,7 +1734,7 @@ export class SaleRepository extends BaseRepository<Sale> {
       if (resolvedLocalId) {
         try {
           await db.execute('UPDATE customers SET outstandingBalance = ? WHERE id = ?', [effectiveBal, resolvedLocalId]);
-        } catch (_) {}
+        } catch {}
       }
 
       return {
@@ -1829,7 +1829,7 @@ export class SaleRepository extends BaseRepository<Sale> {
     if (sale?.invoiceNumber || sale?.reference) {
       try {
         await db.execute(`DELETE FROM payments WHERE reference = ?`, [sale.invoiceNumber || sale.reference]);
-      } catch (_) {}
+      } catch {}
     }
     if (shouldSync) {
       await tombstoneRepo.add(this.tableName, id);

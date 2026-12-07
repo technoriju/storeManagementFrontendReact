@@ -11,7 +11,7 @@ export const useIncomeCategories = () => {
       try {
         const apiCategories = await incomeCategoryRepository.fetchFromApi();
         if (apiCategories.length > 0) return apiCategories;
-      } catch (_) {}
+      } catch {}
       return incomeCategoryRepository.getAll();
     },
   });

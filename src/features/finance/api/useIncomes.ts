@@ -11,7 +11,7 @@ export const useIncomes = () => {
       try {
         const apiIncomes = await incomeRepository.fetchFromApi();
         if (apiIncomes.length > 0) return apiIncomes;
-      } catch (_) {}
+      } catch {}
       return incomeRepository.getAll();
     },
   });

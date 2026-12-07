@@ -10,7 +10,7 @@ export const useAttendance = () => {
     queryFn: async () => {
       try {
         return await attendanceRepository.fetchFromApi();
-      } catch (_) {
+      } catch {
         return attendanceRepository.getAll();
       }
     },

@@ -23,7 +23,6 @@ import {
   X,
   Plus,
   Calendar,
-  Search,
   Trash2,
   PackageCheck,
   AlertCircle,
@@ -40,8 +39,7 @@ import { purchaseRepository } from '../../../core/repositories/PurchaseRepositor
 import { productRepository } from '../../../core/repositories/ProductRepository';
 import { useUnits } from '../../units/api/useUnit';
 import { useSubUnits } from '../../sub_units/api/useSubUnit';
-import { resolveRealPurchaseUnit, resolveRealPurchaseSubUnit, resolveActivePurchaseUnit } from '../utils/purchaseUnitUtils';
-import { useBrands } from '../../brands/api/useBrand';
+import { resolveRealPurchaseUnit, resolveRealPurchaseSubUnit } from '../utils/purchaseUnitUtils';
 import { Product } from '../../products/types';
 
 interface PurchaseItemRow {
@@ -79,7 +77,6 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
   const { products, fetchProducts } = useProductStore();
   const { data: unitList = [] } = useUnits();
   const { data: subUnitList = [] } = useSubUnits();
-  const { data: brandsList = [] } = useBrands();
   const createPurchaseMutation = useCreatePurchase();
   const updatePurchaseMutation = useUpdatePurchase();
   const addSupplierMutation = useAddSupplier();
@@ -127,8 +124,8 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
   const [amountReceived, setAmountReceived] = useState<string>('');
 
   // Product Search & Items Table
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [isSearching, setIsSearching] = useState<boolean>(false);
+  const [, setSearchQuery] = useState<string>('');
+  const [, setIsSearching] = useState<boolean>(false);
   const [items, setItems] = useState<PurchaseItemRow[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -417,7 +414,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
         });
         try {
           useSupplierStore.getState().addSupplier(created);
-        } catch (_) {}
+        } catch {}
 
         setSupplierId(String(created.id));
       }
@@ -477,7 +474,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
       if (created && created.id) {
         try {
           useProductStore.getState().addProduct(created as any);
-        } catch (_) {}
+        } catch {}
 
         // Directly add newly created product to the purchase items list with live DB ID
         handleAddProduct(created as any);
@@ -661,31 +658,9 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
     { label: 'Partial (Partial Due)', value: 'Partial' },
   ];
 
-  const brandsMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    brandsList.forEach((b: any) => {
-      if (b && b.id && b.name) map[String(b.id)] = b.name;
-    });
-    return map;
-  }, [brandsList]);
 
-  const getBrandName = (p: Product) => {
-    return p.brandName || p.brand?.name || (p.brandId ? brandsMap[String(p.brandId)] : undefined) || 'N/A';
-  };
 
   // Filtered products for live search
-  const filteredProducts = useMemo(() => {
-    if (!searchQuery.trim()) return [];
-    const query = searchQuery.trim().toLowerCase();
-    return products.filter((p) => {
-      const matchName = p.name?.toLowerCase().includes(query);
-      const matchSku = p.sku?.toLowerCase().includes(query);
-      const matchBarcode = p.barcode?.toLowerCase().includes(query);
-      const bName = p.brandName || p.brand?.name || (p.brandId ? brandsMap[String(p.brandId)] : '') || '';
-      const matchBrand = bName.toLowerCase().includes(query);
-      return matchName || matchSku || matchBarcode || matchBrand;
-    }).slice(0, 10);
-  }, [searchQuery, products, brandsMap]);
 
   // Add Product to Table
   const handleAddProduct = (product: Product, initialQuantity: number = 1) => {
@@ -842,7 +817,6 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
       const balanceAdjustment = showPreviousBalance && canAdjustBalance ? Number((enteredBalance - expectedBalance).toFixed(2)) : 0;
 
       const adjustedAdvance = Math.min(advPaymentVal, grandTotal);
-      const netPayable = Math.max(0, grandTotal - adjustedAdvance);
       const totalPayableWithDue = prevDueVal > 0 ? grandTotal + prevDueVal : grandTotal;
 
       let finalPaid = grandTotal;

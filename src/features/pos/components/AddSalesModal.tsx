@@ -10,7 +10,6 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Alert,
   Platform,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
@@ -24,14 +23,12 @@ import {
   Plus,
   Minus,
   Calendar,
-  Search,
   Trash2,
   ShoppingCart,
   AlertCircle,
   User,
   Check,
   Package,
-  Phone,
 } from 'lucide-react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCustomers, useAddCustomer, CUSTOMER_QUERY_KEY } from '../../customers/api/useCustomer';
@@ -147,8 +144,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   const [amountReceived, setAmountReceived] = useState<string>('');
 
   // Product Search & Items Table
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [isSearching, setIsSearching] = useState<boolean>(false);
+  const [, setSearchQuery] = useState<string>('');
+  const [, setIsSearching] = useState<boolean>(false);
   const [items, setItems] = useState<SaleItemRow[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [printData, setPrintData] = useState<ReceiptPrintData | null>(null);
@@ -501,7 +498,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         });
         try {
           useCustomerStore.getState().addCustomer(targetCustomer);
-        } catch (_) {}
+        } catch {}
 
         setCustomerId(String(targetCustomer.id));
       }
@@ -561,7 +558,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       if (created && created.id) {
         try {
           useProductStore.getState().addProduct(created as any);
-        } catch (_) {}
+        } catch {}
 
         // Directly add newly created product to the sale items list with proper ID
         handleAddProduct(created as any);
@@ -807,7 +804,6 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
 
       const baseUnitName = baseUnit?.name || baseUnit?.shortName || (product as any).baseUnitName || 'Box';
       const resolvedSubUnitName = subUnit?.name || (product as any).subUnitName || product.subUnit?.name || undefined;
-      const subUnitName = resolvedSubUnitName || 'Pcs';
 
       // Default for sales: base unit unless explicitly chosen
       const initialType: 'base' | 'sub' = 'base';

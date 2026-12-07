@@ -29,7 +29,7 @@ export class DesignationRepository extends BaseRepository<Designation> {
         entity.id = data.id;
         entity.backendId = data.id;
       }
-    } catch (e) {}
+    } catch {}
     await super.insert(entity, false);
   }
 
@@ -46,7 +46,7 @@ export class DesignationRepository extends BaseRepository<Designation> {
           status: entity.status,
         });
       }
-    } catch (e) {}
+    } catch {}
     await super.update(entity, false);
   }
 
@@ -58,7 +58,7 @@ export class DesignationRepository extends BaseRepository<Designation> {
       if (targetId && targetId > 0) {
         await apiClient.delete(API_ENDPOINTS.HRM.DESIGNATION_BY_ID(targetId));
       }
-    } catch (e) {}
+    } catch {}
     await db.execute(`DELETE FROM designations WHERE id = ?`, [id]);
   }
 
@@ -90,7 +90,7 @@ export class DesignationRepository extends BaseRepository<Designation> {
           }
         }
       }
-    } catch (e) {}
+    } catch {}
     return this.getAll();
   }
 

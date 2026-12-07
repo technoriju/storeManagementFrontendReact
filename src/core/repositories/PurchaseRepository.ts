@@ -143,7 +143,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
                 if (storeSub?.name) subUnit = storeSub.name;
               }
             }
-          } catch (_) {}
+          } catch {}
         }
 
         const unitType = row.unitType || 'base';
@@ -253,7 +253,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
             if (bId > 0 && bId < 1000000000000) supplierId = bId;
             else if (lId > 0 && lId < 1000000000000) supplierId = lId;
           }
-        } catch (_) {}
+        } catch {}
         // A purchase from a supplier created offline waits until that supplier is on the server;
         // it is never matched by name or sent without its supplier (audit MOB-02 / PUR-04)
         if (!supplierId && !isNaN(rawSuppId) && rawSuppId !== 0) {
@@ -339,7 +339,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
               `UPDATE purchases SET supplierId = ?, supplierName = ? WHERE id = ?`,
               [Number(body.supplier.id), body.supplier.name || entity.supplierName, returnedId || entity.id]
             );
-          } catch (_) {}
+          } catch {}
         }
 
         if (body?.supplier && body.supplier.outstandingBalance !== undefined) {
@@ -349,7 +349,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
               `UPDATE suppliers SET outstandingBalance = ?, updatedAt = ? WHERE id = ? OR backendId = ?`,
               [Number(body.supplier.outstandingBalance), new Date().toISOString(), targetSId, targetSId]
             );
-          } catch (_) {}
+          } catch {}
         }
       }
     } catch (error) {
@@ -435,7 +435,6 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
 
     const items: PurchaseItem[] = [];
     let itemsTaxSum = 0;
-    let itemsDiscountSum = 0;
 
     if (Array.isArray(p.items)) {
       for (const it of p.items) {
@@ -489,7 +488,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
                 if (storeSub?.name && storeSub.name.toLowerCase() !== 'unit') subUnitName = storeSub.name;
               }
             }
-          } catch (_) {}
+          } catch {}
         }
 
         let rawUnit = (it.unit || it.unitName || '').trim();
@@ -505,7 +504,6 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         }
 
         itemsTaxSum += taxAmount;
-        itemsDiscountSum += discount;
 
         items.push({
           id: itemId,
@@ -615,7 +613,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
             `UPDATE suppliers SET outstandingBalance = ?, updatedAt = ? WHERE id = ? OR backendId = ?`,
             [Number(raw.supplier.outstandingBalance), new Date().toISOString(), targetSId, targetSId]
           );
-        } catch (_) {}
+        } catch {}
       }
         if (existing && existing.syncStatus !== 'synced') {
           // Do not overwrite local pending modifications
@@ -703,7 +701,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
             `UPDATE suppliers SET outstandingBalance = ?, updatedAt = ? WHERE id = ? OR backendId = ?`,
             [Number(raw.supplier.outstandingBalance), new Date().toISOString(), targetSId, targetSId]
           );
-        } catch (_) {}
+        } catch {}
       }
       const existing = await super.getById(purchase.id);
       if (!existing || existing.syncStatus === 'synced') {
@@ -766,7 +764,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       try {
         const serverPurchase = await this.fetchByIdFromApi(term);
         if (serverPurchase) return serverPurchase;
-      } catch (_) {}
+      } catch {}
 
       // 2. Fallback to local SQLite
       const res = await db.execute(
@@ -1227,7 +1225,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     if (purchase?.invoiceNumber || purchase?.reference) {
       try {
         await db.execute(`DELETE FROM payments WHERE reference = ?`, [purchase.invoiceNumber || purchase.reference]);
-      } catch (_) {}
+      } catch {}
     }
     if (shouldSync) {
       await tombstoneRepo.add(this.tableName, id);
@@ -1299,9 +1297,9 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
               if (resolvedLocalId) {
                 await db.execute('UPDATE suppliers SET outstandingBalance = ? WHERE id = ?', [suppBal, resolvedLocalId]);
               }
-            } catch (_) {}
+            } catch {}
           }
-        } catch (_) {}
+        } catch {}
       }
 
       if (suppBal === null && localSupplier?.outstandingBalance !== undefined && localSupplier?.outstandingBalance !== null) {
@@ -1385,7 +1383,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
               suppBal = 0;
             }
           }
-        } catch (_) {}
+        } catch {}
       }
 
       // 4. Compute effective total due and advance
@@ -1404,7 +1402,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       if (resolvedLocalId && !excludePurchaseId) {
         try {
           await db.execute('UPDATE suppliers SET outstandingBalance = ? WHERE id = ?', [effectiveBal, resolvedLocalId]);
-        } catch (_) {}
+        } catch {}
       }
 
       return {
@@ -1528,7 +1526,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       } else {
         try {
           rawRows = Array.from(results.rows as any);
-        } catch (e) {}
+        } catch {}
       }
     }
     return rawRows;

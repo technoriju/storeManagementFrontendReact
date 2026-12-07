@@ -10,7 +10,6 @@ import {
   ScrollView,
   TextInput,
   Alert,
-  Platform,
   ActivityIndicator,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
@@ -24,11 +23,7 @@ import {
   RotateCcw,
   AlertCircle,
   FileText,
-  Search,
   CheckCircle2,
-  Printer,
-  Calendar,
-  User,
   Package,
 } from 'lucide-react-native';
 import { useCustomers } from '../../customers/api/useCustomer';
@@ -36,7 +31,7 @@ import { useCreateSaleReturn } from '../api/useSalesReturns';
 import { useSales } from '../api/useSales';
 import { useProductStore } from '../../products/store/productStore';
 import { enrichSaleItemsWithProductMeta } from '../utils/enrichSaleItems';
-import { Sale, SaleItem } from '../../../types/models';
+import { Sale } from '../../../types/models';
 import { saleRepository } from '../../../core/repositories/SaleRepository';
 import { saleReturnRepository } from '../../../core/repositories/SaleReturnRepository';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from './ReceiptPrintPreviewModal';
@@ -159,12 +154,6 @@ export const AddSalesReturnModal: React.FC<Props> = ({
     }));
   }, [sales]);
 
-  const customerOptions = useMemo(() => {
-    return customers.map((c) => ({
-      label: c.name,
-      value: String(c.id),
-    }));
-  }, [customers]);
 
   const selectedCustomer = useMemo(() => {
     return customers.find((c) => String(c.id) === String(customerId));
@@ -444,7 +433,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
       const discountTotal = validReturnItems.reduce((acc, i) => acc + (parseFloat(String(i.quantity)) * i.unitDiscount), 0);
       const taxTotal = validReturnItems.reduce((acc, i) => acc + (parseFloat(String(i.quantity)) * i.unitTax), 0);
 
-      const createdReturn = await createSaleReturnMutation.mutateAsync({
+      await createSaleReturnMutation.mutateAsync({
         saleReturn: {
           saleId: Number(saleId),
           returnNumber: returnNumber || generateDocumentNumber('SRT'),
@@ -476,7 +465,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
 
       try {
         await useProductStore.getState().fetchProducts(true);
-      } catch (_) {}
+      } catch {}
 
       // Prepare receipt data for thermal / PDF / share
       const receiptPayload: ReceiptPrintData = {

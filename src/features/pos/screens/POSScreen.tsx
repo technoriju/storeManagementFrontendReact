@@ -6,12 +6,11 @@ import {
   TextInput,
   TouchableOpacity,
   FlatList,
-  Platform,
   Alert,
   Modal,
   ScrollView,
 } from 'react-native';
-import { User, Phone, Search, X, Check, Plus, AlertCircle } from 'lucide-react-native';
+import { User, Phone, Search, X, AlertCircle } from 'lucide-react-native';
 import { usePOSStore } from '../store/posStore';
 import { useCustomers } from '../../customers/api/useCustomer';
 import { customerRepository } from '../../../core/repositories/CustomerRepository';
@@ -173,7 +172,7 @@ export const POSScreen = () => {
           const cBal = await saleRepository.getCustomerPreviousBalance(customer.id, customer.name);
           if (cBal.totalDue > 0) prevDue = cBal.totalDue;
           else if (cBal.advance > 0) advPay = cBal.advance;
-        } catch (_) {}
+        } catch {}
       }
 
       const totalPaidAmount = prevDue > 0 ? gTotal + prevDue : gTotal;
@@ -292,7 +291,7 @@ export const POSScreen = () => {
       );
       try {
         useCustomerStore.getState().addCustomer(cust);
-      } catch (_) {}
+      } catch {}
 
       setCustomer({
         id: Number(cust.id),

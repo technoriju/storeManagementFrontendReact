@@ -9,7 +9,6 @@ import {
   ScrollView,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
-import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AdvancedTable, AdvancedTableColumn } from '../../../shared/components/data-display/AdvancedTable';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { AppInput } from '../../../shared/components/forms/AppInput';
@@ -38,7 +37,6 @@ import { useEmployees } from '../api/useEmployees';
 
 export const ShiftListScreen: React.FC = () => {
   const theme = useTheme();
-  const { isMobile } = useResponsive();
 
   const { data: shifts = [], isLoading } = useShifts();
   const { data: employees = [] } = useEmployees();

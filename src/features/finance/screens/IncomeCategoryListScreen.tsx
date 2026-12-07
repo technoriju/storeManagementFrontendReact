@@ -19,7 +19,6 @@ import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { IncomeCategory } from '../../../types/models';
 import {
   RefreshCw,
-  PlusCircle,
   Edit,
   Trash2,
   FolderPlus,

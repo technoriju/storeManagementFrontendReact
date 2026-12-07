@@ -10,12 +10,11 @@ import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { saleReturnRepository } from '../../../core/repositories/SaleReturnRepository';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../components/ReceiptPrintPreviewModal';
-import { 
-  RotateCcw, 
-  RefreshCw, 
-  PlusCircle, 
-  Trash2, 
-  Eye, 
+import {
+  RefreshCw,
+  PlusCircle,
+  Trash2,
+  Eye,
   X,
   User,
   Printer,
@@ -26,7 +25,7 @@ interface Props {
   onNavigate: (screen: PosScreenType, id?: string) => void;
 }
 
-export const SalesReturnScreen: React.FC<Props> = ({ onNavigate }) => {
+export const SalesReturnScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => {
   const theme = useTheme();
   const { isMobile, windowWidth } = useResponsive();
   const [searchQuery, setSearchQuery] = useState('');

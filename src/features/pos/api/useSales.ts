@@ -202,7 +202,7 @@ export const useUpdateSale = () => {
       queryClient.invalidateQueries({ queryKey: CUSTOMER_QUERY_KEY });
       try {
         useProductStore.getState().fetchProducts().catch(() => {});
-      } catch (_) {}
+      } catch {}
     },
   });
 };
@@ -223,7 +223,7 @@ export const useDeleteSale = () => {
       queryClient.invalidateQueries({ queryKey: CUSTOMER_QUERY_KEY });
       try {
         useProductStore.getState().fetchProducts().catch(() => {});
-      } catch (_) {}
+      } catch {}
     },
   });
 };
