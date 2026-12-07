@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { usePermissions } from '../../../core/auth/usePermissions';
+import { describeShortages, findOversold, OversellLine, OVERSELL_PERMISSION } from '../utils/oversell';
+import { OversellPrompt, OversellPromptState } from './OversellPrompt';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
 import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import {
@@ -94,6 +96,9 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   const { data: subUnitList = [] } = useSubUnits();
   const { data: brandsList = [] } = useBrands();
   const createSaleMutation = useCreateSale();
+  const [oversellPrompt, setOversellPrompt] = useState<OversellPromptState | null>(null);
+  // Lines of the sale being edited that already took stock (completed): available again on save
+  const editReleasedLinesRef = useRef<OversellLine[]>([]);
   const updateSaleMutation = useUpdateSale();
   const addCustomerMutation = useAddCustomer();
 
@@ -205,6 +210,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       setNewProductStock('10');
       setProductModalError(null);
 
+      editReleasedLinesRef.current = [];
       if (editSaleId) {
         const numericId = Number(editSaleId);
         (async () => {
@@ -239,6 +245,15 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
               setDate(existingSale.date ? getLocalDateString(existingSale.date) : getLocalDateString());
               setReference(existingSale.reference || existingSale.invoiceNumber || `SL-${numericId}`);
               setStatus((existingSale.status as any) || 'Completed');
+              const oldStatus = String(existingSale.status || 'Completed').toUpperCase();
+              editReleasedLinesRef.current =
+                oldStatus === 'COMPLETED' ? (existingItems || []).map((it: any) => ({
+                  productId: it.productId,
+                  quantity: it.quantity,
+                  unitType: it.unitType || 'sub',
+                  conversionRate: it.conversionRate,
+                  baseQuantity: it.baseQuantity,
+                })) : [];
               setOrderTax(String(existingSale.orderTax || 0));
               setOrderDiscount(String(existingSale.discount || 0));
               setShipping(String(existingSale.shipping || 0));
@@ -929,12 +944,31 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   );
 
   // Submit Handler
-  const handleSubmit = async () => {
+  const handleSubmit = async (opts?: { confirmedOversell?: boolean }) => {
     if (isSubmitting || createSaleMutation.isPending) return;
     setErrorMessage(null);
     if (items.length === 0) {
       setErrorMessage('Please add at least one product to the sale.');
       return;
+    }
+
+    // More than the local stock (SAL-09); only completed sales take stock
+    if (opts?.confirmedOversell !== true && status === 'Completed') {
+      const shortages = findOversold(
+        calculatedItems.map((item) => ({
+          productId: item.productId,
+          productName: item.productName,
+          quantity: parseFloat(String(item.quantity)) > 0 ? parseFloat(String(item.quantity)) : 1,
+          unitType: item.unitType,
+          conversionRate: item.conversionRate,
+        })),
+        (id) => products.find((p) => Number(p.id) === id)?.stockQuantity,
+        editSaleId ? editReleasedLinesRef.current : [],
+      );
+      if (shortages.length > 0) {
+        setOversellPrompt({ lines: describeShortages(shortages), allowed: can(OVERSELL_PERMISSION) });
+        return;
+      }
     }
 
     try {
@@ -1989,7 +2023,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                   : 'Submit Sale'
               }
               size="small"
-              onPress={handleSubmit}
+              onPress={() => handleSubmit()}
               disabled={isSubmitting || createSaleMutation.isPending || updateSaleMutation.isPending}
               style={[{ backgroundColor: '#F97316', borderWidth: 0, minWidth: isMobile ? 120 : 120, height: 34 }, isMobile && { width: '100%' }]}
               textStyle={{ fontSize: 13 }}
@@ -1997,6 +2031,14 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
           </View>
         </View>
       </View>
+      <OversellPrompt
+        state={oversellPrompt}
+        onClose={() => setOversellPrompt(null)}
+        onConfirm={() => {
+          setOversellPrompt(null);
+          handleSubmit({ confirmedOversell: true });
+        }}
+      />
     </Modal>
 
     {/* Quick Add Customer Modal */}
