@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { saleRepository } from '../../../core/repositories/SaleRepository';
+import { productRepository } from '../../../core/repositories/ProductRepository';
 import { Sale, SaleItem } from '../../../types/models';
 import { useProductStore } from '../../products/store/productStore';
 import { apiClient } from '../../../core/api/api-client';
@@ -178,6 +179,27 @@ export const useCreateSale = () => {
   });
 };
 
+/**
+ * Refresh the stock of the given products in the product store from local SQLite (the sale
+ * repository has just adjusted it). A full fetchProducts() here re-downloaded and re-saved every
+ * product (thousands of serial SQLite queries) and re-rendered every product list, which froze
+ * the app for a few seconds after a sale was edited.
+ */
+const refreshProductStock = async (productIds: Array<number | string | undefined>) => {
+  const ids = Array.from(new Set(productIds.map(Number).filter((n) => Number.isFinite(n) && n > 0)));
+  const stock = new Map<number, number>();
+  for (const id of ids) {
+    const p = await productRepository.getById(id);
+    if (p) stock.set(id, Number(p.stockQuantity ?? 0));
+  }
+  if (stock.size === 0) return;
+  useProductStore.setState((state) => ({
+    products: state.products.map((p) =>
+      stock.has(Number(p.id)) ? { ...p, stockQuantity: stock.get(Number(p.id)) as number } : p
+    ),
+  }));
+};
+
 export const useUpdateSale = () => {
   const queryClient = useQueryClient();
 
@@ -191,7 +213,11 @@ export const useUpdateSale = () => {
       sale: Partial<Sale>;
       items: Array<Omit<SaleItem, 'id' | 'saleId' | 'createdAt' | 'updatedAt' | 'syncStatus'>>;
     }) => {
-      return await saleRepository.updateSaleWithItems(id, sale, items);
+      const oldItems = await saleRepository.getItemsForSale(id).catch(() => [] as SaleItem[]);
+      const updated = await saleRepository.updateSaleWithItems(id, sale, items);
+      // Old lines got their stock back, new lines took it: refresh just those products
+      refreshProductStock([...oldItems, ...items].map((it) => it.productId)).catch(() => {});
+      return updated;
     },
     onSuccess: (updatedSale) => {
       queryClient.setQueryData(SALE_QUERY_KEY, (old: Sale[] | undefined) => {
@@ -200,9 +226,6 @@ export const useUpdateSale = () => {
       });
       queryClient.invalidateQueries({ queryKey: SALE_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: CUSTOMER_QUERY_KEY });
-      try {
-        useProductStore.getState().fetchProducts().catch(() => {});
-      } catch {}
     },
   });
 };
