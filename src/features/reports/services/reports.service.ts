@@ -381,9 +381,9 @@ export class ReportsService {
           COALESCE(su.name, 'Pcs') as subUnit,
           CASE 
             WHEN p.conversionRate > 1 THEN 
-              ROUND(p.stockQuantity, 0) || ' ' || COALESCE(u.shortName, u.name, 'Box') || ' (' || ROUND(p.stockQuantity * p.conversionRate, 0) || ' ' || COALESCE(su.name, 'Pcs') || ')'
+              ROUND(p.stockQuantity, 4) || ' ' || COALESCE(u.shortName, u.name, 'Box') || ' (' || ROUND(p.stockQuantity * p.conversionRate, 0) || ' ' || COALESCE(su.name, 'Pcs') || ')'
             ELSE 
-              ROUND(p.stockQuantity, 0) || ' ' || COALESCE(u.shortName, u.name, 'Box')
+              ROUND(p.stockQuantity, 4) || ' ' || COALESCE(u.shortName, u.name, 'Box')
           END as stockWithUnits,
           COALESCE(p.cost, 0) as cost,
           COALESCE(p.price, 0) as price,

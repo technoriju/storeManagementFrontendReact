@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { View, StyleSheet, Text, ScrollView, TouchableOpacity, Platform, Alert } from 'react-native';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { useProductStore } from '../store/productStore';
@@ -186,6 +186,8 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
 
   // UNITS & SUB UNITS (Must be after sales related price!)
   const [selectedUnit, setSelectedUnit] = useState<string>('');
+  // Name of the product's unit when it is missing from the unit list (e.g. the unit was deleted)
+  const [currentUnitLabel, setCurrentUnitLabel] = useState<string>('');
   const [selectedSubUnit, setSelectedSubUnit] = useState<string>('');
   selectedSubUnitRef.current = selectedSubUnit;
 
@@ -256,6 +258,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
       
       const unitVal = prod.unitId || prod.baseUnitId || prod.unit_id || prod.base_unit_id;
       setSelectedUnit(unitVal ? String(unitVal) : '');
+      setCurrentUnitLabel(prod.baseUnit?.name || prod.baseUnitName || '');
       
       const subUnitVal = prod.subUnitId || prod.subunitId || prod.sub_unit_id;
       setSelectedSubUnit(subUnitVal ? String(subUnitVal) : '');
@@ -693,8 +696,31 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
     setVariants(variants.map(v => v.id === id ? { ...v, [field]: val } : v));
   };
 
+  // The product's unit is not in the list (deleted unit): keep showing its name, not its id
+  const unitSelectOptions = useMemo(() => {
+    if (!selectedUnit || units.some(u => String(u.value) === String(selectedUnit))) return units;
+    return [{ label: currentUnitLabel || `Unit #${selectedUnit}`, value: String(selectedUnit) }, ...units];
+  }, [units, selectedUnit, currentUnitLabel]);
+
+  // Store products (loaded from SQLite) carry no unit name: ask the server, which returns the unit even when deleted
+  const unitMissing = Boolean(productId && selectedUnit && !currentUnitLabel && !units.some(u => String(u.value) === String(selectedUnit)));
+  useEffect(() => {
+    if (!unitMissing || !productId) return;
+    let active = true;
+    apiClient
+      .get(API_ENDPOINTS.PRODUCTS.BY_ID(productId))
+      .then((res) => {
+        const name = (res.data?.data || res.data)?.baseUnit?.name;
+        if (active && name) setCurrentUnitLabel(name);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [unitMissing, productId]);
+
   // Calculations for auto-displaying sub-unit price
-  const selectedUnitObj = units.find(u => String(u.value) === String(selectedUnit));
+  const selectedUnitObj = unitSelectOptions.find(u => String(u.value) === String(selectedUnit));
   const selectedSubUnitObj = rawSubUnits.find(u => String(u.id) === String(selectedSubUnit) || String(u.backendId) === String(selectedSubUnit));
   const baseUnitName = selectedUnitObj?.label || 'Base Unit';
   const subUnitName = selectedSubUnitObj?.name || subUnitsList.find(s => String(s.value) === String(selectedSubUnit))?.label || 'Sub Unit';
@@ -1009,7 +1035,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
               <View style={styles.grid3}>
                 <FormGroup width={col3} label="Base Unit *">
                   <AppSelect 
-                    options={units} 
+                    options={unitSelectOptions} 
                     placeholder="Select Base Unit" 
                     containerStyle={{ marginBottom: 0 }} 
                     value={selectedUnit}

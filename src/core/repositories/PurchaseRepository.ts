@@ -848,7 +848,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
 
       // If status is Received, add to product stock (in base unit)
       if (purchase.status === 'Received') {
-        const addedBaseQty = unitType === 'base' ? Number(item.quantity) * conversionRate : Number(item.quantity);
+        const addedBaseQty = unitType === 'sub' ? Number(item.quantity) / conversionRate : Number(item.quantity);
         try {
           await db.execute(
             `UPDATE products SET stockQuantity = stockQuantity + ? WHERE id = ?`,
@@ -980,7 +980,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         const conversionRate =
           oldItem.conversionRate && Number(oldItem.conversionRate) > 0 ? Number(oldItem.conversionRate) : 1;
         const unitType = oldItem.unitType || 'base';
-        const baseQty = unitType === 'base' ? Number(oldItem.quantity) * conversionRate : Number(oldItem.quantity);
+        const baseQty = unitType === 'sub' ? Number(oldItem.quantity) / conversionRate : Number(oldItem.quantity);
         try {
           await db.execute(
             `UPDATE products SET stockQuantity = stockQuantity - ?, updatedAt = ? WHERE id = ?`,
@@ -1001,7 +1001,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         const conversionRate =
           newItem.conversionRate && Number(newItem.conversionRate) > 0 ? Number(newItem.conversionRate) : 1;
         const unitType = newItem.unitType || 'base';
-        const baseQty = unitType === 'base' ? Number(newItem.quantity) * conversionRate : Number(newItem.quantity);
+        const baseQty = unitType === 'sub' ? Number(newItem.quantity) / conversionRate : Number(newItem.quantity);
         try {
           await db.execute(
             `UPDATE products SET stockQuantity = stockQuantity + ?, updatedAt = ? WHERE id = ?`,
@@ -1171,7 +1171,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         if (!item.productId) continue;
         const conversionRate = item.conversionRate && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
         const unitType = item.unitType || 'base';
-        const baseQty = unitType === 'base' ? Number(item.quantity) * conversionRate : Number(item.quantity);
+        const baseQty = unitType === 'sub' ? Number(item.quantity) / conversionRate : Number(item.quantity);
         try {
           await db.execute(
             `UPDATE products SET stockQuantity = MAX(0, stockQuantity - ?) WHERE id = ?`,

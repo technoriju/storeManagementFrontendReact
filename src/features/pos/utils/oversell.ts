@@ -1,8 +1,8 @@
 /**
  * Oversell check for the POS (SAL-09 decision): the server accepts oversold sales so
  * offline sales always sync, so the guard lives here, before the sale is saved.
- * Stock is compared in stock units (the smallest unit), the same way the local
- * repository deducts it: base-unit line = qty x conversionRate, sub-unit line = qty.
+ * Stock is counted in the product's BASE unit (e.g. Box), the same way the local
+ * repository deducts it: base-unit line = qty, sub-unit line = qty / conversionRate.
  */
 
 export const OVERSELL_PERMISSION = 'sales:oversell';
@@ -14,11 +14,14 @@ export interface OversellLine {
   unitType?: 'base' | 'sub' | string;
   conversionRate?: number | string;
   baseQuantity?: number | string | null;
+  /** Base unit name (e.g. Box), shown in the warning */
+  baseUnitName?: string;
 }
 
 export interface OversellShortage {
   productId: number;
   productName: string;
+  unitName?: string;
   requested: number; // stock units
   available: number; // stock units (can be negative)
 }
@@ -33,7 +36,7 @@ export function lineStockQty(line: OversellLine): number {
   }
   const qty = Number(line.quantity) || 0;
   const rate = Number(line.conversionRate) > 0 ? Number(line.conversionRate) : 1;
-  return round4(line.unitType === 'base' ? qty * rate : qty);
+  return round4(line.unitType === 'sub' ? qty / rate : qty);
 }
 
 /**
@@ -48,11 +51,11 @@ export function findOversold(
   stockOf: (productId: number) => number | undefined,
   releasedLines: OversellLine[] = [],
 ): OversellShortage[] {
-  const requested = new Map<number, { qty: number; name: string }>();
+  const requested = new Map<number, { qty: number; name: string; unitName?: string }>();
   for (const l of lines) {
     const id = Number(l.productId);
     if (!Number.isFinite(id)) continue;
-    const cur = requested.get(id) || { qty: 0, name: l.productName || `Product ${id}` };
+    const cur = requested.get(id) || { qty: 0, name: l.productName || `Product ${id}`, unitName: l.baseUnitName };
     cur.qty += lineStockQty(l);
     requested.set(id, cur);
   }
@@ -64,22 +67,23 @@ export function findOversold(
   }
 
   const out: OversellShortage[] = [];
-  for (const [id, { qty, name }] of requested) {
+  for (const [id, { qty, name, unitName }] of requested) {
     const stock = stockOf(id);
     if (stock === undefined || stock === null || !Number.isFinite(Number(stock))) continue;
     const available = round4(Number(stock) + (released.get(id) || 0));
     const req = round4(qty);
     if (req > available + 0.0001) {
-      out.push({ productId: id, productName: name, requested: req, available });
+      out.push({ productId: id, productName: name, unitName, requested: req, available });
     }
   }
   return out;
 }
 
-/** One line per product, e.g. "Soap: selling 12, in stock 5". */
+/** One line per product, e.g. "Soap: selling 12 Box, in stock 5 Box". */
 export function describeShortages(shortages: OversellShortage[]): string[] {
-  const fmt = (n: number) => String(round4(n));
+  const fmt = (n: number, unit?: string) => (unit ? `${round4(n)} ${unit}` : String(round4(n)));
   return shortages.map(
-    (s) => `${s.productName}: selling ${fmt(s.requested)}, in stock ${fmt(Math.max(0, s.available))}`,
+    (s) =>
+      `${s.productName}: selling ${fmt(s.requested, s.unitName)}, in stock ${fmt(Math.max(0, s.available), s.unitName)}`,
   );
 }

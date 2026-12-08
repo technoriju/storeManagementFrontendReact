@@ -134,6 +134,7 @@ export const POSScreen = () => {
           quantity: parseFloat(String(item.quantity)) > 0 ? parseFloat(String(item.quantity)) : 1,
           unitType: item.unitType,
           conversionRate: item.conversionRate ?? (item.product as any).conversionRate,
+          baseUnitName: item.baseUnitName || (item.product as any).baseUnitName,
         })),
         (id) => products.find((p) => Number(p.id) === id)?.stockQuantity,
       );

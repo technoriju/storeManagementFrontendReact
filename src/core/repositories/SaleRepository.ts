@@ -1045,7 +1045,7 @@ export class SaleRepository extends BaseRepository<Sale> {
 
       // If status is Completed, deduct from product stock (in base unit)
       if (sale.status === 'Completed') {
-        const deductedBaseQty = unitType === 'base' ? Number(item.quantity) * conversionRate : Number(item.quantity);
+        const deductedBaseQty = unitType === 'sub' ? Number(item.quantity) / conversionRate : Number(item.quantity);
         try {
           await db.execute(
             `UPDATE products SET stockQuantity = stockQuantity - ? WHERE id = ?`,
@@ -1196,8 +1196,8 @@ export class SaleRepository extends BaseRepository<Sale> {
         if (!oldItem.productId) continue;
         const conversionRate =
           oldItem.conversionRate && Number(oldItem.conversionRate) > 0 ? Number(oldItem.conversionRate) : 1;
-        const unitType = oldItem.unitType || 'sub';
-        const baseQty = unitType === 'base' ? Number(oldItem.quantity) * conversionRate : Number(oldItem.quantity);
+        const unitType = oldItem.unitType || 'base';
+        const baseQty = unitType === 'sub' ? Number(oldItem.quantity) / conversionRate : Number(oldItem.quantity);
         try {
           await db.execute(
             `UPDATE products SET stockQuantity = stockQuantity + ?, updatedAt = ? WHERE id = ?`,
@@ -1217,8 +1217,8 @@ export class SaleRepository extends BaseRepository<Sale> {
         if (!newItem.productId) continue;
         const conversionRate =
           newItem.conversionRate && Number(newItem.conversionRate) > 0 ? Number(newItem.conversionRate) : 1;
-        const unitType = newItem.unitType || 'sub';
-        const baseQty = unitType === 'base' ? Number(newItem.quantity) * conversionRate : Number(newItem.quantity);
+        const unitType = newItem.unitType || 'base';
+        const baseQty = unitType === 'sub' ? Number(newItem.quantity) / conversionRate : Number(newItem.quantity);
         try {
           await db.execute(
             `UPDATE products SET stockQuantity = stockQuantity - ?, updatedAt = ? WHERE id = ?`,
@@ -1416,9 +1416,11 @@ export class SaleRepository extends BaseRepository<Sale> {
       }
     }
 
-    // 6. Outbox & API sync
-    await outboxRepo.add(this.tableName, saleId, 'UPDATE', { sale: updatedSale, items: fullItems });
-    this.requestSync();
+    // 6. Outbox & API sync. The outbox item stays IN_FLIGHT while the direct PUT runs, so the
+    // SyncEngine does not send the same update at the same time (two concurrent PUTs took stock twice).
+    const outboxItem = await outboxRepo.add(this.tableName, saleId, 'UPDATE', { sale: updatedSale, items: fullItems });
+    await outboxRepo.updateStatus(outboxItem.id, 'IN_FLIGHT');
+    let sentDirectly = false;
 
     try {
       const targetServerId = updatedSale.invoiceNumber || updatedSale.reference || saleId;
@@ -1447,6 +1449,7 @@ export class SaleRepository extends BaseRepository<Sale> {
           await db.execute(`UPDATE sales SET id = ?, syncStatus = 'synced' WHERE id = ?`, [finalId, saleId]);
           await db.execute(`UPDATE sale_items SET saleId = ?, syncStatus = 'synced' WHERE saleId = ?`, [finalId, saleId]);
           await outboxRepo.rebaseEntity(this.tableName, saleId, finalId, finalId);
+          await outboxRepo.remove(outboxItem.id);
         } else {
           await db.execute(`UPDATE sales SET syncStatus = 'synced' WHERE id = ?`, [saleId]);
           await db.execute(`UPDATE sale_items SET syncStatus = 'synced' WHERE saleId = ?`, [saleId]);
@@ -1458,9 +1461,14 @@ export class SaleRepository extends BaseRepository<Sale> {
           fi.saleId = finalId;
           fi.syncStatus = 'synced';
         });
+        sentDirectly = true;
       }
     } catch (e) {
       console.warn('Direct API sale update error (will sync via outbox):', e);
+    }
+    if (!sentDirectly) {
+      await outboxRepo.updateStatus(outboxItem.id, 'PENDING');
+      this.requestSync();
     }
 
     return { ...updatedSale, items: fullItems };
@@ -1775,7 +1783,7 @@ export class SaleRepository extends BaseRepository<Sale> {
         if (!item.productId) continue;
         const conversionRate = item.conversionRate && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
         const unitType = item.unitType || 'base';
-        const baseQty = unitType === 'base' ? Number(item.quantity) * conversionRate : Number(item.quantity);
+        const baseQty = unitType === 'sub' ? Number(item.quantity) / conversionRate : Number(item.quantity);
         try {
           await db.execute(
             `UPDATE products SET stockQuantity = stockQuantity + ? WHERE id = ?`,

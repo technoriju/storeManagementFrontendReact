@@ -107,7 +107,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   const [supplierId, setSupplierId] = useState<string>('');
   const [date, setDate] = useState<string>(() => getLocalDateString());
   const [reference, setReference] = useState<string>(() => `SL-${Math.floor(100000 + Math.random() * 900000)}`);
-  const [status, setStatus] = useState<'Completed' | 'Pending' | 'Ordered'>('Pending');
+  const [status, setStatus] = useState<'Completed' | 'Pending' | 'Ordered'>('Completed');
   const [orderTax, setOrderTax] = useState<string>('0');
   const [orderDiscount, setOrderDiscount] = useState<string>('0');
   const [shipping, setShipping] = useState<string>('0');
@@ -250,7 +250,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                 oldStatus === 'COMPLETED' ? (existingItems || []).map((it: any) => ({
                   productId: it.productId,
                   quantity: it.quantity,
-                  unitType: it.unitType || 'sub',
+                  unitType: it.unitType || 'base',
                   conversionRate: it.conversionRate,
                   baseQuantity: it.baseQuantity,
                 })) : [];
@@ -417,7 +417,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         setItems([]);
         setCustomerId('');
         setSupplierId('');
-        setStatus('Pending');
+        setStatus('Completed');
         setOrderTax('0');
         setOrderDiscount('0');
         setShipping('0');
@@ -961,6 +961,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
           quantity: parseFloat(String(item.quantity)) > 0 ? parseFloat(String(item.quantity)) : 1,
           unitType: item.unitType,
           conversionRate: item.conversionRate,
+          baseUnitName: item.baseUnitName,
         })),
         (id) => products.find((p) => Number(p.id) === id)?.stockQuantity,
         editSaleId ? editReleasedLinesRef.current : [],
@@ -1161,7 +1162,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       setCustomerRawBalance(0);
       setUnpaidInvoicesCount(0);
       setPaymentStatus('Unpaid');
-      setStatus('Pending');
+      setStatus('Completed');
       setAmountReceived('');
       onClose();
 
