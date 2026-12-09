@@ -6,12 +6,11 @@ import {
   TextInput,
   TouchableOpacity,
   FlatList,
-  Platform,
   Alert,
   Modal,
   ScrollView,
 } from 'react-native';
-import { User, Phone, Search, X, Check, Plus, AlertCircle } from 'lucide-react-native';
+import { User, Phone, Search, X, AlertCircle } from 'lucide-react-native';
 import { usePOSStore } from '../store/posStore';
 import { useCustomers } from '../../customers/api/useCustomer';
 import { customerRepository } from '../../../core/repositories/CustomerRepository';
@@ -25,6 +24,10 @@ import { saleRepository } from '../../../core/repositories/SaleRepository';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../components/ReceiptPrintPreviewModal';
 import { getProductPriceByType } from '../utils/priceUtils';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
+import { usePermissions } from '../../../core/auth/usePermissions';
+import { describeShortages, findOversold, OVERSELL_PERMISSION } from '../utils/oversell';
+import { OversellPrompt, OversellPromptState } from '../components/OversellPrompt';
 
 export const POSScreen = () => {
   const {
@@ -48,6 +51,8 @@ export const POSScreen = () => {
   const { products, fetchProducts } = useProductStore();
   const { data: customerList = [] } = useCustomers();
   const createSaleMutation = useCreateSale();
+  const { can } = usePermissions();
+  const [oversellPrompt, setOversellPrompt] = useState<OversellPromptState | null>(null);
   const { isMobile, isTablet, isDesktop, windowWidth } = useResponsive();
 
   const productColumns = useMemo(() => {
@@ -113,16 +118,35 @@ export const POSScreen = () => {
     }
   };
 
-  const handleCompleteSale = async () => {
+  const handleCompleteSale = async (opts?: { confirmedOversell?: boolean }) => {
     if (isSubmitting || createSaleMutation.isPending) return;
     if (cart.length === 0) {
       Alert.alert('Empty Cart', 'Please add items to cart first.');
       return;
     }
 
+    // More than the local stock (SAL-09): users with sales:oversell confirm, others are stopped
+    if (opts?.confirmedOversell !== true) {
+      const shortages = findOversold(
+        cart.map((item) => ({
+          productId: item.product.id,
+          productName: item.product.name,
+          quantity: parseFloat(String(item.quantity)) > 0 ? parseFloat(String(item.quantity)) : 1,
+          unitType: item.unitType,
+          conversionRate: item.conversionRate ?? (item.product as any).conversionRate,
+          baseUnitName: item.baseUnitName || (item.product as any).baseUnitName,
+        })),
+        (id) => products.find((p) => Number(p.id) === id)?.stockQuantity,
+      );
+      if (shortages.length > 0) {
+        setOversellPrompt({ lines: describeShortages(shortages), allowed: can(OVERSELL_PERMISSION) });
+        return;
+      }
+    }
+
     try {
       setIsSubmitting(true);
-      const invNum = `POS-${Date.now().toString().slice(-6)}`;
+      const invNum = generateDocumentNumber('POS');
       const sub = getSubtotal();
       const disc = getTotalDiscount();
       const gTax = getTotalGST();
@@ -172,7 +196,7 @@ export const POSScreen = () => {
           const cBal = await saleRepository.getCustomerPreviousBalance(customer.id, customer.name);
           if (cBal.totalDue > 0) prevDue = cBal.totalDue;
           else if (cBal.advance > 0) advPay = cBal.advance;
-        } catch (_) {}
+        } catch {}
       }
 
       const totalPaidAmount = prevDue > 0 ? gTotal + prevDue : gTotal;
@@ -291,7 +315,7 @@ export const POSScreen = () => {
       );
       try {
         useCustomerStore.getState().addCustomer(cust);
-      } catch (_) {}
+      } catch {}
 
       setCustomer({
         id: Number(cust.id),
@@ -703,7 +727,7 @@ export const POSScreen = () => {
               isMobile && { paddingVertical: 12, borderRadius: 0 },
               (isSubmitting || createSaleMutation.isPending) && { opacity: 0.6 },
             ]}
-            onPress={handleCompleteSale}
+            onPress={() => handleCompleteSale()}
             disabled={isSubmitting || createSaleMutation.isPending}
           >
             <Text style={[styles.checkoutBtnText, isMobile && { fontSize: 15 }]}>
@@ -717,6 +741,14 @@ export const POSScreen = () => {
         </View>
       )}
 
+      <OversellPrompt
+        state={oversellPrompt}
+        onClose={() => setOversellPrompt(null)}
+        onConfirm={() => {
+          setOversellPrompt(null);
+          handleCompleteSale({ confirmedOversell: true });
+        }}
+      />
       <ReceiptPrintPreviewModal
         visible={showPrintModal}
         data={printReceiptData}

@@ -4,8 +4,7 @@ import { useTheme } from '../../shared/theme/theme';
 import { useResponsive } from '../../shared/hooks/useResponsive';
 import { UsersListScreen } from './screens/UsersListScreen';
 import { RolesListScreen } from './screens/RolesListScreen';
-import { Users, Shield, Key } from 'lucide-react-native';
-import { usePermissions } from '../../core/auth/usePermissions';
+import { Users, Key } from 'lucide-react-native';
 
 export interface UserManagementModuleProps {
   initialScreen?: string;
@@ -14,11 +13,9 @@ export interface UserManagementModuleProps {
 
 export const UserManagementModule: React.FC<UserManagementModuleProps> = ({
   initialScreen = 'users',
-  onNavigateTab,
 }) => {
   const theme = useTheme();
   const { isMobile } = useResponsive();
-  const { can } = usePermissions();
 
   const [activeTab, setActiveTab] = useState<'users' | 'roles'>(
     initialScreen === 'roles_permissions' || initialScreen === 'roles' ? 'roles' : 'users'

@@ -1,4 +1,5 @@
 import { BaseRepository } from './BaseRepository';
+import { nextLocalId } from '../../shared/utils/localId';
 import { Quotation, QuotationItem } from '../../types/models';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
@@ -205,7 +206,7 @@ export class QuotationRepository extends BaseRepository<Quotation> {
     items: Array<Omit<QuotationItem, 'id' | 'quotationId' | 'createdAt' | 'updatedAt' | 'syncStatus'>>
   ): Promise<Quotation> {
     const now = new Date().toISOString();
-    const quotationId = Date.now() + Math.floor(Math.random() * 1000);
+    const quotationId = nextLocalId();
 
     const quotation: Quotation = {
       ...quotationData,
@@ -218,7 +219,7 @@ export class QuotationRepository extends BaseRepository<Quotation> {
     await this.insert(quotation, false);
 
     for (const item of items) {
-      const itemId = Date.now() + Math.floor(Math.random() * 10000);
+      const itemId = nextLocalId();
       await db.execute(
         `INSERT INTO quotation_items (
           id, quotationId, productId, productName, quantity, unitPrice, discount, taxAmount, unit, unitType, conversionRate, total, createdAt, updatedAt, syncStatus
@@ -268,7 +269,7 @@ export class QuotationRepository extends BaseRepository<Quotation> {
       });
       quotation.syncStatus = 'synced';
       await this.update(quotation, false);
-    } catch (e) {
+    } catch {
       // Offline fallback: stays pending_insert
     }
 
@@ -280,7 +281,7 @@ export class QuotationRepository extends BaseRepository<Quotation> {
     await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [id]);
     try {
       await apiClient.delete(API_ENDPOINTS.QUOTATIONS.BY_ID(id));
-    } catch (e) {
+    } catch {
       // offline
     }
   }

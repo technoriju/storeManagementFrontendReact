@@ -4,11 +4,9 @@ import {
   StyleSheet,
   Text,
   Pressable,
-  ActivityIndicator,
   Alert,
   Platform,
   ScrollView,
-  Modal,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
@@ -21,7 +19,6 @@ import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { Expense } from '../../../types/models';
 import {
   RefreshCw,
-  PlusCircle,
   Edit,
   Trash2,
   Eye,
@@ -29,7 +26,6 @@ import {
   Calendar,
   DollarSign,
   Tag,
-  Filter,
 } from 'lucide-react-native';
 import {
   useExpenses,
@@ -231,7 +227,7 @@ export const ExpenseListScreen = () => {
       title: 'Date',
       flex: 1.2,
       minWidth: 100,
-      render: (value: string | undefined, row: Expense) => {
+      render: (value: string | undefined, _row: Expense) => {
         const d = value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
         return <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>{d}</Text>;
       },

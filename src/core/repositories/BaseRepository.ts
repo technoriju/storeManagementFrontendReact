@@ -55,7 +55,7 @@ export abstract class BaseRepository<T extends BaseEntity> {
           rawRows.push((res.rows as any).item(i));
         }
       } else {
-        try { rawRows = Array.from(res.rows as any); } catch(e) {}
+        try { rawRows = Array.from(res.rows as any); } catch {}
       }
     } else if (Array.isArray(res)) {
       rawRows = res;
@@ -99,7 +99,7 @@ export abstract class BaseRepository<T extends BaseEntity> {
   }
 
   // Method to be implemented by specific repositories for API interaction
-  protected async syncWithApi(entity: T, operation: 'insert' | 'update' | 'delete'): Promise<void> {}
+  protected async syncWithApi(_entity: T, _operation: 'insert' | 'update' | 'delete'): Promise<void> {}
   
   // Pull from API to Local Database
   public async fetchFromApi(): Promise<unknown> {

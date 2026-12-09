@@ -63,7 +63,7 @@ export const AddQuotationModal: React.FC<Props> = ({ visible, onClose }) => {
   const [items, setItems] = useState<QuotationItemRow[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const qtyInputRefs = useRef<(TextInput | null)[]>([]);
+  const qtyInputRefs = useRef<(React.ComponentRef<typeof TextInput> | null)[]>([]);
 
   const focusQtyInput = (index: number) => {
     const target = qtyInputRefs.current[index];

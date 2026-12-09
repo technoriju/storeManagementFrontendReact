@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, Button } from 'react-native';
 
-export const PurchaseFormScreen = ({ onNavigate, entityId }: any) => {
+export const PurchaseFormScreen = ({ onNavigate }: any) => {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>PurchaseFormScreen</Text>

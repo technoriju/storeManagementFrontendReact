@@ -2,9 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { ManageStockScreen } from './screens/ManageStockScreen';
 import { StockDashboardScreen } from './screens/StockDashboardScreen';
-import { StockAdjustmentScreen } from './screens/StockAdjustmentScreen';
 import { StockTransferScreen } from './screens/StockTransferScreen';
-import { LowStockScreen } from './screens/LowStockScreen';
 import { StockMovementScreen } from './screens/StockMovementScreen';
 
 export type InventoryScreenType =
@@ -38,7 +36,7 @@ export const InventoryModule: React.FC<Props> = ({ initialScreen = 'manage_stock
   const [currentScreen, setCurrentScreen] = useState<InventoryScreenType>(() =>
     getResolvedScreen(initialScreen),
   );
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [, setSelectedId] = useState<number | null>(null);
 
   useEffect(() => {
     if (initialScreen) {

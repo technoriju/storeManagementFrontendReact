@@ -6,7 +6,6 @@ import {
   Pressable,
   Platform,
   Alert,
-  ScrollView,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
@@ -25,13 +24,9 @@ import {
   CheckCircle2,
   Clock,
   DollarSign,
-  Building,
   Briefcase,
   Phone,
-  Mail,
-  Calendar,
   AlertCircle,
-  UserX,
   X,
 } from 'lucide-react-native';
 import {
@@ -50,7 +45,7 @@ interface EmployeeListScreenProps {
 
 export const EmployeeListScreen: React.FC<EmployeeListScreenProps> = ({ initialAction }) => {
   const theme = useTheme();
-  const { isMobile, windowWidth } = useResponsive();
+  const { isMobile } = useResponsive();
 
   const { data: employees = [], isLoading } = useEmployees();
   const { data: departments = [] } = useDepartments();

@@ -6,7 +6,6 @@ import {
   Pressable,
   Platform,
   Alert,
-  ScrollView,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
@@ -24,9 +23,7 @@ import {
   Clock,
   CheckCircle2,
   XCircle,
-  AlertTriangle,
   Calendar,
-  Users,
   AlertCircle,
   X,
 } from 'lucide-react-native';
@@ -42,7 +39,7 @@ interface AttendanceScreenProps {
   initialSubTab?: 'attendance_list' | 'attendance_report';
 }
 
-export const AttendanceScreen: React.FC<AttendanceScreenProps> = ({ initialSubTab }) => {
+export const AttendanceScreen: React.FC<AttendanceScreenProps> = ({ initialSubTab: _initialSubTab }) => {
   const theme = useTheme();
   const { isMobile } = useResponsive();
 

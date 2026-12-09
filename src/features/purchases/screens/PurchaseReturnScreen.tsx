@@ -8,12 +8,11 @@ import { usePurchaseReturns, useDeletePurchaseReturn } from '../api/usePurchaseR
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
-import { 
-  RotateCcw, 
-  RefreshCw, 
-  PlusCircle, 
-  Trash2, 
-  Eye, 
+import {
+  RefreshCw,
+  PlusCircle,
+  Trash2,
+  Eye,
   X,
   Truck,
 } from 'lucide-react-native';
@@ -22,7 +21,7 @@ interface Props {
   onNavigate: (screen: PurchaseScreenType, id?: string) => void;
 }
 
-export const PurchaseReturnScreen: React.FC<Props> = ({ onNavigate }) => {
+export const PurchaseReturnScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => {
   const theme = useTheme();
   const { isMobile, windowWidth } = useResponsive();
   const [searchQuery, setSearchQuery] = useState('');

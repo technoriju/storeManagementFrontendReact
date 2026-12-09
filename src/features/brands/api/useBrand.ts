@@ -10,7 +10,7 @@ export const useBrands = () => {
       try {
         const apiBrands = await brandRepository.fetchFromApi();
         if (apiBrands && apiBrands.length > 0) return apiBrands;
-      } catch (_) {}
+      } catch {}
       return brandRepository.getAll();
     },
   });

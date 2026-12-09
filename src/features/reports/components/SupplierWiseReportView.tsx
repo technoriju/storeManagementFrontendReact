@@ -6,7 +6,6 @@ import {
   ScrollView,
   Pressable,
   TextInput,
-  ActivityIndicator,
   Platform,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
@@ -24,13 +23,12 @@ import {
   ChevronRight,
   TrendingUp,
   X,
-  Download,
   FileText,
   FileSpreadsheet,
   Printer,
   MessageCircle,
 } from 'lucide-react-native';
-import { DateFilterBar, DateRangeState, computePresetDates } from './DateFilterBar';
+import { DateRangeState, computePresetDates } from './DateFilterBar';
 import {
   exportReportToExcel,
   exportReportToPdf,
@@ -52,10 +50,8 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
   filters,
   dateRangeLabel: propDateRangeLabel,
   dateRange: propDateRange,
-  onChangeDateRange,
   selectedSupplierId: propSupplierId,
   onSelectSupplier,
-  onOpenExport,
 }) => {
   const theme = useTheme();
   const { isMobile } = useResponsive();
@@ -66,7 +62,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
   );
 
   // Internal Date Range fallback
-  const [internalDateRange, setInternalDateRange] = useState<DateRangeState>(() => {
+  const [internalDateRange] = useState<DateRangeState>(() => {
     const init = computePresetDates('month');
     return {
       preset: 'month',
@@ -79,14 +75,6 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
   const activeDateRange = propDateRange || internalDateRange;
   const dateRangeLabel = propDateRange?.label || propDateRangeLabel || internalDateRange.label;
 
-  const handleDateRangeChange = (newRange: DateRangeState) => {
-    if (onChangeDateRange) {
-      onChangeDateRange(newRange);
-    } else {
-      setInternalDateRange(newRange);
-    }
-    setOverviewPage(1);
-  };
 
   // Data states
   const [suppliersList, setSuppliersList] = useState<any[]>([]);

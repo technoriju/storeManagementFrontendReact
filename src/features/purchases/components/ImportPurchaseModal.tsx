@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, Text, Modal, TouchableOpacity, ScrollView, Pressable } from 'react-native';
+import { View, StyleSheet, Text, Modal, TouchableOpacity, ScrollView } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppInput } from '../../../shared/components/forms/AppInput';

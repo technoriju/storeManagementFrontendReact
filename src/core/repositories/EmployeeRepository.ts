@@ -166,7 +166,7 @@ export class EmployeeRepository extends BaseRepository<Employee> {
           await db.execute(`DELETE FROM employees WHERE syncStatus = 'synced'`);
         }
       }
-    } catch (e) {}
+    } catch {}
     return this.getAll();
   }
 

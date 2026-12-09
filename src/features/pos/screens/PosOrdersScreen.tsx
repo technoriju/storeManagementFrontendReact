@@ -1,5 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { View, StyleSheet, Text, Pressable, Image, Modal, Alert, ScrollView, Platform } from 'react-native';
+import { View, StyleSheet, Text, Pressable, Image, Modal, ScrollView } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { PosScreenType } from '../POSModule';
@@ -10,13 +10,9 @@ import { AddSalesModal } from '../components/AddSalesModal';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { useDeleteSale, fetchPaginatedSales } from '../api/useSales';
 import { saleRepository } from '../../../core/repositories/SaleRepository';
-import { 
-  FileText, 
-  FileSpreadsheet, 
-  RefreshCw, 
-  ChevronUp, 
-  PlusCircle, 
-  ChevronDown,
+import {
+  RefreshCw,
+  PlusCircle,
   MoreVertical,
   Eye,
   Edit,
@@ -131,7 +127,7 @@ const ActionMenu = ({
   );
 };
 
-export const PosOrdersScreen: React.FC<Props> = ({ onNavigate }) => {
+export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => {
   const theme = useTheme();
   const { isMobile, windowWidth } = useResponsive();
   const [page, setPage] = useState(1);

@@ -19,14 +19,12 @@ import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { ProductSearchSelect } from '../../../shared/components/inputs/ProductSearchSelect';
 import {
   X,
-  Search,
   Trash2,
   FileCheck,
   AlertCircle,
 } from 'lucide-react-native';
 import { useSuppliers } from '../../suppliers/api/useSupplier';
 import { useProductStore } from '../../products/store/productStore';
-import { useBrands } from '../../brands/api/useBrand';
 import { useCreatePurchaseOrder } from '../api/usePurchaseOrders';
 import { Product } from '../../products/types';
 
@@ -52,8 +50,7 @@ export const AddPurchaseOrderModal: React.FC<Props> = ({ visible, onClose }) => 
   const { isMobile } = useResponsive();
 
   const { data: suppliers = [] } = useSuppliers();
-  const { products, fetchProducts } = useProductStore();
-  const { data: brandsList = [] } = useBrands();
+  const { products } = useProductStore();
   const createPOMutation = useCreatePurchaseOrder();
 
   const [supplierId, setSupplierId] = useState<string>('');
@@ -65,12 +62,12 @@ export const AddPurchaseOrderModal: React.FC<Props> = ({ visible, onClose }) => 
   const [discountTotal, setDiscountTotal] = useState<string>('0');
   const [notes, setNotes] = useState<string>('');
 
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [isSearching, setIsSearching] = useState<boolean>(false);
+  const [, setSearchQuery] = useState<string>('');
+  const [, setIsSearching] = useState<boolean>(false);
   const [items, setItems] = useState<OrderItemRow[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const qtyInputRefs = useRef<(TextInput | null)[]>([]);
+  const qtyInputRefs = useRef<(React.ComponentRef<typeof TextInput> | null)[]>([]);
 
   const focusQtyInput = (index: number) => {
     const target = qtyInputRefs.current[index];
@@ -129,17 +126,7 @@ export const AddPurchaseOrderModal: React.FC<Props> = ({ visible, onClose }) => 
     { label: 'Received', value: 'Received' },
   ];
 
-  const brandsMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    brandsList.forEach((b: any) => {
-      if (b && b.id && b.name) map[String(b.id)] = b.name;
-    });
-    return map;
-  }, [brandsList]);
 
-  const getBrandName = (p: Product) => {
-    return p.brandName || p.brand?.name || (p.brandId ? brandsMap[String(p.brandId)] : undefined) || 'N/A';
-  };
 
   const handleSelectProduct = (product: Product) => {
     const existingIndex = items.findIndex((i) => i.productId === product.id);

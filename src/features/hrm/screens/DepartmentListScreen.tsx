@@ -9,7 +9,6 @@ import {
   ScrollView,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
-import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AdvancedTable, AdvancedTableColumn } from '../../../shared/components/data-display/AdvancedTable';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { AppInput } from '../../../shared/components/forms/AppInput';
@@ -25,7 +24,6 @@ import {
   CheckCircle2,
   Briefcase,
   AlertCircle,
-  Search,
   X,
 } from 'lucide-react-native';
 import {
@@ -38,9 +36,8 @@ import { useEmployees } from '../api/useEmployees';
 
 export const DepartmentListScreen: React.FC = () => {
   const theme = useTheme();
-  const { isMobile, windowWidth } = useResponsive();
 
-  const { data: departments = [], isLoading, refetch } = useDepartments();
+  const { data: departments = [], isLoading } = useDepartments();
   const { data: employees = [] } = useEmployees();
 
   const addDeptMutation = useAddDepartment();

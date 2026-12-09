@@ -12,7 +12,7 @@ export const useCategories = () => {
         // Return full API result. Local DB can lag during multi-row sync.
         const apiCategories = await categoryRepository.fetchFromApi();
         if (apiCategories.length > 0) return apiCategories;
-      } catch (_) {
+      } catch {
         // Fall back to local data while offline.
       }
       return categoryRepository.getAll();

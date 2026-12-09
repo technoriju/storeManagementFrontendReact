@@ -14,13 +14,13 @@ export const BusinessSettingsScreen = () => {
   const [email, setEmail] = useState(business.email || '');
   const [address, setAddress] = useState(business.address || '');
   const [gstin, setGstin] = useState(business.gstin || '');
-  const [pan, setPan] = useState(business.pan || '');
+  const [pan] = useState(business.pan || '');
   const [state, setState] = useState(business.state || '');
-  const [stateCode, setStateCode] = useState(business.stateCode || '');
+  const [stateCode] = useState(business.stateCode || '');
   const [bankName, setBankName] = useState(business.bankName || '');
   const [accountNumber, setAccountNumber] = useState(business.accountNumber || '');
   const [ifscCode, setIfscCode] = useState(business.ifscCode || '');
-  const [branch, setBranch] = useState(business.branch || '');
+  const [branch] = useState(business.branch || '');
   const [upiId, setUpiId] = useState(business.upiId || '');
 
   const handleSave = () => {

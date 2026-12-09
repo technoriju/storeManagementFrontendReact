@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, Text, Pressable, ScrollView } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
@@ -11,8 +11,6 @@ import { StockItem } from '../../../core/repositories/StockRepository';
 import { categoryRepository } from '../../../core/repositories/CategoryRepository';
 import { brandRepository } from '../../../core/repositories/BrandRepository';
 import {
-  FileText,
-  FileSpreadsheet,
   RefreshCw,
   PlusCircle,
   SlidersHorizontal,
@@ -24,26 +22,25 @@ import {
   CircleDollarSign,
   Plus,
   Edit2,
-  Eye,
 } from 'lucide-react-native';
 
 interface Props {
   onNavigate?: (screen: any, id?: any) => void;
 }
 
-export const ManageStockScreen: React.FC<Props> = ({ onNavigate }) => {
+export const ManageStockScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => {
   const theme = useTheme();
-  const { isMobile, isTablet, isDesktop, windowWidth } = useResponsive();
+  const { isMobile, windowWidth } = useResponsive();
 
   // Filter States
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<number | undefined>(undefined);
-  const [selectedBrand, setSelectedBrand] = useState<number | undefined>(undefined);
+  const [selectedCategory] = useState<number | undefined>(undefined);
+  const [selectedBrand] = useState<number | undefined>(undefined);
   const [selectedStatus, setSelectedStatus] = useState<string | undefined>(undefined);
 
   // Lookups
-  const [categories, setCategories] = useState<{ id: number; name: string }[]>([]);
-  const [brands, setBrands] = useState<{ id: number; name: string }[]>([]);
+  const [, setCategories] = useState<{ id: number; name: string }[]>([]);
+  const [, setBrands] = useState<{ id: number; name: string }[]>([]);
 
   // Modals
   const [isAddStockVisible, setIsAddStockVisible] = useState(false);
@@ -75,12 +72,12 @@ export const ManageStockScreen: React.FC<Props> = ({ onNavigate }) => {
       try {
         const catList = await categoryRepository.getAll();
         setCategories(catList.map((c: any) => ({ id: Number(c.id), name: c.name })));
-      } catch (_) {}
+      } catch {}
 
       try {
         const brList = await brandRepository.getAll();
         setBrands(brList.map((b: any) => ({ id: Number(b.id), name: b.name })));
-      } catch (_) {}
+      } catch {}
     };
     loadLookups();
   }, []);

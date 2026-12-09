@@ -13,14 +13,14 @@ export const useTrialBalance = (filters: { startDate?: string; endDate?: string 
         });
         if (res.data?.data) return res.data.data;
         if (res.data) return res.data;
-      } catch (_) {}
+      } catch {}
 
       // Fallback: local calculation from SQLite
       const extractSum = (res: any, field: string): number => {
         try {
           if (Array.isArray(res.rows) && res.rows[0]) return Number(res.rows[0][field] || 0);
           if (res.rows?._array?.[0]) return Number(res.rows._array[0][field] || 0);
-        } catch (_) {}
+        } catch {}
         return 0;
       };
 
@@ -78,14 +78,14 @@ export const useCashFlow = (filters: { startDate?: string; endDate?: string } = 
         });
         if (res.data?.data) return res.data.data;
         if (res.data) return res.data;
-      } catch (_) {}
+      } catch {}
 
       // Fallback: local SQLite calculation
       const extractSum = (res: any, field: string): number => {
         try {
           if (Array.isArray(res.rows) && res.rows[0]) return Number(res.rows[0][field] || 0);
           if (res.rows?._array?.[0]) return Number(res.rows._array[0][field] || 0);
-        } catch (_) {}
+        } catch {}
         return 0;
       };
 

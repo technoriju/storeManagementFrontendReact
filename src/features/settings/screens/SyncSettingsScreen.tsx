@@ -42,6 +42,12 @@ export const SyncSettingsScreen = () => {
     setIsRefreshing(false);
   };
 
+  const retryItem = async (item: OutboxItem) => {
+    await outboxRepo.retry(item.id);
+    await syncEngine.syncNow();
+    await loadItems();
+  };
+
   const removeItem = (item: OutboxItem) => {
     const remove = async () => {
       await outboxRepo.remove(item.id);
@@ -94,7 +100,8 @@ export const SyncSettingsScreen = () => {
             <Cell text="ID" width={150} muted />
             <Cell text="Retries" width={80} muted />
             <Cell text="Created" width={190} muted />
-            <Cell text="Action" width={90} muted />
+            <Cell text="Error" width={320} muted />
+            <Cell text="Action" width={170} muted />
           </View>
 
           {items.length === 0 ? (
@@ -110,7 +117,13 @@ export const SyncSettingsScreen = () => {
                 <Cell text={String(item.entityId)} width={150} />
                 <Cell text={String(item.retryCount)} width={80} />
                 <Cell text={formatDate(item.createdAt)} width={190} />
-                <View style={[styles.cell, { width: 90 }]}>
+                <Cell text={item.lastError || '-'} width={320} />
+                <View style={[styles.cell, styles.actionCell]}>
+                  {item.status === 'FAILED' && (
+                    <Pressable style={styles.deleteButton} onPress={() => retryItem(item)}>
+                      <Text style={[styles.deleteText, styles.retryText]}>Retry</Text>
+                    </Pressable>
+                  )}
                   <Pressable style={styles.deleteButton} onPress={() => removeItem(item)}>
                     <Trash2 size={15} color="#B91C1C" />
                     <Text style={styles.deleteText}>Remove</Text>
@@ -137,6 +150,8 @@ const Cell = ({ text, width, muted }: { text: string; width: number; muted?: boo
 );
 
 const styles = StyleSheet.create({
+  actionCell: { width: 170, flexDirection: 'row', gap: 8 },
+  retryText: { color: '#1D4ED8' },
   container: { flex: 1 },
   content: { padding: 28, gap: 20 },
   headingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16 },

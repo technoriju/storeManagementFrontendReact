@@ -8,14 +8,12 @@ import { AddQuotationModal } from '../components/AddQuotationModal';
 import { useQuotations, useDeleteQuotation } from '../api/useQuotations';
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
-import { 
-  FileText, 
-  RefreshCw, 
-  PlusCircle, 
-  Trash2, 
-  Eye, 
+import {
+  RefreshCw,
+  PlusCircle,
+  Trash2,
+  Eye,
   X,
-  Calendar,
   User,
 } from 'lucide-react-native';
 
@@ -23,7 +21,7 @@ interface Props {
   onNavigate: (screen: PosScreenType, id?: string) => void;
 }
 
-export const QuotationScreen: React.FC<Props> = ({ onNavigate }) => {
+export const QuotationScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => {
   const theme = useTheme();
   const { isMobile, windowWidth } = useResponsive();
   const [searchQuery, setSearchQuery] = useState('');

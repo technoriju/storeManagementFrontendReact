@@ -107,7 +107,7 @@ export const useRoles = () => {
           });
           return localRoles;
         }
-      } catch (err) {
+      } catch {
         // Fallback to local memory / default roles
       }
       return localRoles;
@@ -134,7 +134,7 @@ export const useRole = (roleId?: number) => {
             permissionCount: actionStrings.length,
           };
         }
-      } catch (err) {
+      } catch {
         return localRoles.find((r) => r.id === roleId) || null;
       }
       return localRoles.find((r) => r.id === roleId) || null;
@@ -179,10 +179,10 @@ export const useCreateRole = () => {
             newRole.permissions = Array.isArray(saved.permissions)
               ? saved.permissions.map((p: any) => (typeof p === 'string' ? p : p.action || p.permission?.action)).filter(Boolean)
               : input.permissions;
-            newRole.permissionCount = newRole.permissions.length;
+            newRole.permissionCount = newRole.permissions?.length ?? 0;
           }
         }
-      } catch (err) {
+      } catch {
         // Fallback to local
       }
 
@@ -233,12 +233,12 @@ export const useUpdateRole = () => {
             updated.permissions = Array.isArray(saved.permissions)
               ? saved.permissions.map((p: any) => (typeof p === 'string' ? p : p.action || p.permission?.action)).filter(Boolean)
               : input.permissions || [];
-            updated.permissionCount = updated.permissions.length;
+            updated.permissionCount = updated.permissions?.length ?? 0;
           }
           if (saved.name) updated.name = saved.name;
           if (saved.description !== undefined) updated.description = saved.description;
         }
-      } catch (err) {
+      } catch {
         // Fallback to local
       }
 
@@ -262,7 +262,7 @@ export const useDeleteRole = () => {
     mutationFn: async (id: number) => {
       try {
         await apiClient.delete(API_ENDPOINTS.ROLES.BY_ID(id));
-      } catch (err) {
+      } catch {
         // Fallback to local
       }
 

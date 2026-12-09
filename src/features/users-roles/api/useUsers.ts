@@ -85,7 +85,7 @@ export const useUsers = () => {
           }));
           return localUsers;
         }
-      } catch (err) {
+      } catch {
         // Fallback to local memory / default users
       }
       return localUsers;
@@ -130,7 +130,7 @@ export const useCreateUser = () => {
         if (saved?.id) {
           newUser.id = saved.id;
         }
-      } catch (err) {
+      } catch {
         // Fallback to local
       }
 
@@ -173,7 +173,7 @@ export const useUpdateUser = () => {
 
       try {
         await apiClient.put(API_ENDPOINTS.USERS.BY_ID(id), input);
-      } catch (err) {
+      } catch {
         // Fallback to local
       }
 
@@ -196,7 +196,7 @@ export const useDeleteUser = () => {
     mutationFn: async (id: number) => {
       try {
         await apiClient.delete(API_ENDPOINTS.USERS.BY_ID(id));
-      } catch (err) {
+      } catch {
         // Fallback to local
       }
 
@@ -227,7 +227,7 @@ export const useToggleUserStatus = () => {
 
       try {
         await apiClient.patch(API_ENDPOINTS.USERS.STATUS(id), { isActive });
-      } catch (err) {
+      } catch {
         // Fallback to local
       }
 

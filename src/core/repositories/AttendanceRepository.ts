@@ -76,7 +76,7 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
       if (targetId && targetId > 0) {
         await apiClient.delete(API_ENDPOINTS.HRM.ATTENDANCE_BY_ID(targetId));
       }
-    } catch (e) {}
+    } catch {}
     await db.execute(`DELETE FROM attendances WHERE id = ? OR backendId = ?`, [id, targetId]);
   }
 
@@ -120,7 +120,7 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
           await db.execute(`DELETE FROM attendances WHERE syncStatus = 'synced'`);
         }
       }
-    } catch (e) {}
+    } catch {}
     return this.getAll();
   }
 

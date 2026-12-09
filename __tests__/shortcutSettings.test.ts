@@ -1,8 +1,6 @@
 import {
   useShortcutSettingsStore,
   formatShortcutKey,
-  DEFAULT_SHORTCUTS,
-  normalizeKey,
 } from '../src/features/settings/store/shortcutSettings.store';
 import { isShortcutMatch } from '../src/shared/hooks/useGlobalShortcuts';
 

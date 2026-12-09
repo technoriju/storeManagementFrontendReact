@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { 
   View, 
   Text, 
@@ -269,7 +269,8 @@ export const AdvancedTable = <T extends Record<string, any>>({
   const page = isServerSide && controlledPage !== undefined ? controlledPage : internalPage;
   const rowsPerPage = isServerSide && controlledRowsPerPage !== undefined ? controlledRowsPerPage : internalRowsPerPage;
 
-  const tableData = Array.isArray(data) ? data : [];
+  // Stable reference: a fresh [] each render would re-run the accumulate effect every render
+  const tableData = useMemo(() => (Array.isArray(data) ? data : []), [data]);
 
   // Reset client visible count or server accumulation on search or total length change
   useEffect(() => {

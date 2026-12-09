@@ -9,7 +9,6 @@ import {
   ScrollView,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
-import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AdvancedTable, AdvancedTableColumn } from '../../../shared/components/data-display/AdvancedTable';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { AppInput } from '../../../shared/components/forms/AppInput';
@@ -20,7 +19,6 @@ import {
   Calendar,
   PlusCircle,
   Trash2,
-  CheckCircle2,
   AlertCircle,
   Sun,
   Award,
@@ -34,7 +32,6 @@ import {
 
 export const HolidayScreen: React.FC = () => {
   const theme = useTheme();
-  const { isMobile } = useResponsive();
 
   const { data: holidays = [], isLoading } = useHolidays();
   const addHolidayMutation = useAddHoliday();

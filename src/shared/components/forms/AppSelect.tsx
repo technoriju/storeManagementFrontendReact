@@ -1,5 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
-import { View, StyleSheet, Text, TouchableOpacity, Modal, FlatList, Dimensions, TextInput, Platform, KeyboardAvoidingView, Pressable } from 'react-native';
+import { View, StyleSheet, Text, TouchableOpacity, Modal, FlatList, Dimensions, TextInput, Platform, KeyboardAvoidingView } from 'react-native';
 import { useTheme } from '../../theme/theme';
 import { ChevronDown, Check, X, Search } from 'lucide-react-native';
 
@@ -98,7 +98,6 @@ export const AppSelect = ({
     return computeDropdownLayout(12, 120, sw - 24, 40, fullWidthDropdown);
   });
 
-  const cachedLayoutRef = useRef<{ left: number; top?: number; bottom?: number; width: number } | null>(null);
   const containerLayoutRef = useRef<{ width: number; height: number; x: number; y: number } | null>(null);
 
   useEffect(() => {

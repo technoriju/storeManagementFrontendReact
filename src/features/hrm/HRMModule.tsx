@@ -18,7 +18,6 @@ interface HRMModuleProps {
 export const HRMModule: React.FC<HRMModuleProps> = ({
   initialScreen = 'employees',
   onNavigateTab,
-  params,
 }) => {
   const renderContent = () => {
     switch (initialScreen) {

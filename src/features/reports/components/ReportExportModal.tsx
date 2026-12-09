@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Modal, Pressable, ActivityIndicator, Platform } from 'react-native';
+import { View, Text, StyleSheet, Modal, Pressable, ActivityIndicator } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
-import { FileText, FileSpreadsheet, Printer, Download, Check, X, Share2, MessageCircle } from 'lucide-react-native';
+import { FileText, FileSpreadsheet, Printer, Download, Check, X, MessageCircle } from 'lucide-react-native';
 import {
   ReportColumnDef,
   exportReportToExcel,

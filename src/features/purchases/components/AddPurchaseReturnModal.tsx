@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import {
   View,
   StyleSheet,
@@ -30,7 +31,6 @@ import {
 import { useSuppliers } from '../../suppliers/api/useSupplier';
 import { usePurchases } from '../api/usePurchases';
 import { useProductStore } from '../../products/store/productStore';
-import { useBrands } from '../../brands/api/useBrand';
 import { useCreatePurchaseReturn } from '../api/usePurchaseReturns';
 import { Product } from '../../products/types';
 import { Purchase } from '../../../types/models';
@@ -73,7 +73,6 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
 
   const { data: suppliers = [] } = useSuppliers();
   const { data: purchases = [] } = usePurchases();
-  const { data: brandsList = [] } = useBrands();
   const createPurchaseReturnMutation = useCreatePurchaseReturn();
 
   const [supplierId, setSupplierId] = useState<string>('');
@@ -476,7 +475,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
       await createPurchaseReturnMutation.mutateAsync({
         purchaseReturn: {
           purchaseId: purchaseId ? Number(purchaseId) : undefined,
-          returnNumber: returnNumber || `PRT-${Date.now().toString().slice(-6)}`,
+          returnNumber: returnNumber || generateDocumentNumber('PRT'),
           reference: returnNumber,
           supplierId: supplierId ? Number(supplierId) : (selectedPurchase?.supplierId || undefined),
           supplierName: selectedPurchase?.supplierName || selectedSupplier?.name || 'Supplier',
@@ -509,7 +508,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
       // Non-blocking product store refresh in background
       try {
         useProductStore.getState().fetchProducts(true).catch(() => {});
-      } catch (_) {}
+      } catch {}
 
       Alert.alert('Success', 'Purchase return created! Products restocked from inventory and supplier balance adjusted.');
     } catch (err: any) {

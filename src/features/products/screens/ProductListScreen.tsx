@@ -2,7 +2,6 @@ import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { View, StyleSheet, Text, Pressable, Image, Alert, Platform } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
-import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { useProductStore } from '../store/productStore';
 import { ProductScreenType } from '../ProductsModule';
@@ -14,18 +13,16 @@ import { apiClient } from '../../../core/api/api-client';
 import { API_ENDPOINTS } from '../../../core/api/api-urls';
 import { categoryRepository } from '../../../core/repositories/CategoryRepository';
 import { brandRepository } from '../../../core/repositories/BrandRepository';
-import { 
-  FileText, 
-  FileSpreadsheet, 
-  RefreshCw, 
-  ChevronUp, 
-  PlusCircle, 
-  Download, 
-  Eye, 
-  Edit, 
-  Trash2, 
-  ChevronDown,
-  X
+import {
+  FileText,
+  FileSpreadsheet,
+  RefreshCw,
+  PlusCircle,
+  Download,
+  Eye,
+  Edit,
+  Trash2,
+  X,
 } from 'lucide-react-native';
 
 interface Props {
@@ -114,7 +111,7 @@ export const ProductListScreen: React.FC<Props> = ({ onNavigate }) => {
         });
         setCategoryMap(cMap);
         setCategories(catList);
-      } catch (_) {}
+      } catch {}
 
       try {
         const localBrands = await brandRepository.getAll();
@@ -138,7 +135,7 @@ export const ProductListScreen: React.FC<Props> = ({ onNavigate }) => {
         });
         setBrandMap(bMap);
         setBrands(brList);
-      } catch (_) {}
+      } catch {}
     };
 
     loadLookups();

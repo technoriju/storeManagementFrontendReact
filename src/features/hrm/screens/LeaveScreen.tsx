@@ -6,7 +6,6 @@ import {
   Pressable,
   Platform,
   Alert,
-  ScrollView,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
@@ -27,7 +26,6 @@ import {
   XCircle,
   AlertCircle,
   FileText,
-  Layers,
 } from 'lucide-react-native';
 import {
   useLeaves,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,8 +7,6 @@ import {
   TouchableOpacity,
   Pressable,
   ScrollView,
-  Alert,
-  ActivityIndicator,
   Platform,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
@@ -16,7 +14,7 @@ import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { ProductSearchSelect } from '../../../shared/components/inputs/ProductSearchSelect';
-import { X, Layers, AlertCircle, CheckCircle2 } from 'lucide-react-native';
+import { X, Layers, AlertCircle } from 'lucide-react-native';
 import { useProductStore } from '../../products/store/productStore';
 import { useAddStock } from '../api/useStock';
 import { Product } from '../../products/types';

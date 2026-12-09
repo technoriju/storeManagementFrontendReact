@@ -11,7 +11,7 @@ export const useExpenses = () => {
       try {
         const apiExpenses = await expenseRepository.fetchFromApi();
         if (apiExpenses.length > 0) return apiExpenses;
-      } catch (_) {}
+      } catch {}
       return expenseRepository.getAll();
     },
   });

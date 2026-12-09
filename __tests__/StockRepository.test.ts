@@ -1,4 +1,4 @@
-import { stockRepository, StockItem } from '../src/core/repositories/StockRepository';
+import { stockRepository } from '../src/core/repositories/StockRepository';
 import { db } from '../src/core/database/db';
 import { apiClient } from '../src/core/api/api-client';
 

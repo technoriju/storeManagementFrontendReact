@@ -11,7 +11,7 @@ export const useDesignations = () => {
       try {
         const apiData = await designationRepository.fetchFromApi();
         if (apiData && apiData.length > 0) return apiData;
-      } catch (_) {}
+      } catch {}
       return designationRepository.getAll();
     },
   });

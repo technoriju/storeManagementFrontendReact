@@ -1,5 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { usePermissions } from '../../../core/auth/usePermissions';
+import { describeShortages, findOversold, OversellLine, OVERSELL_PERMISSION } from '../utils/oversell';
+import { OversellPrompt, OversellPromptState } from './OversellPrompt';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import {
   View,
   StyleSheet,
@@ -8,7 +12,6 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Alert,
   Platform,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
@@ -22,14 +25,12 @@ import {
   Plus,
   Minus,
   Calendar,
-  Search,
   Trash2,
   ShoppingCart,
   AlertCircle,
   User,
   Check,
   Package,
-  Phone,
 } from 'lucide-react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCustomers, useAddCustomer, CUSTOMER_QUERY_KEY } from '../../customers/api/useCustomer';
@@ -80,6 +81,9 @@ interface Props {
 }
 
 export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId }) => {
+  // Changing a party's previous balance needs 'customers:adjust_balance'; the server rejects it otherwise (audit SAL-02)
+  const { can } = usePermissions();
+  const canAdjustBalance = can('customers:adjust_balance');
   const theme = useTheme();
   const { isMobile, windowHeight } = useResponsive();
 
@@ -92,6 +96,9 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   const { data: subUnitList = [] } = useSubUnits();
   const { data: brandsList = [] } = useBrands();
   const createSaleMutation = useCreateSale();
+  const [oversellPrompt, setOversellPrompt] = useState<OversellPromptState | null>(null);
+  // Lines of the sale being edited that already took stock (completed): available again on save
+  const editReleasedLinesRef = useRef<OversellLine[]>([]);
   const updateSaleMutation = useUpdateSale();
   const addCustomerMutation = useAddCustomer();
 
@@ -100,7 +107,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   const [supplierId, setSupplierId] = useState<string>('');
   const [date, setDate] = useState<string>(() => getLocalDateString());
   const [reference, setReference] = useState<string>(() => `SL-${Math.floor(100000 + Math.random() * 900000)}`);
-  const [status, setStatus] = useState<'Completed' | 'Pending' | 'Ordered'>('Pending');
+  const [status, setStatus] = useState<'Completed' | 'Pending' | 'Ordered'>('Completed');
   const [orderTax, setOrderTax] = useState<string>('0');
   const [orderDiscount, setOrderDiscount] = useState<string>('0');
   const [shipping, setShipping] = useState<string>('0');
@@ -142,8 +149,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   const [amountReceived, setAmountReceived] = useState<string>('');
 
   // Product Search & Items Table
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [isSearching, setIsSearching] = useState<boolean>(false);
+  const [, setSearchQuery] = useState<string>('');
+  const [, setIsSearching] = useState<boolean>(false);
   const [items, setItems] = useState<SaleItemRow[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [printData, setPrintData] = useState<ReceiptPrintData | null>(null);
@@ -203,6 +210,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       setNewProductStock('10');
       setProductModalError(null);
 
+      editReleasedLinesRef.current = [];
       if (editSaleId) {
         const numericId = Number(editSaleId);
         (async () => {
@@ -237,6 +245,15 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
               setDate(existingSale.date ? getLocalDateString(existingSale.date) : getLocalDateString());
               setReference(existingSale.reference || existingSale.invoiceNumber || `SL-${numericId}`);
               setStatus((existingSale.status as any) || 'Completed');
+              const oldStatus = String(existingSale.status || 'Completed').toUpperCase();
+              editReleasedLinesRef.current =
+                oldStatus === 'COMPLETED' ? (existingItems || []).map((it: any) => ({
+                  productId: it.productId,
+                  quantity: it.quantity,
+                  unitType: it.unitType || 'base',
+                  conversionRate: it.conversionRate,
+                  baseQuantity: it.baseQuantity,
+                })) : [];
               setOrderTax(String(existingSale.orderTax || 0));
               setOrderDiscount(String(existingSale.discount || 0));
               setShipping(String(existingSale.shipping || 0));
@@ -400,7 +417,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         setItems([]);
         setCustomerId('');
         setSupplierId('');
-        setStatus('Pending');
+        setStatus('Completed');
         setOrderTax('0');
         setOrderDiscount('0');
         setShipping('0');
@@ -496,7 +513,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         });
         try {
           useCustomerStore.getState().addCustomer(targetCustomer);
-        } catch (_) {}
+        } catch {}
 
         setCustomerId(String(targetCustomer.id));
       }
@@ -556,7 +573,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       if (created && created.id) {
         try {
           useProductStore.getState().addProduct(created as any);
-        } catch (_) {}
+        } catch {}
 
         // Directly add newly created product to the sale items list with proper ID
         handleAddProduct(created as any);
@@ -802,7 +819,6 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
 
       const baseUnitName = baseUnit?.name || baseUnit?.shortName || (product as any).baseUnitName || 'Box';
       const resolvedSubUnitName = subUnit?.name || (product as any).subUnitName || product.subUnit?.name || undefined;
-      const subUnitName = resolvedSubUnitName || 'Pcs';
 
       // Default for sales: base unit unless explicitly chosen
       const initialType: 'base' | 'sub' = 'base';
@@ -928,12 +944,32 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   );
 
   // Submit Handler
-  const handleSubmit = async () => {
+  const handleSubmit = async (opts?: { confirmedOversell?: boolean }) => {
     if (isSubmitting || createSaleMutation.isPending) return;
     setErrorMessage(null);
     if (items.length === 0) {
       setErrorMessage('Please add at least one product to the sale.');
       return;
+    }
+
+    // More than the local stock (SAL-09); only completed sales take stock
+    if (opts?.confirmedOversell !== true && status === 'Completed') {
+      const shortages = findOversold(
+        calculatedItems.map((item) => ({
+          productId: item.productId,
+          productName: item.productName,
+          quantity: parseFloat(String(item.quantity)) > 0 ? parseFloat(String(item.quantity)) : 1,
+          unitType: item.unitType,
+          conversionRate: item.conversionRate,
+          baseUnitName: item.baseUnitName,
+        })),
+        (id) => products.find((p) => Number(p.id) === id)?.stockQuantity,
+        editSaleId ? editReleasedLinesRef.current : [],
+      );
+      if (shortages.length > 0) {
+        setOversellPrompt({ lines: describeShortages(shortages), allowed: can(OVERSELL_PERMISSION) });
+        return;
+      }
     }
 
     try {
@@ -942,7 +978,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       const advPaymentVal = showPreviousBalance && balanceType === 'advance' ? parsedBalanceAmt : 0;
       const enteredBalance = prevDueVal > 0 ? prevDueVal : (advPaymentVal > 0 ? -advPaymentVal : 0);
       const expectedBalance = customerRawBalance;
-      const balanceAdjustment = showPreviousBalance ? Number((enteredBalance - expectedBalance).toFixed(2)) : 0;
+      const balanceAdjustment = showPreviousBalance && canAdjustBalance ? Number((enteredBalance - expectedBalance).toFixed(2)) : 0;
       const adjustedAdvance = Math.min(advPaymentVal, grandTotal);
       const netPayable = Math.max(0, grandTotal - adjustedAdvance);
       const totalPayableWithDue = prevDueVal > 0 ? grandTotal + prevDueVal : grandTotal;
@@ -994,9 +1030,10 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         }
       }
 
+      const docNumber = reference || generateDocumentNumber('SL');
       const salePayload = {
-        invoiceNumber: reference || `SL-${Date.now().toString().slice(-6)}`,
-        reference: reference || `SL-${Date.now().toString().slice(-6)}`,
+        invoiceNumber: docNumber,
+        reference: docNumber,
         customerId: effectiveCustomerId,
         customerName: isWalkIn ? 'Walk-in Customer' : (custName || 'Walk-in Customer'),
         supplierId: supplierId ? Number(supplierId) : undefined,
@@ -1125,7 +1162,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       setCustomerRawBalance(0);
       setUnpaidInvoicesCount(0);
       setPaymentStatus('Unpaid');
-      setStatus('Pending');
+      setStatus('Completed');
       setAmountReceived('');
       onClose();
 
@@ -1350,6 +1387,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                                 style={[styles.miniAmountInput, { color: theme.colors.text }]}
                                 keyboardType="decimal-pad"
                                 value={previousBalanceAmount}
+                                editable={canAdjustBalance}
                                 onChangeText={(v) => {
                                   const clean = v.replace(/[^0-9.]/g, '');
                                   const parts = clean.split('.');
@@ -1986,7 +2024,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                   : 'Submit Sale'
               }
               size="small"
-              onPress={handleSubmit}
+              onPress={() => handleSubmit()}
               disabled={isSubmitting || createSaleMutation.isPending || updateSaleMutation.isPending}
               style={[{ backgroundColor: '#F97316', borderWidth: 0, minWidth: isMobile ? 120 : 120, height: 34 }, isMobile && { width: '100%' }]}
               textStyle={{ fontSize: 13 }}
@@ -1994,6 +2032,14 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
           </View>
         </View>
       </View>
+      <OversellPrompt
+        state={oversellPrompt}
+        onClose={() => setOversellPrompt(null)}
+        onConfirm={() => {
+          setOversellPrompt(null);
+          handleSubmit({ confirmedOversell: true });
+        }}
+      />
     </Modal>
 
     {/* Quick Add Customer Modal */}
