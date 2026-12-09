@@ -459,6 +459,81 @@ export class SaleRepository extends BaseRepository<Sale> {
     void import('../sync/SyncEngine').then(({ syncEngine }) => syncEngine.syncNow());
   }
 
+  /** The sale in the shape the sales API expects (POST and PUT). */
+  private async toApiPayload(entity: Sale) {
+    const items = entity.items || (await this.getItemsForSale(entity.id));
+    let customerId: number | null = null;
+    if (entity.customerId) {
+      const numId = Number(entity.customerId);
+      if (numId > 0 && numId < 1000000000000) {
+        customerId = numId;
+      } else {
+        // Temporary (offline) customer id. Use the server id recorded for that exact local
+        // customer row. Never match by name and never fall back to walk-in: a credit sale posted
+        // without its customer loses the due (audit MOB-02). If the customer is not on the
+        // server yet, fail so the outbox retries after the customer has synced (and been rebased).
+        const custRes = await db.execute(`SELECT id, backendId FROM customers WHERE id = ? LIMIT 1`, [numId]);
+        const rows = Array.isArray(custRes.rows) ? custRes.rows : [];
+        const serverCustomerId = rows.length > 0 ? Number(rows[0].backendId || 0) : 0;
+        if (serverCustomerId > 0 && serverCustomerId < 1000000000000) {
+          customerId = serverCustomerId;
+          await db.execute(`UPDATE sales SET customerId = ? WHERE id = ?`, [customerId, entity.id]);
+        } else {
+          throw new Error(
+            `Sale ${entity.invoiceNumber || entity.id}: customer ${entity.customerName || numId} is not synced yet; will retry`,
+          );
+        }
+      }
+    }
+    const effDate = getLocalDateString(entity.date);
+    // Use the warehouse/branch/payment method chosen for the sale when the entity carries them.
+    // When unknown, omit the ids so the server applies its default instead of forcing id 1.
+    const entityWarehouseId = Number((entity as any).warehouseId);
+    const entityBranchId = Number((entity as any).branchId);
+    return {
+      branchId: entityBranchId > 0 ? entityBranchId : undefined,
+      warehouseId: entityWarehouseId > 0 ? entityWarehouseId : undefined,
+      // Stable idempotency key: a retried sync can never create the same sale twice
+      clientRequestId: `sale:${entity.invoiceNumber || entity.reference || entity.id}:${entity.id}`,
+      customerId,
+      invoiceNumber: entity.invoiceNumber || entity.reference || `INV-${entity.id}`,
+      // Keep the time of the sale when it was created on the same day (audit MOB-08)
+      saleDate: (() => {
+        const created = (entity as any).createdAt ? new Date((entity as any).createdAt) : null;
+        return created && !isNaN(created.getTime()) && getLocalDateString(created.toISOString()) === effDate
+          ? created.toISOString()
+          : `${effDate}T12:00:00.000Z`;
+      })(),
+      status: entity.status || 'Completed',
+      subTotal: Number(entity.subtotal || 0),
+      taxTotal: Number((entity.orderTax || 0) + (entity.gst || 0)),
+      discountTotal: Number(entity.discount || 0),
+      shipping: Number(entity.shipping || 0),
+      grandTotal: Number(entity.total || 0),
+      paymentAmount: Number(entity.paid || 0),
+      paymentMethod: String((entity as any).paymentMethod || 'CASH').toUpperCase(),
+      paid: Number(entity.paid || 0),
+      due: Number(entity.due || 0),
+      previousDue: Number(entity.previousDue || 0),
+      advancePayment: Number(entity.advancePayment || 0),
+      showPreviousBalance: Boolean(entity.showPreviousBalance),
+      balanceAdjustment: (entity as any).balanceAdjustment !== undefined ? Number((entity as any).balanceAdjustment) : undefined,
+      notes: entity.notes || undefined,
+      paymentStatus: entity.paymentStatus || 'Unpaid',
+      items: items.map((it) => ({
+        productId: Number(it.productId),
+        quantity: Number(it.quantity),
+        unitPrice: Number(it.unitPrice),
+        discount: Number(it.discount || 0),
+        taxAmount: Number(it.taxAmount || 0),
+        total: Number(it.total),
+        unit: it.unitType === 'sub' ? (it.subUnit || it.subUnitName || it.unit) : (it.unit || it.baseUnitName),
+        unitType: it.unitType,
+        conversionRate: Number(it.conversionRate || 1),
+      })),
+    };
+  }
+
   protected async syncWithApi(entity: Sale, operation: 'insert' | 'update' | 'delete'): Promise<void> {
     try {
       if (operation === 'delete') {
@@ -468,77 +543,8 @@ export class SaleRepository extends BaseRepository<Sale> {
         return;
       }
 
-      const items = entity.items || (await this.getItemsForSale(entity.id));
-      let customerId: number | null = null;
-      if (entity.customerId) {
-        const numId = Number(entity.customerId);
-        if (numId > 0 && numId < 1000000000000) {
-          customerId = numId;
-        } else {
-          // Temporary (offline) customer id. Use the server id recorded for that exact local
-          // customer row. Never match by name and never fall back to walk-in: a credit sale posted
-          // without its customer loses the due (audit MOB-02). If the customer is not on the
-          // server yet, fail so the outbox retries after the customer has synced (and been rebased).
-          const custRes = await db.execute(`SELECT id, backendId FROM customers WHERE id = ? LIMIT 1`, [numId]);
-          const rows = Array.isArray(custRes.rows) ? custRes.rows : [];
-          const serverCustomerId = rows.length > 0 ? Number(rows[0].backendId || 0) : 0;
-          if (serverCustomerId > 0 && serverCustomerId < 1000000000000) {
-            customerId = serverCustomerId;
-            await db.execute(`UPDATE sales SET customerId = ? WHERE id = ?`, [customerId, entity.id]);
-          } else {
-            throw new Error(
-              `Sale ${entity.invoiceNumber || entity.id}: customer ${entity.customerName || numId} is not synced yet; will retry`,
-            );
-          }
-        }
-      }
-      const effDate = getLocalDateString(entity.date);
-      // Use the warehouse/branch/payment method chosen for the sale when the entity carries them.
-      // When unknown, omit the ids so the server applies its default instead of forcing id 1.
-      const entityWarehouseId = Number((entity as any).warehouseId);
-      const entityBranchId = Number((entity as any).branchId);
-      const apiPayload = {
-        branchId: entityBranchId > 0 ? entityBranchId : undefined,
-        warehouseId: entityWarehouseId > 0 ? entityWarehouseId : undefined,
-        // Stable idempotency key: a retried sync can never create the same sale twice
-        clientRequestId: `sale:${entity.invoiceNumber || entity.reference || entity.id}:${entity.id}`,
-        customerId,
-        invoiceNumber: entity.invoiceNumber || entity.reference || `INV-${entity.id}`,
-        // Keep the time of the sale when it was created on the same day (audit MOB-08)
-        saleDate: (() => {
-          const created = (entity as any).createdAt ? new Date((entity as any).createdAt) : null;
-          return created && !isNaN(created.getTime()) && getLocalDateString(created.toISOString()) === effDate
-            ? created.toISOString()
-            : `${effDate}T12:00:00.000Z`;
-        })(),
-        status: entity.status || 'Completed',
-        subTotal: Number(entity.subtotal || 0),
-        taxTotal: Number((entity.orderTax || 0) + (entity.gst || 0)),
-        discountTotal: Number(entity.discount || 0),
-        shipping: Number(entity.shipping || 0),
-        grandTotal: Number(entity.total || 0),
-        paymentAmount: Number(entity.paid || 0),
-        paymentMethod: String((entity as any).paymentMethod || 'CASH').toUpperCase(),
-        paid: Number(entity.paid || 0),
-        due: Number(entity.due || 0),
-        previousDue: Number(entity.previousDue || 0),
-        advancePayment: Number(entity.advancePayment || 0),
-        showPreviousBalance: Boolean(entity.showPreviousBalance),
-        balanceAdjustment: (entity as any).balanceAdjustment !== undefined ? Number((entity as any).balanceAdjustment) : undefined,
-        notes: entity.notes || undefined,
-        paymentStatus: entity.paymentStatus || 'Unpaid',
-        items: items.map((it) => ({
-          productId: Number(it.productId),
-          quantity: Number(it.quantity),
-          unitPrice: Number(it.unitPrice),
-          discount: Number(it.discount || 0),
-          taxAmount: Number(it.taxAmount || 0),
-          total: Number(it.total),
-          unit: it.unitType === 'sub' ? (it.subUnit || it.subUnitName || it.unit) : (it.unit || it.baseUnitName),
-          unitType: it.unitType,
-          conversionRate: Number(it.conversionRate || 1),
-        })),
-      };
+      const apiPayload = await this.toApiPayload(entity);
+      const customerId = apiPayload.customerId;
 
       let response: any;
       if (operation === 'update') {
@@ -1424,22 +1430,9 @@ export class SaleRepository extends BaseRepository<Sale> {
 
     try {
       const targetServerId = updatedSale.invoiceNumber || updatedSale.reference || saleId;
-      const apiPayload = {
-        ...updatedSale,
-        items: fullItems.map((it) => ({
-          productId: String(it.productId),
-          quantity: Number(it.quantity),
-          unitPrice: Number(it.unitPrice),
-          discount: Number(it.discount || 0),
-          taxAmount: Number(it.taxAmount || 0),
-          total: Number(it.total),
-          unit: it.unit,
-          unitType: it.unitType,
-          subUnitName: it.subUnitName,
-          brandName: it.brandName,
-          conversionRate: Number(it.conversionRate || 1),
-        })),
-      };
+      // Same API shape as the outbox sync. Spreading the local sale sent `subtotal`/`total`, so the
+      // server checked the new items against the old `subTotal` and refused the edit (400).
+      const apiPayload = await this.toApiPayload({ ...updatedSale, items: fullItems });
       const putRes = await apiClient.put(API_ENDPOINTS.SALES.BY_ID(targetServerId), apiPayload);
       if (putRes && putRes.status >= 200 && putRes.status < 300) {
         const body = putRes?.data?.data || putRes?.data || {};
