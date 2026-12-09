@@ -26,11 +26,13 @@ import {
   Printer,
   FileSpreadsheet,
   MessageCircle,
+  ListChecks,
 } from 'lucide-react-native';
 import { DateRangeState, computePresetDates } from './DateFilterBar';
 import {
   exportReportToExcel,
   exportReportToPdf,
+  filterDataByDateRange,
   printOrSavePdfReport,
   shareReportToWhatsApp,
 } from '../utils/reportExportUtils';
@@ -83,7 +85,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
 
   // Statement data for selected customer
   const [statementData, setStatementData] = useState<any>(null);
-  const [activeSubTab, setActiveSubTab] = useState<'invoices' | 'payments'>('invoices');
+  const [activeSubTab, setActiveSubTab] = useState<'invoices' | 'payments' | 'statement'>('invoices');
   const [transactionSearchQuery, setTransactionSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
@@ -197,6 +199,45 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
     );
   }, [statementData, transactionSearchQuery]);
 
+  // Combined date-wise statement: invoices (debit) + payment receipts (credit)
+  const statementRows = useMemo(() => {
+    if (!statementData) return [];
+    const invoiceRows = (statementData.sales || []).map((s: any) => ({
+      id: `inv-${s.id}`,
+      date: s.date || '',
+      particulars: `Invoice ${s.invoiceNumber}`,
+      debit: Number(s.total || 0),
+      credit: null as number | null,
+      order: 0,
+    }));
+    const paymentRows = (statementData.payments || []).map((p: any) => {
+      const t = String(p.type || 'receive').toLowerCase();
+      const isReceipt = t === 'receive' || t === 'received';
+      const ref = p.reference && p.reference !== '-' ? ` (Ref ${p.reference})` : '';
+      return {
+        id: `pay-${p.id}`,
+        date: p.date || '',
+        particulars: isReceipt ? `Payment - ${p.paymentMethod || 'Cash'}${ref}` : `Adjustment${ref}`,
+        debit: isReceipt ? null : Number(p.amount || 0),
+        credit: isReceipt ? Number(p.amount || 0) : null,
+        order: 1,
+      };
+    });
+    const rows = [...invoiceRows, ...paymentRows].sort((a, b) => {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      return a.order - b.order;
+    });
+    if (!transactionSearchQuery.trim()) return rows;
+    const q = transactionSearchQuery.toLowerCase().trim();
+    return rows.filter(
+      (r) =>
+        r.particulars.toLowerCase().includes(q) ||
+        r.date.includes(q) ||
+        String(r.debit ?? '').includes(q) ||
+        String(r.credit ?? '').includes(q)
+    );
+  }, [statementData, transactionSearchQuery]);
+
   // Filtered all customers overview
   const filteredAllCustomers = useMemo(() => {
     if (!customerSearchQuery.trim()) return allCustomersData;
@@ -239,6 +280,82 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
       outstandingBalance: 0,
     };
 
+    const currentDue = Number(summ.outstandingBalance !== undefined ? summ.outstandingBalance : summ.totalDue || 0);
+
+    // Export / share follows the active sub-tab
+    const handleCustomerExport = async (action: 'pdf' | 'excel' | 'whatsapp' | 'print') => {
+      const base = {
+        dateRangeLabel,
+        startDate: activeDateRange.startDate,
+        endDate: activeDateRange.endDate,
+        partyName: cust.name,
+        phone: cust.phone,
+      };
+      let opts: any;
+      if (activeSubTab === 'statement') {
+        const rows = filterDataByDateRange(statementRows, activeDateRange.startDate, activeDateRange.endDate);
+        opts = {
+          ...base,
+          title: `Customer Statement - ${cust.name}`,
+          columns: [
+            { key: 'date', title: 'Date' },
+            { key: 'particulars', title: 'Particulars' },
+            { key: 'debit', title: 'Debit (₹)' },
+            { key: 'credit', title: 'Credit (₹)' },
+          ],
+          data: rows,
+          summary: {
+            totalBilled: rows.reduce((sum: number, r: any) => sum + Number(r.debit || 0), 0),
+            totalReceived: rows.reduce((sum: number, r: any) => sum + Number(r.credit || 0), 0),
+            currentDue,
+          },
+        };
+      } else if (activeSubTab === 'payments') {
+        const rows = filterDataByDateRange(filteredPayments, activeDateRange.startDate, activeDateRange.endDate);
+        opts = {
+          ...base,
+          title: `Payment Receipts - ${cust.name}`,
+          columns: [
+            { key: 'voucherNo', title: 'Voucher #' },
+            { key: 'date', title: 'Date' },
+            { key: 'paymentMethod', title: 'Mode' },
+            { key: 'reference', title: 'Reference' },
+            { key: 'amount', title: 'Amount (₹)' },
+          ],
+          data: rows,
+          summary: {
+            totalReceived: rows.reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0),
+            currentDue,
+          },
+        };
+      } else {
+        opts = {
+          ...base,
+          title: `Customer Statement - ${cust.name}`,
+          columns: [
+            { key: 'invoiceNumber', title: 'Invoice #' },
+            { key: 'date', title: 'Date' },
+            { key: 'total', title: 'Total (₹)' },
+            { key: 'paid', title: 'Paid (₹)' },
+            { key: 'due', title: 'Due (₹)' },
+            { key: 'paymentStatus', title: 'Status' },
+          ],
+          data: filteredInvoices,
+          summary: {
+            totalInvoices: summ.totalOrders,
+            totalBilled: summ.totalBilled,
+            totalPaid: summ.totalPaid,
+            totalDue: currentDue,
+          },
+        };
+      }
+
+      if (action === 'pdf') await exportReportToPdf(opts);
+      else if (action === 'excel') exportReportToExcel(opts);
+      else if (action === 'whatsapp') await shareReportToWhatsApp(opts);
+      else if (action === 'print') printOrSavePdfReport(opts);
+    };
+
     return (
       <View style={styles.container}>
         {/* Top Breadcrumb & Customer Selector Bar */}
@@ -265,32 +382,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
           >
             <Pressable
               style={[styles.outlineActionBtn, { borderColor: theme.colors.border }]}
-              onPress={() => {
-                const customerSummary = {
-                  totalInvoices: summ.totalOrders,
-                  totalBilled: summ.totalBilled,
-                  totalPaid: summ.totalPaid,
-                  totalDue: Number(summ.outstandingBalance !== undefined ? summ.outstandingBalance : summ.totalDue || 0),
-                };
-                exportReportToPdf({
-                  title: `Customer Statement - ${cust.name}`,
-                  dateRangeLabel,
-                  startDate: activeDateRange.startDate,
-                  endDate: activeDateRange.endDate,
-                  columns: [
-                    { key: 'invoiceNumber', title: 'Invoice #' },
-                    { key: 'date', title: 'Date' },
-                    { key: 'total', title: 'Total (₹)' },
-                    { key: 'paid', title: 'Paid (₹)' },
-                    { key: 'due', title: 'Due (₹)' },
-                    { key: 'paymentStatus', title: 'Status' },
-                  ],
-                  data: filteredInvoices,
-                  summary: customerSummary,
-                  partyName: cust.name,
-                  phone: cust.phone,
-                });
-              }}
+              onPress={() => handleCustomerExport('pdf')}
             >
               <FileText size={12} color="#EF4444" />
               <Text style={[styles.outlineActionText, { color: theme.colors.text }]}>PDF</Text>
@@ -298,32 +390,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
 
             <Pressable
               style={[styles.outlineActionBtn, { borderColor: theme.colors.border }]}
-              onPress={() => {
-                const customerSummary = {
-                  totalInvoices: summ.totalOrders,
-                  totalBilled: summ.totalBilled,
-                  totalPaid: summ.totalPaid,
-                  totalDue: Number(summ.outstandingBalance !== undefined ? summ.outstandingBalance : summ.totalDue || 0),
-                };
-                exportReportToExcel({
-                  title: `Customer Statement - ${cust.name}`,
-                  dateRangeLabel,
-                  startDate: activeDateRange.startDate,
-                  endDate: activeDateRange.endDate,
-                  columns: [
-                    { key: 'invoiceNumber', title: 'Invoice #' },
-                    { key: 'date', title: 'Date' },
-                    { key: 'total', title: 'Total (₹)' },
-                    { key: 'paid', title: 'Paid (₹)' },
-                    { key: 'due', title: 'Due (₹)' },
-                    { key: 'paymentStatus', title: 'Status' },
-                  ],
-                  data: filteredInvoices,
-                  summary: customerSummary,
-                  partyName: cust.name,
-                  phone: cust.phone,
-                });
-              }}
+              onPress={() => handleCustomerExport('excel')}
             >
               <FileSpreadsheet size={12} color="#10B981" />
               <Text style={[styles.outlineActionText, { color: theme.colors.text }]}>Excel</Text>
@@ -331,32 +398,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
 
             <Pressable
               style={[styles.outlineActionBtn, { borderColor: '#16A34A', backgroundColor: '#DCFCE720' }]}
-              onPress={() => {
-                const customerSummary = {
-                  totalInvoices: summ.totalOrders,
-                  totalBilled: summ.totalBilled,
-                  totalPaid: summ.totalPaid,
-                  totalDue: Number(summ.outstandingBalance !== undefined ? summ.outstandingBalance : summ.totalDue || 0),
-                };
-                shareReportToWhatsApp({
-                  title: `Customer Statement - ${cust.name}`,
-                  dateRangeLabel,
-                  startDate: activeDateRange.startDate,
-                  endDate: activeDateRange.endDate,
-                  columns: [
-                    { key: 'invoiceNumber', title: 'Invoice #' },
-                    { key: 'date', title: 'Date' },
-                    { key: 'total', title: 'Total (₹)' },
-                    { key: 'paid', title: 'Paid (₹)' },
-                    { key: 'due', title: 'Due (₹)' },
-                    { key: 'paymentStatus', title: 'Status' },
-                  ],
-                  data: filteredInvoices,
-                  summary: customerSummary,
-                  partyName: cust.name,
-                  phone: cust.phone,
-                });
-              }}
+              onPress={() => handleCustomerExport('whatsapp')}
             >
               <MessageCircle size={12} color="#16A34A" />
               <Text style={[styles.outlineActionText, { color: '#16A34A' }]}>WhatsApp</Text>
@@ -364,32 +406,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
 
             <Pressable
               style={[styles.primaryActionBtn, { backgroundColor: '#2563EB' }]}
-              onPress={() => {
-                const customerSummary = {
-                  totalInvoices: summ.totalOrders,
-                  totalBilled: summ.totalBilled,
-                  totalPaid: summ.totalPaid,
-                  totalDue: Number(summ.outstandingBalance !== undefined ? summ.outstandingBalance : summ.totalDue || 0),
-                };
-                printOrSavePdfReport({
-                  title: `Customer Statement - ${cust.name}`,
-                  dateRangeLabel,
-                  startDate: activeDateRange.startDate,
-                  endDate: activeDateRange.endDate,
-                  columns: [
-                    { key: 'invoiceNumber', title: 'Invoice #' },
-                    { key: 'date', title: 'Date' },
-                    { key: 'total', title: 'Total (₹)' },
-                    { key: 'paid', title: 'Paid (₹)' },
-                    { key: 'due', title: 'Due (₹)' },
-                    { key: 'paymentStatus', title: 'Status' },
-                  ],
-                  data: filteredInvoices,
-                  summary: customerSummary,
-                  partyName: cust.name,
-                  phone: cust.phone,
-                });
-              }}
+              onPress={() => handleCustomerExport('print')}
             >
               <Printer size={12} color="#FFF" />
               <Text style={styles.primaryActionText}>Print</Text>
@@ -499,10 +516,63 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
               Payment Receipts ({statementData.payments?.length || 0})
             </Text>
           </Pressable>
+
+          <Pressable
+            style={[
+              styles.subTabBtn,
+              activeSubTab === 'statement' && [styles.subTabBtnActive, { borderColor: theme.colors.primary, backgroundColor: theme.colors.primary + '10' }],
+            ]}
+            onPress={() => setActiveSubTab('statement')}
+          >
+            <ListChecks size={15} color={activeSubTab === 'statement' ? theme.colors.primary : theme.colors.textSecondary} />
+            <Text
+              style={[
+                styles.subTabText,
+                { color: activeSubTab === 'statement' ? theme.colors.primary : theme.colors.textSecondary },
+                activeSubTab === 'statement' && styles.subTabTextActive,
+              ]}
+            >
+              Full Statement
+            </Text>
+          </Pressable>
         </View>
 
-        {/* Invoices Table View */}
-        {activeSubTab === 'invoices' ? (
+        {/* Combined Statement Table View */}
+        {activeSubTab === 'statement' ? (
+          <AdvancedTable
+            title={`Statement for ${cust.name}`}
+            subtitle={!isMobile ? `${dateRangeLabel} • ${statementRows.length} entries (invoices + payments)` : undefined}
+            hideSubtitleOnMobile
+            searchPlaceholder="Search statement by invoice #, payment mode, ref or date..."
+            columns={[
+              { key: 'date', title: 'Date', width: 120, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
+              { key: 'particulars', title: 'Particulars', flex: 2, minWidth: 220, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.text }}>{val}</Text> },
+              { key: 'debit', title: 'Debit (₹)', width: 130, render: (val: number | null) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>{val != null ? `₹${Number(val).toLocaleString()}` : '-'}</Text> },
+              { key: 'credit', title: 'Credit (₹)', width: 130, render: (val: number | null) => <Text style={{ fontWeight: '700', color: '#10B981' }}>{val != null ? `₹${Number(val).toLocaleString()}` : '-'}</Text> },
+            ]}
+            data={statementRows}
+            searchValue={transactionSearchQuery}
+            onSearch={setTransactionSearchQuery}
+            debounceSearchMs={400}
+            hasCheckbox={false}
+            renderMobileCard={(item) => (
+              <View style={[styles.mobileCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+                <View style={styles.cardTopRow}>
+                  <View style={{ flex: 1, marginRight: 8 }}>
+                    <Text style={[styles.cardTitle, { color: theme.colors.text }]} numberOfLines={1}>{item.particulars}</Text>
+                    <Text style={[styles.cardSubtitle, { color: theme.colors.textSecondary }]}>{item.date}</Text>
+                  </View>
+                  {item.credit != null ? (
+                    <Text style={[styles.cardAmount, { color: '#10B981' }]}>+₹{Number(item.credit).toLocaleString()}</Text>
+                  ) : (
+                    <Text style={[styles.cardAmount, { color: theme.colors.text }]}>₹{Number(item.debit || 0).toLocaleString()}</Text>
+                  )}
+                </View>
+              </View>
+            )}
+            isLoading={isLoading}
+          />
+        ) : activeSubTab === 'invoices' ? (
           <AdvancedTable
             title={`Invoices for ${cust.name}`}
             subtitle={!isMobile ? `${dateRangeLabel} • ${filteredInvoices.length} invoices found` : undefined}
@@ -1021,6 +1091,7 @@ const styles = StyleSheet.create({
   },
   subTabsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
   },
   subTabBtn: {

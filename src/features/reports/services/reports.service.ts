@@ -1422,7 +1422,9 @@ export class ReportsService {
 
       let payments: any[] = [];
       try {
-        const payApi = await apiClient.get('/payments');
+        const payApi = await apiClient.get('/payments', {
+          params: { customerId: custIdStr, startDate: filters.startDate, endDate: filters.endDate },
+        });
         const rawPayments = this.unpackApiArray(payApi);
         payments = rawPayments
           .filter((p: any) => {
@@ -1461,6 +1463,19 @@ export class ReportsService {
           `);
           payments = this.extractDbRows(payRes);
         } catch {}
+      }
+
+      // /payments has no date params: apply the report date range here
+      const payStart = filters.startDate ? String(filters.startDate).slice(0, 10) : '';
+      const payEnd = filters.endDate ? String(filters.endDate).slice(0, 10) : '';
+      if (payStart || payEnd) {
+        payments = payments.filter((p: any) => {
+          const d = String(p.date || '').slice(0, 10);
+          if (!d) return true;
+          if (payStart && d < payStart) return false;
+          if (payEnd && d > payEnd) return false;
+          return true;
+        });
       }
 
       return {
@@ -1650,7 +1665,9 @@ export class ReportsService {
 
       let payments: any[] = [];
       try {
-        const payApi = await apiClient.get('/payments');
+        const payApi = await apiClient.get('/payments', {
+          params: { supplierId: suppIdStr, startDate: filters.startDate, endDate: filters.endDate },
+        });
         const rawPayments = this.unpackApiArray(payApi);
         payments = rawPayments
           .filter((p: any) => {
@@ -1689,6 +1706,19 @@ export class ReportsService {
           `);
           payments = this.extractDbRows(payRes);
         } catch {}
+      }
+
+      // /payments has no date params: apply the report date range here
+      const payStart = filters.startDate ? String(filters.startDate).slice(0, 10) : '';
+      const payEnd = filters.endDate ? String(filters.endDate).slice(0, 10) : '';
+      if (payStart || payEnd) {
+        payments = payments.filter((p: any) => {
+          const d = String(p.date || '').slice(0, 10);
+          if (!d) return true;
+          if (payStart && d < payStart) return false;
+          if (payEnd && d > payEnd) return false;
+          return true;
+        });
       }
 
       return {
