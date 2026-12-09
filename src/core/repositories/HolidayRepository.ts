@@ -28,7 +28,7 @@ export class HolidayRepository extends BaseRepository<Holiday> {
         entity.id = data.id;
         entity.backendId = data.id;
       }
-    } catch (e) {}
+    } catch {}
     await super.insert(entity, false);
   }
 
@@ -44,7 +44,7 @@ export class HolidayRepository extends BaseRepository<Holiday> {
       if (targetId && targetId > 0) {
         await apiClient.delete(API_ENDPOINTS.HRM.HOLIDAY_BY_ID(targetId));
       }
-    } catch (e) {}
+    } catch {}
     await db.execute(`DELETE FROM holidays WHERE id = ?`, [id]);
   }
 
@@ -78,7 +78,7 @@ export class HolidayRepository extends BaseRepository<Holiday> {
           }
         }
       }
-    } catch (e) {}
+    } catch {}
     return this.getAll();
   }
 

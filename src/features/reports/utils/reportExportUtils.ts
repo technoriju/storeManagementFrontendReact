@@ -179,7 +179,7 @@ export function generateReportHtml(options: ReportExportOptions): string {
             if (col.format && typeof col.format === 'function') {
               try {
                 v = col.format(v, row);
-              } catch (e) {
+              } catch {
                 // ignore
               }
             }
@@ -629,7 +629,7 @@ export async function generateReportPdfBlob(options: ReportExportOptions): Promi
         if (c.format && typeof c.format === 'function') {
           try {
             val = c.format(val, row);
-          } catch (e) {
+          } catch {
             // fallback
           }
         }
@@ -778,7 +778,8 @@ export function printOrSavePdfReport(options: ReportExportOptions) {
 export function exportReportToExcel(options: ReportExportOptions) {
   const company = getCompanyProfile();
   const businessName = (options.businessName && options.businessName.trim()) || company.businessName;
-  const { title, dateRangeLabel, startDate, endDate, columns, data } = options;
+  const { title, startDate, endDate, columns, data } = options;
+  const dateRangeLabel = options.dateRangeLabel || options.dateRange || 'All Time';
   const filteredRows = filterDataByDateRange(data, startDate, endDate);
   const displayRange = startDate && endDate ? `${startDate}_to_${endDate}` : dateRangeLabel;
 
@@ -792,7 +793,7 @@ export function exportReportToExcel(options: ReportExportOptions) {
         else if (col.key === 'supplierName') val = item.supplier?.name || item.partyName;
         else if (col.key === 'total') val = item.grandTotal || item.amount;
       }
-      rowObj[col.title] = cleanVal(val);
+      rowObj[col.title || col.header || col.key] = cleanVal(val);
     });
     return rowObj;
   });
@@ -816,7 +817,7 @@ export function exportReportToExcel(options: ReportExportOptions) {
   XLSX.utils.sheet_add_json(worksheet, excelRows, { origin: `A${dataStartRow}` });
 
   // Set column widths
-  const colWidths = [{ wch: 8 }, ...columns.map((c) => ({ wch: Math.max(14, (c.title || '').length + 4) }))];
+  const colWidths = [{ wch: 8 }, ...columns.map((c) => ({ wch: Math.max(14, (c.title || c.header || c.key).length + 4) }))];
   worksheet['!cols'] = colWidths;
 
   const workbook = XLSX.utils.book_new();

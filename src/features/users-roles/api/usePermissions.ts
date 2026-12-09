@@ -30,6 +30,7 @@ export const DEFAULT_PERMISSIONS: Permission[] = [
   { id: 32, action: 'sales:edit', description: 'Edit sales & return transactions', module: 'Sales' },
   { id: 33, action: 'sales:delete', description: 'Delete sales records', module: 'Sales' },
   { id: 34, action: 'sales:pos', description: 'Access POS terminal', module: 'Sales' },
+  { id: 35, action: 'sales:oversell', description: 'Complete a sale when stock is lower than the quantity sold', module: 'Sales' },
 
   // Purchases
   { id: 40, action: 'purchases:view', description: 'View purchases & purchase orders', module: 'Purchases' },
@@ -93,7 +94,7 @@ export const usePermissionsList = () => {
             module: p.module || (p.action ? p.action.split(':')[0].toUpperCase() : 'GENERAL'),
           }));
         }
-      } catch (err) {
+      } catch {
         // Fallback to default permissions list
       }
       return DEFAULT_PERMISSIONS;

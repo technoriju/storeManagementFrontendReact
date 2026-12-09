@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { View, StyleSheet, Text, Pressable, Alert, Platform, Modal, ScrollView } from 'react-native';
+import { View, StyleSheet, Text, Pressable, Modal, ScrollView } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { PurchaseScreenType } from '../PurchasesModule';
 import { AdvancedTable } from '../../../shared/components/data-display/AdvancedTable';
@@ -16,22 +16,20 @@ import { resolveRealPurchaseUnit, resolveRealPurchaseSubUnit, resolveActivePurch
 import { SweetConfirmModal } from '../../../shared/components/feedback/SweetConfirmModal';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
-import { 
-  FileText, 
-  FileSpreadsheet, 
-  RefreshCw, 
-  ChevronUp, 
-  PlusCircle, 
-  Download, 
-  Eye, 
-  Edit, 
-  Trash2, 
-  ChevronDown,
+import {
+  FileText,
+  FileSpreadsheet,
+  RefreshCw,
+  PlusCircle,
+  Download,
+  Eye,
+  Edit,
+  Trash2,
   X,
   Printer,
   Share2,
   MoreVertical,
-  ExternalLink
+  ExternalLink,
 } from 'lucide-react-native';
 
 interface Props {
@@ -217,12 +215,12 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
     if (purchase.supplierId) {
       try {
         supplierDetails = await supplierRepository.getById(Number(purchase.supplierId));
-      } catch (_) {}
+      } catch {}
     } else if (purchase.supplierName) {
       try {
         const allSupps = await supplierRepository.getAll();
         supplierDetails = allSupps.find((s) => s.name?.toLowerCase().trim() === purchase.supplierName?.toLowerCase().trim());
-      } catch (_) {}
+      } catch {}
     }
 
     const itemsForPrint = purItems && purItems.length > 0
@@ -305,12 +303,12 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
     if (purchase.supplierId) {
       try {
         supplierDetails = await supplierRepository.getById(Number(purchase.supplierId));
-      } catch (_) {}
+      } catch {}
     } else if (purchase.supplierName) {
       try {
         const allSupps = await supplierRepository.getAll();
         supplierDetails = allSupps.find((s) => s.name?.toLowerCase().trim() === purchase.supplierName?.toLowerCase().trim());
-      } catch (_) {}
+      } catch {}
     }
 
     const cleanPurItems = (purItems || []).map((it: any) => ({
@@ -395,7 +393,7 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
           setTotalItems(localQuick.total);
           setTotalPages(localQuick.totalPages);
         }
-      } catch (_) {}
+      } catch {}
     } else {
       setIsLoadingData(true);
     }

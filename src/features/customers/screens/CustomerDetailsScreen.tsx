@@ -1,26 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
 import { customerRepository } from '../../../core/repositories/CustomerRepository';
 import { Customer } from '../../../types/models';
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
-import { 
-  ArrowLeft, 
-  User, 
-  Mail, 
-  Phone, 
-  MapPin, 
-  CreditCard, 
-  History, 
-  Edit, 
+import {
+  ArrowLeft,
+  User,
+  Mail,
+  Phone,
+  MapPin,
+  CreditCard,
+  History,
+  Edit,
   FileText,
   FileSpreadsheet,
   Printer,
   MessageCircle,
-  TrendingUp,
-  CheckCircle,
-  AlertTriangle,
 } from 'lucide-react-native';
 import { DateFilterBar, DateRangeState, computePresetDates } from '../../reports/components/DateFilterBar';
 import { ReportsService } from '../../reports/services/reports.service';

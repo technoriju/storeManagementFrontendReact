@@ -30,7 +30,7 @@ export class ShiftRepository extends BaseRepository<Shift> {
         entity.id = data.id;
         entity.backendId = data.id;
       }
-    } catch (e) {}
+    } catch {}
     await super.insert(entity, false);
   }
 
@@ -48,7 +48,7 @@ export class ShiftRepository extends BaseRepository<Shift> {
           status: entity.status,
         });
       }
-    } catch (e) {}
+    } catch {}
     await super.update(entity, false);
   }
 
@@ -60,7 +60,7 @@ export class ShiftRepository extends BaseRepository<Shift> {
       if (targetId && targetId > 0) {
         await apiClient.delete(API_ENDPOINTS.HRM.SHIFT_BY_ID(targetId));
       }
-    } catch (e) {}
+    } catch {}
     await db.execute(`DELETE FROM shifts WHERE id = ?`, [id]);
   }
 
@@ -93,7 +93,7 @@ export class ShiftRepository extends BaseRepository<Shift> {
           }
         }
       }
-    } catch (e) {}
+    } catch {}
     return this.getAll();
   }
 

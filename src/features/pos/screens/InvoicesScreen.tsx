@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { View, StyleSheet, Text, Pressable, Alert, Modal, ScrollView, Platform } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, StyleSheet, Text, Pressable, Modal, ScrollView } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { PosScreenType } from '../POSModule';
@@ -8,17 +8,16 @@ import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { useDeleteSale, fetchPaginatedSales } from '../api/useSales';
 import { saleRepository } from '../../../core/repositories/SaleRepository';
-import { 
-  FileText, 
-  RefreshCw, 
-  Trash2, 
-  Eye, 
+import {
+  FileText,
+  RefreshCw,
+  Trash2,
+  Eye,
   Edit,
-  X, 
-  User, 
-  Printer, 
-  CreditCard,
-  PlusCircle, 
+  X,
+  User,
+  Printer,
+  PlusCircle,
   Share2,
 } from 'lucide-react-native';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../components/ReceiptPrintPreviewModal';
@@ -32,7 +31,7 @@ interface Props {
   onNavigate: (screen: PosScreenType, id?: string) => void;
 }
 
-export const InvoicesScreen: React.FC<Props> = ({ onNavigate }) => {
+export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => {
   const theme = useTheme();
   const { isMobile, windowWidth } = useResponsive();
   const [page, setPage] = useState(1);

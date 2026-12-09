@@ -4,19 +4,16 @@ import {
   StyleSheet,
   Text,
   Pressable,
-  ScrollView,
   Platform,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AdvancedTable } from '../../../shared/components/data-display/AdvancedTable';
-import { AppInput } from '../../../shared/components/forms/AppInput';
 import {
   Scale,
   CheckCircle2,
   AlertTriangle,
   RefreshCw,
-  Printer,
   Calendar,
 } from 'lucide-react-native';
 import { useTrialBalance } from '../api/useAccountingReports';
@@ -25,8 +22,8 @@ export const TrialBalanceScreen = () => {
   const theme = useTheme();
   const { isMobile } = useResponsive();
 
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10));
+  const [startDate] = useState('');
+  const [endDate] = useState(new Date().toISOString().slice(0, 10));
 
   const { data, isLoading, refetch } = useTrialBalance({
     startDate: startDate || undefined,

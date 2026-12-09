@@ -10,7 +10,7 @@ export const usePayroll = () => {
     queryFn: async () => {
       try {
         return await payrollRepository.fetchFromApi();
-      } catch (_) {
+      } catch {
         return payrollRepository.getAll();
       }
     },

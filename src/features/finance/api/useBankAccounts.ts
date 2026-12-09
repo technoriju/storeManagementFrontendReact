@@ -14,7 +14,7 @@ export const useBankAccounts = () => {
       try {
         const apiAccounts = await bankAccountRepository.fetchFromApi();
         if (apiAccounts.length > 0) return apiAccounts;
-      } catch (_) {}
+      } catch {}
       return bankAccountRepository.getAll();
     },
   });
@@ -114,7 +114,7 @@ export const useAccountStatement = (accountId?: number, query?: any) => {
         });
         if (response.data?.data) return response.data.data;
         if (response.data) return response.data;
-      } catch (_) {}
+      } catch {}
 
       // Fallback: local SQLite statement
       const account = await bankAccountRepository.getById(accountId);

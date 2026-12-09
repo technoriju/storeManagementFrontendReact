@@ -25,11 +25,9 @@ import {
   CheckCircle2,
   UserX,
   Shield,
-  Search,
   Building,
   Mail,
   Phone,
-  Lock,
   Power,
 } from 'lucide-react-native';
 import {
@@ -44,10 +42,10 @@ import { usePermissions } from '../../../core/auth/usePermissions';
 
 export const UsersListScreen: React.FC = () => {
   const theme = useTheme();
-  const { isMobile, windowWidth } = useResponsive();
+  const { isMobile } = useResponsive();
   const { can } = usePermissions();
 
-  const { data: users = [], isLoading, refetch } = useUsers();
+  const { data: users = [], isLoading } = useUsers();
   const { data: roles = [] } = useRoles();
 
   const createUserMutation = useCreateUser();

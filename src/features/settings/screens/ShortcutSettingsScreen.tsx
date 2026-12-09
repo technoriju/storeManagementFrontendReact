@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -15,13 +15,11 @@ import {
   useShortcutSettingsStore,
   ShortcutItem,
   AVAILABLE_MODULES,
-  AvailableModule,
   formatShortcutKey,
   normalizeKey,
 } from '../store/shortcutSettings.store';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { SweetConfirmModal } from '../../../shared/components/feedback/SweetConfirmModal';
-import { AppButton } from '../../../shared/components/inputs/AppButton';
 import {
   Keyboard,
   Plus,
@@ -32,9 +30,6 @@ import {
   AlertCircle,
   CheckCircle,
   HelpCircle,
-  Command,
-  Layout,
-  Tag,
   Zap,
 } from 'lucide-react-native';
 
@@ -110,7 +105,6 @@ export const ShortcutSettingsScreen: React.FC = () => {
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const recorderRef = useRef<any>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -597,14 +591,14 @@ export const ShortcutSettingsScreen: React.FC = () => {
                     <TouchableOpacity
                       style={[styles.actionIconBtn, { backgroundColor: theme.colors.background }]}
                       onPress={() => handleOpenEdit(sc)}
-                      title="Edit Shortcut"
+                      accessibilityLabel="Edit Shortcut"
                     >
                       <Edit2 size={15} color={theme.colors.primary} />
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.actionIconBtn, { backgroundColor: '#FEE2E2', marginLeft: 8 }]}
                       onPress={() => setDeleteConfirmId(sc.id)}
-                      title="Delete Shortcut"
+                      accessibilityLabel="Delete Shortcut"
                     >
                       <Trash2 size={15} color="#DC2626" />
                     </TouchableOpacity>
@@ -884,7 +878,7 @@ export const ShortcutSettingsScreen: React.FC = () => {
       <SweetConfirmModal
         visible={!!deleteConfirmId}
         title="Delete Shortcut"
-        description="Are you sure you want to remove this keyboard shortcut? You can re-add it or reset to default at any time."
+        subtitle="Are you sure you want to remove this keyboard shortcut? You can re-add it or reset to default at any time."
         type="danger"
         confirmText="Yes, Delete"
         cancelText="Cancel"
@@ -895,14 +889,14 @@ export const ShortcutSettingsScreen: React.FC = () => {
             showToast('Shortcut removed.');
           }
         }}
-        onCancel={() => setDeleteConfirmId(null)}
+        onClose={() => setDeleteConfirmId(null)}
       />
 
       {/* Reset Confirmation Modal */}
       <SweetConfirmModal
         visible={showResetConfirm}
         title="Reset All Shortcuts to Defaults"
-        description="This will restore all default system hotkeys (Alt+D for Dashboard, Alt+S for POS, Alt+P for Products, etc.) and remove customized combinations."
+        subtitle="This will restore all default system hotkeys (Alt+D for Dashboard, Alt+S for POS, Alt+P for Products, etc.) and remove customized combinations."
         type="warning"
         confirmText="Reset to Defaults"
         cancelText="Cancel"
@@ -911,7 +905,7 @@ export const ShortcutSettingsScreen: React.FC = () => {
           setShowResetConfirm(false);
           showToast('All shortcuts restored to factory defaults.');
         }}
-        onCancel={() => setShowResetConfirm(false)}
+        onClose={() => setShowResetConfirm(false)}
       />
     </View>
   );

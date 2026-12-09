@@ -70,7 +70,7 @@ export class PayrollRepository extends BaseRepository<Payroll> {
       if (targetId && targetId > 0) {
         await apiClient.delete(API_ENDPOINTS.HRM.PAYROLL_BY_ID(targetId));
       }
-    } catch (e) {}
+    } catch {}
     await db.execute(`DELETE FROM payrolls WHERE id = ? OR backendId = ?`, [id, targetId]);
   }
 
@@ -119,7 +119,7 @@ export class PayrollRepository extends BaseRepository<Payroll> {
           await db.execute(`DELETE FROM payrolls WHERE syncStatus = 'synced'`);
         }
       }
-    } catch (e) {}
+    } catch {}
     return this.getAll();
   }
 

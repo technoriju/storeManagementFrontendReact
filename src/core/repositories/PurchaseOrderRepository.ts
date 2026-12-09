@@ -1,4 +1,5 @@
 import { BaseRepository } from './BaseRepository';
+import { nextLocalId } from '../../shared/utils/localId';
 import { PurchaseOrder, PurchaseOrderItem } from '../../types/models';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
@@ -205,7 +206,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
     items: Array<Omit<PurchaseOrderItem, 'id' | 'purchaseOrderId' | 'createdAt' | 'updatedAt' | 'syncStatus'>>
   ): Promise<PurchaseOrder> {
     const now = new Date().toISOString();
-    const orderId = Date.now() + Math.floor(Math.random() * 1000);
+    const orderId = nextLocalId();
 
     const order: PurchaseOrder = {
       ...orderData,
@@ -218,7 +219,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
     await this.insert(order, false);
 
     for (const item of items) {
-      const itemId = Date.now() + Math.floor(Math.random() * 10000);
+      const itemId = nextLocalId();
       await db.execute(
         `INSERT INTO purchase_order_items (
           id, purchaseOrderId, productId, productName, quantity, unitPrice, discount, taxAmount, unit, unitType, conversionRate, total, createdAt, updatedAt, syncStatus
@@ -268,7 +269,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
       });
       order.syncStatus = 'synced';
       await this.update(order, false);
-    } catch (e) {
+    } catch {
       // Offline fallback
     }
 
@@ -280,7 +281,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
     await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [id]);
     try {
       await apiClient.delete(API_ENDPOINTS.PURCHASE_ORDERS.BY_ID(id));
-    } catch (e) {
+    } catch {
       // offline
     }
   }

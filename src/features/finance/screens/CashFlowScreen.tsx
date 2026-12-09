@@ -11,7 +11,6 @@ import { useResponsive } from '../../../shared/hooks/useResponsive';
 import {
   TrendingUp,
   TrendingDown,
-  DollarSign,
   Briefcase,
   ArrowDownLeft,
   ArrowUpRight,
@@ -24,10 +23,10 @@ export const CashFlowScreen = () => {
   const theme = useTheme();
   const { isMobile } = useResponsive();
 
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10));
+  const [startDate] = useState('');
+  const [endDate] = useState(new Date().toISOString().slice(0, 10));
 
-  const { data, isLoading, refetch } = useCashFlow({
+  const { data, refetch } = useCashFlow({
     startDate: startDate || undefined,
     endDate: endDate || undefined,
   });

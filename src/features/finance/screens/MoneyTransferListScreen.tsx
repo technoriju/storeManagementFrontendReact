@@ -19,11 +19,9 @@ import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { MoneyTransfer } from '../../../types/models';
 import {
   RefreshCw,
-  PlusCircle,
   Trash2,
   ArrowRightLeft,
   Calendar,
-  DollarSign,
   TrendingUp,
 } from 'lucide-react-native';
 import {

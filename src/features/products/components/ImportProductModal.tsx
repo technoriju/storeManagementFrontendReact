@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, Modal, TouchableOpacity, Pressable, Alert, Plat
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import DocumentPicker, { types } from 'react-native-document-picker';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
-import { X, CloudUpload, FileSpreadsheet, CheckCircle2 } from 'lucide-react-native';
+import { X, CloudUpload, FileSpreadsheet } from 'lucide-react-native';
 
 interface ImportProductModalProps {
   visible: boolean;
@@ -42,7 +42,7 @@ export const ImportProductModal: React.FC<ImportProductModalProps> = ({
           }
         };
         input.click();
-      } catch (e) {
+      } catch {
         Alert.alert('Error', 'Failed to pick file');
       }
       return;

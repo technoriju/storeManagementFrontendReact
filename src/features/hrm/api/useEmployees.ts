@@ -10,7 +10,7 @@ export const useEmployees = () => {
     queryFn: async () => {
       try {
         return await employeeRepository.fetchFromApi();
-      } catch (_) {
+      } catch {
         return employeeRepository.getAll();
       }
     },

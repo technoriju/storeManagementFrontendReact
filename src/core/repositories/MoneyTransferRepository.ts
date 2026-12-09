@@ -70,7 +70,7 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
           `UPDATE bank_accounts SET currentBalance = currentBalance - ? WHERE id = ?`,
           [amt, entity.toAccountId]
         );
-      } catch (e) {}
+      } catch {}
     }
 
     await db.execute(`DELETE FROM money_transfers WHERE id = ?`, [id]);

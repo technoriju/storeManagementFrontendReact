@@ -102,7 +102,7 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
         if (Platform.OS === 'web' && qtyInputRef.current) {
           try {
             qtyInputRef.current.select();
-          } catch (_) {}
+          } catch {}
         }
       }, 50);
 
@@ -306,7 +306,7 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
   };
 
   // Barcode / Enter key quick selection
-  const handleSubmitEditing = (e?: any) => {
+  const handleSubmitEditing = (_e?: any) => {
     if (isOpen && highlightedIndex >= 0 && highlightedIndex < results.length) {
       handleItemSelect(results[highlightedIndex]);
       return;

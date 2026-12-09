@@ -20,8 +20,6 @@ import { AdvancedTable } from '../../../shared/components/data-display/AdvancedT
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
 import {
-  FileText,
-  FileSpreadsheet,
   RefreshCw,
   ArrowDownLeft,
   ArrowUpRight,
@@ -65,7 +63,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState('');
   const [directionFilter, setDirectionFilter] = useState<'all' | 'receive' | 'pay'>('all');
-  const [partyTypeFilter, setPartyTypeFilter] = useState<'all' | 'customer' | 'supplier'>('all');
+  const [partyTypeFilter] = useState<'all' | 'customer' | 'supplier'>('all');
   const [methodFilter, setMethodFilter] = useState<string>('all');
   const [showMethodDropdown, setShowMethodDropdown] = useState(false);
 
@@ -164,7 +162,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
         customerRepository.fetchFromApi(),
         supplierRepository.fetchFromApi(),
       ]);
-    } catch (_) {}
+    } catch {}
     await loadData(false);
   };
 

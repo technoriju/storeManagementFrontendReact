@@ -6,7 +6,6 @@ import {
   ScrollView,
   Pressable,
   ActivityIndicator,
-  useWindowDimensions,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
@@ -36,12 +35,9 @@ import {
   RefreshCw,
   Printer,
   FileSpreadsheet,
-  Download,
-  Search,
   ArrowUpRight,
   ArrowDownLeft,
   TrendingUp,
-  TrendingDown,
   Layers,
   AlertTriangle,
   CheckCircle,
@@ -92,8 +88,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   onNavigateReport,
 }) => {
   const theme = useTheme();
-  const { width } = useWindowDimensions();
-  const { isMobile, windowWidth } = useResponsive();
+  const { isMobile } = useResponsive();
   const { settings } = useInvoiceSettingsStore();
   const business = settings?.businessProfile;
 

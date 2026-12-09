@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
-import { useInvoiceSettingsStore, PaperSize } from '../store/invoiceSettings.store';
+import { useInvoiceSettingsStore } from '../store/invoiceSettings.store';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../../pos/components/ReceiptPrintPreviewModal';
 import { Printer, FileText, Building2, User, CheckCircle2, Eye, Sliders } from 'lucide-react-native';
 

@@ -4,11 +4,9 @@ import {
   StyleSheet,
   Text,
   Pressable,
-  ActivityIndicator,
   Alert,
   Platform,
   ScrollView,
-  Modal,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
@@ -21,7 +19,6 @@ import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { Income } from '../../../types/models';
 import {
   RefreshCw,
-  PlusCircle,
   Edit,
   Trash2,
   Eye,
@@ -29,7 +26,6 @@ import {
   Calendar,
   DollarSign,
   Tag,
-  FilePlus,
 } from 'lucide-react-native';
 import {
   useIncomes,

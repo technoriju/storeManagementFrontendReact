@@ -7,7 +7,6 @@ import {
   Modal,
   Pressable,
   ScrollView,
-  TextInput,
   Linking,
   Share,
   Platform,
@@ -25,10 +24,6 @@ import {
   X,
   Printer,
   Download,
-  Send,
-  Phone,
-  User,
-  Check,
   Building2,
   FileText,
   Sliders,
@@ -38,7 +33,6 @@ import { useInvoiceSettingsStore } from '../../settings/store/invoiceSettings.st
 import { QR_CODE_DATA_URI } from '../../../assets/qrCodeAsset';
 import {
   shareInvoiceImage,
-  shareInvoiceImageToWhatsApp,
   downloadInvoiceImage,
 } from '../utils/invoiceImageShare';
 import {
@@ -148,20 +142,24 @@ export const ShareSaleModal: React.FC<ShareSaleModalProps> = ({
   const theme = useTheme();
   const { isMobile } = useResponsive();
   const invoiceSettings = useInvoiceSettingsStore((state) => state.settings);
-  const business = invoiceSettings?.businessProfile || {
-    businessName: 'Tarama Enterprise',
-    tagline: 'Wholesale & Retail Distributors',
-    address: 'Near Old Bus Stand, Main Market',
-    phone: '+91 98765 43210',
-    email: 'contact@store.com',
-    gstin: '19ABCDE1234F1Z5',
-  };
+  const business = useMemo(
+    () =>
+      invoiceSettings?.businessProfile || {
+        businessName: 'Tarama Enterprise',
+        tagline: 'Wholesale & Retail Distributors',
+        address: 'Near Old Bus Stand, Main Market',
+        phone: '+91 98765 43210',
+        email: 'contact@store.com',
+        gstin: '19ABCDE1234F1Z5',
+      },
+    [invoiceSettings?.businessProfile],
+  );
 
   const [paperFormat, setPaperFormat] = useState<ReceiptPaperFormat>('80mm');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerBalance, setCustomerBalance] = useState<number | null>(null);
-  const [isSharingFile, setIsSharingFile] = useState(false);
+  const [, setIsSharingFile] = useState(false);
   const [isConvertingImage, setIsConvertingImage] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const invoicePaperRef = React.useRef<any>(null);
@@ -385,14 +383,14 @@ export const ShareSaleModal: React.FC<ShareSaleModalProps> = ({
           url: Platform.OS === 'ios' ? filePath : `file://${filePath}`,
           message: `Invoice #${invNumber} from ${business.businessName}`,
         });
-      } catch (nativeErr) {
+      } catch {
         // Fallback to Share text
         await Share.share({
           title: `Invoice ${invNumber}`,
           message: `Invoice #${invNumber} for ₹${receiptData.total.toFixed(2)} from ${business.businessName}.`,
         });
       }
-    } catch (e) {
+    } catch {
       // User cancelled
     } finally {
       setIsSharingFile(false);
@@ -448,50 +446,6 @@ export const ShareSaleModal: React.FC<ShareSaleModalProps> = ({
   };
 
   // 5. Share to WhatsApp (converts to image & sends)
-  const handleWhatsApp = async () => {
-    try {
-      setIsConvertingImage(true);
-      setStatusMessage('Converting invoice image for WhatsApp...');
-      await shareInvoiceImageToWhatsApp({
-        targetRef: invoicePaperRef,
-        invoiceNumber: invNumber,
-        businessName: business.businessName,
-        total: receiptData.total,
-        customerPhone: customerPhone || receiptData.customerPhone,
-      });
-    } catch (err: any) {
-      console.error('WhatsApp image share error:', err);
-      // Fallback: direct WhatsApp URL
-      const rawPhone = customerPhone.trim() || receiptData.customerPhone || '';
-      const cleanPhone = rawPhone.replace(/[^0-9]/g, '');
-      let msgStatus = (receiptData.due ?? 0) === 0 ? 'PAID' : 'DUE ₹' + (receiptData.due ?? 0).toFixed(2);
-      let totalLine = `Total: *₹${receiptData.total.toFixed(2)}*`;
-
-      if (isBalanceActive && previousDue > 0) {
-        totalLine = `Current Bill: *₹${receiptData.total.toFixed(2)}*\nPrevious Due: *+₹${previousDue.toFixed(2)}*\nTotal Payable: *₹${totalPayable.toFixed(2)}*`;
-        msgStatus = netBalanceDue === 0 ? 'PAID' : 'DUE ₹' + netBalanceDue.toFixed(2);
-      } else if (isBalanceActive && advancePayment > 0) {
-        totalLine = `Current Bill: *₹${receiptData.total.toFixed(2)}*\nAdvance Credit: *-₹${adjustedAdvance.toFixed(2)}*\nNet Payable: *₹${netPayable.toFixed(2)}*`;
-        msgStatus = netDue === 0 ? 'PAID' : 'DUE ₹' + netDue.toFixed(2);
-      }
-
-      const isPurchase = Boolean(sale?.supplierName || sale?.supplierId || receiptData?.docTitle?.includes('PURCHASE'));
-      const msg = isPurchase
-        ? `🧾 *Purchase Bill #${invNumber}*\nSupplier: *${receiptData.customerName || 'Supplier'}*\nStore: *${business.businessName}*\n${totalLine}\nStatus: *${msgStatus}*`
-        : `🧾 *Invoice #${invNumber}*\nStore: *${business.businessName}*\n${totalLine}\nStatus: *${msgStatus}*`;
-      const waUrl = cleanPhone
-        ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`
-        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-      if (Platform.OS === 'web') {
-        window.open(waUrl, '_blank');
-      } else {
-        Linking.openURL(waUrl);
-      }
-    } finally {
-      setIsConvertingImage(false);
-      setStatusMessage('');
-    }
-  };
 
   // 4. Share to Email
   const handleEmail = async () => {

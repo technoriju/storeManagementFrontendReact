@@ -1,4 +1,5 @@
 import { BaseRepository } from './BaseRepository';
+import { nextLocalId } from '../../shared/utils/localId';
 import { PurchaseReturn, PurchaseReturnItem } from '../../types/models';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
@@ -192,6 +193,7 @@ export class PurchaseReturnRepository extends BaseRepository<PurchaseReturn> {
         const response = await apiClient.post(API_ENDPOINTS.PURCHASE_RETURNS.BASE, {
           purchaseId: Number(entity.purchaseId),
           returnNumber: entity.returnNumber,
+          clientRequestId: `pret:${entity.returnNumber || entity.id}`,
           returnDate: entity.date ? new Date(entity.date).toISOString() : new Date().toISOString(),
           reason: entity.reason,
           subTotal: Number(entity.subtotal || 0),
@@ -276,7 +278,7 @@ export class PurchaseReturnRepository extends BaseRepository<PurchaseReturn> {
     const items: PurchaseReturnItem[] = [];
     if (Array.isArray(item.items)) {
       for (const it of item.items) {
-        const itemId = Number(it.id || Date.now() + Math.floor(Math.random() * 10000));
+        const itemId = Number(it.id || nextLocalId());
         const conversionRate = Number(it.conversionRate || 1);
         const unitType = it.unitType || 'base';
         const unitPrice = Number(it.unitPrice || 0);
@@ -483,6 +485,7 @@ export class PurchaseReturnRepository extends BaseRepository<PurchaseReturn> {
       const response = await apiClient.post(API_ENDPOINTS.PURCHASE_RETURNS.BASE, {
         purchaseId: targetPurchaseId,
         returnNumber: purchaseReturn.returnNumber,
+          clientRequestId: `pret:${purchaseReturn.returnNumber || purchaseReturn.id}`,
         returnDate: purchaseReturn.date ? new Date(purchaseReturn.date).toISOString() : new Date().toISOString(),
         reason: purchaseReturn.reason,
         subTotal: Number(purchaseReturn.subtotal || 0),
@@ -519,7 +522,7 @@ export class PurchaseReturnRepository extends BaseRepository<PurchaseReturn> {
     items: Array<Omit<PurchaseReturnItem, 'id' | 'purchaseReturnId' | 'createdAt' | 'updatedAt' | 'syncStatus'>>
   ): Promise<PurchaseReturn> {
     const now = new Date().toISOString();
-    const returnId = Date.now() + Math.floor(Math.random() * 1000);
+    const returnId = nextLocalId();
 
     const purchaseReturn: PurchaseReturn = {
       ...returnData,
@@ -533,7 +536,7 @@ export class PurchaseReturnRepository extends BaseRepository<PurchaseReturn> {
 
     const fullItems: PurchaseReturnItem[] = [];
     for (const item of items) {
-      const itemId = Date.now() + Math.floor(Math.random() * 10000);
+      const itemId = nextLocalId();
       const conversionRate = item.conversionRate && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
       const unitType = item.unitType || 'base';
 

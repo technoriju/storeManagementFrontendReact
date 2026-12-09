@@ -11,7 +11,7 @@ export const useDepartments = () => {
       try {
         const apiData = await departmentRepository.fetchFromApi();
         if (apiData && apiData.length > 0) return apiData;
-      } catch (_) {}
+      } catch {}
       return departmentRepository.getAll();
     },
   });

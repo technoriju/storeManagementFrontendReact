@@ -8,12 +8,11 @@ import { usePurchaseOrders, useDeletePurchaseOrder } from '../api/usePurchaseOrd
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
-import { 
-  FileCheck, 
-  RefreshCw, 
-  PlusCircle, 
-  Trash2, 
-  Eye, 
+import {
+  RefreshCw,
+  PlusCircle,
+  Trash2,
+  Eye,
   X,
   Truck,
 } from 'lucide-react-native';
@@ -22,7 +21,7 @@ interface Props {
   onNavigate: (screen: PurchaseScreenType, id?: string) => void;
 }
 
-export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate }) => {
+export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => {
   const theme = useTheme();
   const { isMobile, windowWidth } = useResponsive();
   const [searchQuery, setSearchQuery] = useState('');

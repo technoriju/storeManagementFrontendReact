@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
-import { Calendar, TrendingUp, DollarSign, ShoppingBag, PieChart, ArrowUpRight } from 'lucide-react-native';
+import { TrendingUp, DollarSign, ShoppingBag, PieChart } from 'lucide-react-native';
 
 interface AnnualReportViewProps {
   data: any;

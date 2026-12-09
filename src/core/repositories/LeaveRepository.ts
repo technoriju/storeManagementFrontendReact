@@ -73,7 +73,7 @@ export class LeaveRepository extends BaseRepository<LeaveRequest> {
       if (targetId && targetId > 0) {
         await apiClient.delete(API_ENDPOINTS.HRM.LEAVE_BY_ID(targetId));
       }
-    } catch (e) {}
+    } catch {}
     await db.execute(`DELETE FROM leaves WHERE id = ? OR backendId = ?`, [id, targetId]);
   }
 
@@ -120,7 +120,7 @@ export class LeaveRepository extends BaseRepository<LeaveRequest> {
           await db.execute(`DELETE FROM leaves WHERE syncStatus = 'synced'`);
         }
       }
-    } catch (e) {}
+    } catch {}
     return this.getAll();
   }
 
@@ -204,7 +204,7 @@ export class LeaveTypeRepository extends BaseRepository<LeaveType> {
         entity.id = data.id;
         entity.backendId = data.id;
       }
-    } catch (e) {}
+    } catch {}
     await super.insert(entity, false);
   }
 
@@ -220,7 +220,7 @@ export class LeaveTypeRepository extends BaseRepository<LeaveType> {
       if (targetId && targetId > 0) {
         await apiClient.delete(API_ENDPOINTS.HRM.LEAVE_TYPE_BY_ID(targetId));
       }
-    } catch (e) {}
+    } catch {}
     await db.execute(`DELETE FROM leave_types WHERE id = ?`, [id]);
   }
 
@@ -250,7 +250,7 @@ export class LeaveTypeRepository extends BaseRepository<LeaveType> {
           }
         }
       }
-    } catch (e) {}
+    } catch {}
     return this.getAll();
   }
 

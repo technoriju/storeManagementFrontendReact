@@ -8,8 +8,6 @@ import {
   ScrollView,
   Alert,
   Modal,
-  Platform,
-  Pressable,
 } from 'react-native';
 import { paymentRepository } from '../../../core/repositories/PaymentRepository';
 import { customerRepository } from '../../../core/repositories/CustomerRepository';
@@ -25,7 +23,7 @@ import { syncEngine } from '../../../core/sync/SyncEngine';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppSelect, AppSelectOption } from '../../../shared/components/forms/AppSelect';
-import { X, ArrowDownLeft, ArrowUpRight, DollarSign, User, Building2 } from 'lucide-react-native';
+import { X, ArrowDownLeft, ArrowUpRight, User, Building2 } from 'lucide-react-native';
 
 const PAYMENT_METHODS: { label: string; value: PaymentMethod }[] = [
   { label: 'Cash', value: 'cash' },
@@ -289,7 +287,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
 
       try {
         await syncEngine.syncNow();
-      } catch (_) {}
+      } catch {}
 
       queryClient.invalidateQueries({ queryKey: CUSTOMER_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: SUPPLIER_QUERY_KEY });

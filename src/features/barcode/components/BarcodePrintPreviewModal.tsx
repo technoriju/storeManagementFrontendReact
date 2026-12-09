@@ -3,7 +3,7 @@ import { View, StyleSheet, Text, Pressable, Modal, ScrollView, Platform } from '
 import { useTheme } from '../../../shared/theme/theme';
 import { BarcodePrintItem, BarcodeLabelConfig, PAPER_PRESETS } from '../types';
 import { BarcodeSingleLabel } from './BarcodeSingleLabel';
-import { Printer, X, Building2, Check } from 'lucide-react-native';
+import { Printer, X, Building2 } from 'lucide-react-native';
 import { useInvoiceSettingsStore } from '../../settings/store/invoiceSettings.store';
 
 interface BarcodePrintPreviewModalProps {

@@ -5,12 +5,11 @@ import { SubCategory } from '../../../types/models';
 export const SUBCATEGORY_QUERY_KEY = ['subcategories'] as const;
 
 export const useSubCategories = () => {
-  const queryClient = useQueryClient();
 
   return useQuery({
     queryKey: SUBCATEGORY_QUERY_KEY,
     queryFn: async () => {
-      try { await subCategoryRepository.fetchFromApi(); } catch (_) {}
+      try { await subCategoryRepository.fetchFromApi(); } catch {}
       return subCategoryRepository.getAll();
     },
   });

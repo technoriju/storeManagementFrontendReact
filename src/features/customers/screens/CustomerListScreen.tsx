@@ -3,25 +3,19 @@ import { View, StyleSheet, Text, Pressable, Alert, Platform } from 'react-native
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { CustomerScreenType } from '../CustomersModule';
-import { useCustomers, useAddCustomer, useUpdateCustomer, useDeleteCustomer } from '../api/useCustomer';
-import { Customer } from '../../../types/models';
+import { useCustomers, useDeleteCustomer } from '../api/useCustomer';
 import { AdvancedTable } from '../../../shared/components/data-display/AdvancedTable';
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
-import { 
-  FileText, 
-  FileSpreadsheet, 
-  RefreshCw, 
-  ChevronUp, 
-  PlusCircle, 
-  Eye, 
-  Edit, 
-  Trash2, 
-  ChevronDown,
+import {
+  RefreshCw,
+  PlusCircle,
+  Eye,
+  Edit,
+  Trash2,
   Phone,
   Mail,
-  User,
   X,
 } from 'lucide-react-native';
 
@@ -41,8 +35,6 @@ export const CustomerListScreen: React.FC<Props> = ({ onNavigate }) => {
     }
   }, [lastSyncedAt, refetch]);
 
-  const addMutation = useAddCustomer();
-  const updateMutation = useUpdateCustomer();
   const deleteMutation = useDeleteCustomer();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');

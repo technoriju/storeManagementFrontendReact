@@ -11,7 +11,7 @@ export const useLeaves = () => {
     queryFn: async () => {
       try {
         return await leaveRepository.fetchFromApi();
-      } catch (_) {
+      } catch {
         return leaveRepository.getAll();
       }
     },
@@ -25,7 +25,7 @@ export const useLeaveTypes = () => {
       try {
         const apiData = await leaveTypeRepository.fetchFromApi();
         if (apiData && apiData.length > 0) return apiData;
-      } catch (_) {}
+      } catch {}
       return leaveTypeRepository.getAll();
     },
   });

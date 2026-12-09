@@ -11,7 +11,7 @@ export const useHolidays = () => {
       try {
         const apiData = await holidayRepository.fetchFromApi();
         if (apiData && apiData.length > 0) return apiData;
-      } catch (_) {}
+      } catch {}
       return holidayRepository.getAll();
     },
   });

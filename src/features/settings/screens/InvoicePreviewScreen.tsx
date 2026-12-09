@@ -13,12 +13,10 @@ import {
   Printer,
   FileText,
   CheckCircle2,
-  Sliders,
   Eye,
   Check,
   Building2,
   User,
-  Sparkles,
   Database,
   LayoutGrid,
 } from 'lucide-react-native';
@@ -27,7 +25,6 @@ import { useResponsive } from '../../../shared/hooks/useResponsive';
 import {
   useInvoiceSettingsStore,
   DefaultPreviewType,
-  PaperSize,
 } from '../store/invoiceSettings.store';
 import {
   ReceiptPrintPreviewModal,
@@ -45,7 +42,7 @@ interface InvoicePreviewScreenProps {
 
 type ViewMode = 'all' | '140x210mm' | '80mm' | 'halfA4Landscape';
 
-export const InvoicePreviewScreen: React.FC<InvoicePreviewScreenProps> = ({ onNavigate }) => {
+export const InvoicePreviewScreen: React.FC<InvoicePreviewScreenProps> = ({ onNavigate: _onNavigate }) => {
   const theme = useTheme();
   const { isDesktop, isTablet } = useResponsive();
   const isLargeScreen = isDesktop || isTablet;
@@ -59,7 +56,7 @@ export const InvoicePreviewScreen: React.FC<InvoicePreviewScreenProps> = ({ onNa
   // Preview view mode: show all in main content area or single focus
   const [viewMode, setViewMode] = useState<ViewMode>('all');
   const [customerType, setCustomerType] = useState<'retail' | 'wholesale'>('retail');
-  const [colorMode, setColorMode] = useState<'bw' | 'color'>(settings.printColorMode || 'bw');
+  const [colorMode] = useState<'bw' | 'color'>(settings.printColorMode || 'bw');
   const [modalFormat, setModalFormat] = useState<ReceiptPaperFormat>('140x210mm');
   const [showModal, setShowModal] = useState<boolean>(false);
   const [dbSuccessToast, setDbSuccessToast] = useState<string | null>(null);
@@ -221,8 +218,6 @@ export const InvoicePreviewScreen: React.FC<InvoicePreviewScreenProps> = ({ onNa
   };
 
   const words = useMemo(() => amountToWords(sampleData.total), [sampleData.total]);
-  const cgstAmount = Number(((sampleData.gst || 0) / 2).toFixed(2));
-  const sgstAmount = Number(((sampleData.gst || 0) / 2).toFixed(2));
 
   // Helper check for active default
   const is140Default = activeDefault === '140x210mm';

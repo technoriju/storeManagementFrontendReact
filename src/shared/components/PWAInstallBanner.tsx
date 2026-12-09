@@ -37,7 +37,7 @@ export const PWAInstallBanner = () => {
       if (sessionStorage.getItem('pwa_install_dismissed') === 'true') {
         return;
       }
-    } catch (_) {}
+    } catch {}
 
     // Android / Chromium beforeinstallprompt
     const handleBeforeInstall = (e: Event) => {
@@ -87,7 +87,7 @@ export const PWAInstallBanner = () => {
         setVisible(false);
       }
       setPromptEvent(null);
-    } catch (_) {
+    } catch {
       setVisible(false);
     }
   };
@@ -96,7 +96,7 @@ export const PWAInstallBanner = () => {
     setVisible(false);
     try {
       sessionStorage.setItem('pwa_install_dismissed', 'true');
-    } catch (_) {}
+    } catch {}
   };
 
   if (!visible) return null;

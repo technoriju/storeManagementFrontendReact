@@ -12,7 +12,7 @@ export const useMoneyTransfers = (query?: any) => {
       try {
         const apiTransfers = await moneyTransferRepository.fetchFromApi();
         if (apiTransfers.length > 0) return apiTransfers;
-      } catch (_) {}
+      } catch {}
       return moneyTransferRepository.getAll();
     },
   });

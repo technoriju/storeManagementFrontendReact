@@ -19,7 +19,6 @@ const formatCompactNumber = (num: number): string => {
 };
 
 export const DashboardBarChart: React.FC<DashboardBarChartProps> = ({
-  data,
   hourlyData,
   weeklyData,
   monthlyData,

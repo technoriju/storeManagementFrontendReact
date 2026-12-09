@@ -75,7 +75,7 @@ export class CustomerRepository extends OfflineCrudRepository<Customer> {
         else await this.insert(entity, false);
         return entity;
       }
-    } catch (_) {}
+    } catch {}
 
     return null;
   }
@@ -166,7 +166,7 @@ export class CustomerRepository extends OfflineCrudRepository<Customer> {
             else await this.insert(entity, false);
             return entity;
           }
-        } catch (_) {}
+        } catch {}
       }
     }
 

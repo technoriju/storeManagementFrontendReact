@@ -7,12 +7,11 @@ import { SupplierScreenType } from '../SuppliersModule';
 import { AdvancedTable } from '../../../shared/components/data-display/AdvancedTable';
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
-import { 
-  FileText, 
-  FileSpreadsheet, 
-  RefreshCw, 
-  ChevronUp, 
-  PlusCircle, 
+import {
+  FileText,
+  FileSpreadsheet,
+  RefreshCw,
+  PlusCircle,
   Eye,
   Edit,
   Trash2,
@@ -30,7 +29,7 @@ export const SupplierListScreen: React.FC<Props> = ({ onNavigate }) => {
   const { isMobile, windowWidth } = useResponsive();
   const { data: suppliers = [], isLoading, refetch } = useSuppliers();
   const deleteMutation = useDeleteSupplier();
-  const [searchQuery, setSearchQuery] = useState('');
+  const [, setSearchQuery] = useState('');
   const lastSyncedAt = useSyncStore((s) => s.lastSyncedAt);
 
   useEffect(() => {
@@ -47,7 +46,7 @@ export const SupplierListScreen: React.FC<Props> = ({ onNavigate }) => {
       key: 'code', 
       title: 'Code', 
       width: 100,
-      render: (value: any, item: any, index?: number) => {
+      render: (value: any, item: any, _index?: number) => {
         // Generating a dummy code based on ID or index, assuming simple string
         const code = `SU${String((String(item.id).charCodeAt(0) || 0) % 999).padStart(3, '0')}`;
         return <Text style={{ color: theme.colors.textSecondary }}>{code}</Text>;

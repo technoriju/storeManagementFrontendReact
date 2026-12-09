@@ -11,7 +11,7 @@ export const useShifts = () => {
       try {
         const apiData = await shiftRepository.fetchFromApi();
         if (apiData && apiData.length > 0) return apiData;
-      } catch (_) {}
+      } catch {}
       return shiftRepository.getAll();
     },
   });
