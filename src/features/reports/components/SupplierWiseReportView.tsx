@@ -27,11 +27,13 @@ import {
   FileSpreadsheet,
   Printer,
   MessageCircle,
+  ListChecks,
 } from 'lucide-react-native';
 import { DateRangeState, computePresetDates } from './DateFilterBar';
 import {
   exportReportToExcel,
   exportReportToPdf,
+  filterDataByDateRange,
   printOrSavePdfReport,
   shareReportToWhatsApp,
 } from '../utils/reportExportUtils';
@@ -84,7 +86,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
 
   // Statement data for selected supplier
   const [statementData, setStatementData] = useState<any>(null);
-  const [activeSubTab, setActiveSubTab] = useState<'bills' | 'payments'>('bills');
+  const [activeSubTab, setActiveSubTab] = useState<'bills' | 'payments' | 'statement'>('bills');
   const [transactionSearchQuery, setTransactionSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
@@ -200,6 +202,45 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
     );
   }, [statementData, transactionSearchQuery]);
 
+  // Combined date-wise statement: purchase bills (credit) + payments made (debit)
+  const statementRows = useMemo(() => {
+    if (!statementData) return [];
+    const billRows = (statementData.purchases || []).map((b: any) => ({
+      id: `bill-${b.id}`,
+      date: b.date || '',
+      particulars: `Bill ${b.invoiceNumber}`,
+      debit: null as number | null,
+      credit: Number(b.total || 0),
+      order: 0,
+    }));
+    const paymentRows = (statementData.payments || []).map((p: any) => {
+      const t = String(p.type || 'pay').toLowerCase();
+      const isPayout = t === 'pay' || t === 'paid' || t === 'give';
+      const ref = p.reference && p.reference !== '-' ? ` (Ref ${p.reference})` : '';
+      return {
+        id: `pay-${p.id}`,
+        date: p.date || '',
+        particulars: isPayout ? `Payment - ${p.paymentMethod || 'Cash'}${ref}` : `Adjustment${ref}`,
+        debit: isPayout ? Number(p.amount || 0) : null,
+        credit: isPayout ? null : Number(p.amount || 0),
+        order: 1,
+      };
+    });
+    const rows = [...billRows, ...paymentRows].sort((a, b) => {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      return a.order - b.order;
+    });
+    if (!transactionSearchQuery.trim()) return rows;
+    const q = transactionSearchQuery.toLowerCase().trim();
+    return rows.filter(
+      (r) =>
+        r.particulars.toLowerCase().includes(q) ||
+        r.date.includes(q) ||
+        String(r.debit ?? '').includes(q) ||
+        String(r.credit ?? '').includes(q)
+    );
+  }, [statementData, transactionSearchQuery]);
+
   // Filtered all suppliers overview
   const filteredAllSuppliers = useMemo(() => {
     if (!supplierSearchQuery.trim()) return allSuppliersData;
@@ -242,6 +283,89 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
       outstandingBalance: 0,
     };
 
+    const dueVal = Number(supp.outstandingBalance !== undefined ? supp.outstandingBalance : summ.totalDue || 0);
+    // Negative balance = advance paid to supplier
+    const balanceSummary: any = dueVal < 0 ? { advancePayment: Math.abs(dueVal) } : { currentDue: dueVal };
+
+    // Export / share follows the active sub-tab
+    const handleSupplierExport = async (action: 'pdf' | 'excel' | 'whatsapp' | 'print') => {
+      const base = {
+        dateRangeLabel,
+        startDate: activeDateRange.startDate,
+        endDate: activeDateRange.endDate,
+        partyName: supp.name,
+        phone: supp.phone,
+      };
+      let opts: any;
+      if (activeSubTab === 'statement') {
+        const rows = filterDataByDateRange(statementRows, activeDateRange.startDate, activeDateRange.endDate);
+        opts = {
+          ...base,
+          title: `Supplier Statement - ${supp.name}`,
+          columns: [
+            { key: 'date', title: 'Date' },
+            { key: 'particulars', title: 'Particulars' },
+            { key: 'debit', title: 'Debit (₹)' },
+            { key: 'credit', title: 'Credit (₹)' },
+          ],
+          data: rows,
+          summary: {
+            totalPurchased: rows.reduce((sum: number, r: any) => sum + Number(r.credit || 0), 0),
+            totalPaid: rows.reduce((sum: number, r: any) => sum + Number(r.debit || 0), 0),
+            ...balanceSummary,
+          },
+        };
+      } else if (activeSubTab === 'payments') {
+        const rows = filterDataByDateRange(filteredPayments, activeDateRange.startDate, activeDateRange.endDate);
+        opts = {
+          ...base,
+          title: `Payments - ${supp.name}`,
+          columns: [
+            { key: 'voucherNo', title: 'Voucher #' },
+            { key: 'date', title: 'Date' },
+            { key: 'paymentMethod', title: 'Mode' },
+            { key: 'reference', title: 'Reference' },
+            { key: 'amount', title: 'Amount (₹)' },
+          ],
+          data: rows,
+          summary: {
+            totalPaid: rows.reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0),
+            ...balanceSummary,
+          },
+        };
+      } else {
+        const supplierSummary: any = {
+          totalOrders: summ.totalOrders,
+          totalPurchased: summ.totalPurchased,
+          totalPaid: summ.totalPaid,
+        };
+        if (dueVal < 0) {
+          supplierSummary.advancePayment = Math.abs(dueVal);
+        } else {
+          supplierSummary.totalDue = dueVal;
+        }
+        opts = {
+          ...base,
+          title: `Supplier Statement - ${supp.name}`,
+          columns: [
+            { key: 'invoiceNumber', title: 'Bill / PO #' },
+            { key: 'date', title: 'Date' },
+            { key: 'total', title: 'Total (₹)' },
+            { key: 'paid', title: 'Paid (₹)' },
+            { key: 'due', title: 'Due (₹)' },
+            { key: 'paymentStatus', title: 'Status' },
+          ],
+          data: filteredBills,
+          summary: supplierSummary,
+        };
+      }
+
+      if (action === 'pdf') await exportReportToPdf(opts);
+      else if (action === 'excel') exportReportToExcel(opts);
+      else if (action === 'whatsapp') await shareReportToWhatsApp(opts);
+      else if (action === 'print') printOrSavePdfReport(opts);
+    };
+
     return (
       <View style={styles.container}>
         {/* Top Breadcrumb Bar */}
@@ -268,37 +392,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
           >
             <Pressable
               style={[styles.outlineActionBtn, { borderColor: theme.colors.border }]}
-              onPress={() => {
-                const dueVal = Number(supp.outstandingBalance !== undefined ? supp.outstandingBalance : summ.totalDue || 0);
-                const supplierSummary: any = {
-                  totalOrders: summ.totalOrders,
-                  totalPurchased: summ.totalPurchased,
-                  totalPaid: summ.totalPaid,
-                };
-                if (dueVal < 0) {
-                  supplierSummary.advancePayment = Math.abs(dueVal);
-                } else {
-                  supplierSummary.totalDue = dueVal;
-                }
-                exportReportToPdf({
-                  title: `Supplier Statement - ${supp.name}`,
-                  dateRangeLabel,
-                  startDate: activeDateRange.startDate,
-                  endDate: activeDateRange.endDate,
-                  columns: [
-                    { key: 'invoiceNumber', title: 'Bill / PO #' },
-                    { key: 'date', title: 'Date' },
-                    { key: 'total', title: 'Total (₹)' },
-                    { key: 'paid', title: 'Paid (₹)' },
-                    { key: 'due', title: 'Due (₹)' },
-                    { key: 'paymentStatus', title: 'Status' },
-                  ],
-                  data: filteredBills,
-                  summary: supplierSummary,
-                  partyName: supp.name,
-                  phone: supp.phone,
-                });
-              }}
+              onPress={() => handleSupplierExport('pdf')}
             >
               <FileText size={12} color="#EF4444" />
               <Text style={[styles.outlineActionText, { color: theme.colors.text }]}>PDF</Text>
@@ -306,37 +400,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
 
             <Pressable
               style={[styles.outlineActionBtn, { borderColor: theme.colors.border }]}
-              onPress={() => {
-                const dueVal = Number(supp.outstandingBalance !== undefined ? supp.outstandingBalance : summ.totalDue || 0);
-                const supplierSummary: any = {
-                  totalOrders: summ.totalOrders,
-                  totalPurchased: summ.totalPurchased,
-                  totalPaid: summ.totalPaid,
-                };
-                if (dueVal < 0) {
-                  supplierSummary.advancePayment = Math.abs(dueVal);
-                } else {
-                  supplierSummary.totalDue = dueVal;
-                }
-                exportReportToExcel({
-                  title: `Supplier Statement - ${supp.name}`,
-                  dateRangeLabel,
-                  startDate: activeDateRange.startDate,
-                  endDate: activeDateRange.endDate,
-                  columns: [
-                    { key: 'invoiceNumber', title: 'Bill / PO #' },
-                    { key: 'date', title: 'Date' },
-                    { key: 'total', title: 'Total (₹)' },
-                    { key: 'paid', title: 'Paid (₹)' },
-                    { key: 'due', title: 'Due (₹)' },
-                    { key: 'paymentStatus', title: 'Status' },
-                  ],
-                  data: filteredBills,
-                  summary: supplierSummary,
-                  partyName: supp.name,
-                  phone: supp.phone,
-                });
-              }}
+              onPress={() => handleSupplierExport('excel')}
             >
               <FileSpreadsheet size={12} color="#10B981" />
               <Text style={[styles.outlineActionText, { color: theme.colors.text }]}>Excel</Text>
@@ -344,37 +408,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
 
             <Pressable
               style={[styles.outlineActionBtn, { borderColor: '#16A34A', backgroundColor: '#DCFCE720' }]}
-              onPress={() => {
-                const dueVal = Number(supp.outstandingBalance !== undefined ? supp.outstandingBalance : summ.totalDue || 0);
-                const supplierSummary: any = {
-                  totalOrders: summ.totalOrders,
-                  totalPurchased: summ.totalPurchased,
-                  totalPaid: summ.totalPaid,
-                };
-                if (dueVal < 0) {
-                  supplierSummary.advancePayment = Math.abs(dueVal);
-                } else {
-                  supplierSummary.totalDue = dueVal;
-                }
-                shareReportToWhatsApp({
-                  title: `Supplier Statement - ${supp.name}`,
-                  dateRangeLabel,
-                  startDate: activeDateRange.startDate,
-                  endDate: activeDateRange.endDate,
-                  columns: [
-                    { key: 'invoiceNumber', title: 'Bill / PO #' },
-                    { key: 'date', title: 'Date' },
-                    { key: 'total', title: 'Total (₹)' },
-                    { key: 'paid', title: 'Paid (₹)' },
-                    { key: 'due', title: 'Due (₹)' },
-                    { key: 'paymentStatus', title: 'Status' },
-                  ],
-                  data: filteredBills,
-                  summary: supplierSummary,
-                  partyName: supp.name,
-                  phone: supp.phone,
-                });
-              }}
+              onPress={() => handleSupplierExport('whatsapp')}
             >
               <MessageCircle size={12} color="#16A34A" />
               <Text style={[styles.outlineActionText, { color: '#16A34A' }]}>WhatsApp</Text>
@@ -382,37 +416,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
 
             <Pressable
               style={[styles.primaryActionBtn, { backgroundColor: '#2563EB' }]}
-              onPress={() => {
-                const dueVal = Number(supp.outstandingBalance !== undefined ? supp.outstandingBalance : summ.totalDue || 0);
-                const supplierSummary: any = {
-                  totalOrders: summ.totalOrders,
-                  totalPurchased: summ.totalPurchased,
-                  totalPaid: summ.totalPaid,
-                };
-                if (dueVal < 0) {
-                  supplierSummary.advancePayment = Math.abs(dueVal);
-                } else {
-                  supplierSummary.totalDue = dueVal;
-                }
-                printOrSavePdfReport({
-                  title: `Supplier Statement - ${supp.name}`,
-                  dateRangeLabel,
-                  startDate: activeDateRange.startDate,
-                  endDate: activeDateRange.endDate,
-                  columns: [
-                    { key: 'invoiceNumber', title: 'Bill / PO #' },
-                    { key: 'date', title: 'Date' },
-                    { key: 'total', title: 'Total (₹)' },
-                    { key: 'paid', title: 'Paid (₹)' },
-                    { key: 'due', title: 'Due (₹)' },
-                    { key: 'paymentStatus', title: 'Status' },
-                  ],
-                  data: filteredBills,
-                  summary: supplierSummary,
-                  partyName: supp.name,
-                  phone: supp.phone,
-                });
-              }}
+              onPress={() => handleSupplierExport('print')}
             >
               <Printer size={12} color="#FFF" />
               <Text style={styles.primaryActionText}>Print</Text>
@@ -522,10 +526,63 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
               Payment Outflows ({statementData.payments?.length || 0})
             </Text>
           </Pressable>
+
+          <Pressable
+            style={[
+              styles.subTabBtn,
+              activeSubTab === 'statement' && [styles.subTabBtnActive, { borderColor: theme.colors.primary, backgroundColor: theme.colors.primary + '10' }],
+            ]}
+            onPress={() => setActiveSubTab('statement')}
+          >
+            <ListChecks size={15} color={activeSubTab === 'statement' ? theme.colors.primary : theme.colors.textSecondary} />
+            <Text
+              style={[
+                styles.subTabText,
+                { color: activeSubTab === 'statement' ? theme.colors.primary : theme.colors.textSecondary },
+                activeSubTab === 'statement' && styles.subTabTextActive,
+              ]}
+            >
+              Full Statement
+            </Text>
+          </Pressable>
         </View>
 
-        {/* Bills Table View */}
-        {activeSubTab === 'bills' ? (
+        {/* Combined Statement Table View */}
+        {activeSubTab === 'statement' ? (
+          <AdvancedTable
+            title={`Statement for ${supp.name}`}
+            subtitle={!isMobile ? `${dateRangeLabel} • ${statementRows.length} entries (bills + payments)` : undefined}
+            hideSubtitleOnMobile
+            searchPlaceholder="Search statement by bill #, payment mode, ref or date..."
+            columns={[
+              { key: 'date', title: 'Date', width: 120, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
+              { key: 'particulars', title: 'Particulars', flex: 2, minWidth: 220, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.text }}>{val}</Text> },
+              { key: 'debit', title: 'Debit (₹)', width: 130, render: (val: number | null) => <Text style={{ fontWeight: '700', color: '#EF4444' }}>{val != null ? `₹${Number(val).toLocaleString()}` : '-'}</Text> },
+              { key: 'credit', title: 'Credit (₹)', width: 130, render: (val: number | null) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>{val != null ? `₹${Number(val).toLocaleString()}` : '-'}</Text> },
+            ]}
+            data={statementRows}
+            searchValue={transactionSearchQuery}
+            onSearch={setTransactionSearchQuery}
+            debounceSearchMs={400}
+            hasCheckbox={false}
+            renderMobileCard={(item) => (
+              <View style={[styles.mobileCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+                <View style={styles.cardTopRow}>
+                  <View style={{ flex: 1, marginRight: 8 }}>
+                    <Text style={[styles.cardTitle, { color: theme.colors.text }]} numberOfLines={1}>{item.particulars}</Text>
+                    <Text style={[styles.cardSubtitle, { color: theme.colors.textSecondary }]}>{item.date}</Text>
+                  </View>
+                  {item.debit != null ? (
+                    <Text style={[styles.cardAmount, { color: '#EF4444' }]}>-₹{Number(item.debit).toLocaleString()}</Text>
+                  ) : (
+                    <Text style={[styles.cardAmount, { color: theme.colors.text }]}>₹{Number(item.credit || 0).toLocaleString()}</Text>
+                  )}
+                </View>
+              </View>
+            )}
+            isLoading={isLoading}
+          />
+        ) : activeSubTab === 'bills' ? (
           <AdvancedTable
             title={`Bills from ${supp.name}`}
             subtitle={!isMobile ? `${dateRangeLabel} • ${filteredBills.length} procurement orders found` : undefined}
@@ -1044,6 +1101,7 @@ const styles = StyleSheet.create({
   },
   subTabsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
   },
   subTabBtn: {

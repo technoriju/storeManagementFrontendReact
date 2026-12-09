@@ -1463,6 +1463,19 @@ export class ReportsService {
         } catch {}
       }
 
+      // /payments has no date params: apply the report date range here
+      const payStart = filters.startDate ? String(filters.startDate).slice(0, 10) : '';
+      const payEnd = filters.endDate ? String(filters.endDate).slice(0, 10) : '';
+      if (payStart || payEnd) {
+        payments = payments.filter((p: any) => {
+          const d = String(p.date || '').slice(0, 10);
+          if (!d) return true;
+          if (payStart && d < payStart) return false;
+          if (payEnd && d > payEnd) return false;
+          return true;
+        });
+      }
+
       return {
         customer: custInfo,
         sales,
@@ -1689,6 +1702,19 @@ export class ReportsService {
           `);
           payments = this.extractDbRows(payRes);
         } catch {}
+      }
+
+      // /payments has no date params: apply the report date range here
+      const payStart = filters.startDate ? String(filters.startDate).slice(0, 10) : '';
+      const payEnd = filters.endDate ? String(filters.endDate).slice(0, 10) : '';
+      if (payStart || payEnd) {
+        payments = payments.filter((p: any) => {
+          const d = String(p.date || '').slice(0, 10);
+          if (!d) return true;
+          if (payStart && d < payStart) return false;
+          if (payEnd && d > payEnd) return false;
+          return true;
+        });
       }
 
       return {
