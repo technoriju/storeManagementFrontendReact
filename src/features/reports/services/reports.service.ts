@@ -1422,7 +1422,9 @@ export class ReportsService {
 
       let payments: any[] = [];
       try {
-        const payApi = await apiClient.get('/payments');
+        const payApi = await apiClient.get('/payments', {
+          params: { customerId: custIdStr, startDate: filters.startDate, endDate: filters.endDate },
+        });
         const rawPayments = this.unpackApiArray(payApi);
         payments = rawPayments
           .filter((p: any) => {
@@ -1663,7 +1665,9 @@ export class ReportsService {
 
       let payments: any[] = [];
       try {
-        const payApi = await apiClient.get('/payments');
+        const payApi = await apiClient.get('/payments', {
+          params: { supplierId: suppIdStr, startDate: filters.startDate, endDate: filters.endDate },
+        });
         const rawPayments = this.unpackApiArray(payApi);
         payments = rawPayments
           .filter((p: any) => {
