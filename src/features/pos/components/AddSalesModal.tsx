@@ -4,6 +4,7 @@ import { describeShortages, findOversold, OversellLine, OVERSELL_PERMISSION } fr
 import { OversellPrompt, OversellPromptState } from './OversellPrompt';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
 import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
+import { editPaymentState } from '../../../shared/utils/editPaymentState';
 import {
   View,
   StyleSheet,
@@ -272,11 +273,6 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
               setPriceType(detectedPriceType);
               setNotes(rawNotes.replace(/\s*\[(Wholesale|Retail)\]\s*/gi, '').trim());
 
-              const paidNum = Number(existingSale.paid || 0);
-              const totalNum = Number(existingSale.total || 0);
-              setPaymentStatus((existingSale.paymentStatus as any) || (paidNum >= totalNum && totalNum > 0 ? 'Paid' : paidNum > 0 ? 'Partial' : 'Unpaid'));
-              setAmountReceived(paidNum > 0 ? String(paidNum) : '');
-
               const prevDueVal = Number(existingSale.previousDue ?? (existingSale as any).previous_due ?? 0);
               const advVal = Number(existingSale.advancePayment ?? (existingSale as any).advance_payment ?? 0);
               const isShowBal = Boolean(
@@ -301,6 +297,16 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                 setPreviousBalanceAmount('0');
                 setCustomerRawBalance(0);
               }
+
+              // Same basis the form saves with (bill + previous due), not the server's per-bill status
+              const editPay = editPaymentState({
+                paid: Number(existingSale.paid || 0),
+                total: Number(existingSale.total || 0),
+                previousDue: isShowBal ? prevDueVal : 0,
+                advancePayment: isShowBal ? advVal : 0,
+              });
+              setPaymentStatus(editPay.status);
+              setAmountReceived(editPay.amountReceived);
 
               if (existingItems && existingItems.length > 0) {
                 const latestProds = useProductStore.getState().products;
