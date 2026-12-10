@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import { usePermissions } from '../../../core/auth/usePermissions';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { editPaymentState } from '../../../shared/utils/editPaymentState';
 import {
   View,
   StyleSheet,
@@ -220,20 +221,6 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
               const dueNum = Number(existingPurchase.due || 0);
               const totalNum = Number(existingPurchase.total || existingPurchase.grandTotal || 0);
 
-              let pStatus: 'Paid' | 'Unpaid' | 'Partial' = 'Paid';
-              if (existingPurchase.paymentStatus) {
-                const s = String(existingPurchase.paymentStatus).toLowerCase();
-                if (s === 'paid') pStatus = 'Paid';
-                else if (s === 'unpaid') pStatus = 'Unpaid';
-                else if (s === 'partial') pStatus = 'Partial';
-              } else {
-                if (dueNum === 0 && (paidNum > 0 || totalNum === 0)) pStatus = 'Paid';
-                else if (paidNum > 0) pStatus = 'Partial';
-                else pStatus = 'Unpaid';
-              }
-              setPaymentStatus(pStatus);
-              setAmountReceived(paidNum > 0 ? String(paidNum) : '');
-
               // Populate Shipping & Description
               setShipping(existingPurchase.shipping ? String(existingPurchase.shipping) : '0');
               setDescription(existingPurchase.notes || '');
@@ -241,20 +228,35 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
               // Populate Previous Balance
               const prevDueVal = Number(existingPurchase.previousDue || 0);
               const advVal = Number(existingPurchase.advancePayment || 0);
+              let loadedPrevDue = 0;
+              let loadedAdvance = 0;
               if (existingPurchase.showPreviousBalance && prevDueVal > 0) {
                 setShowPreviousBalance(true);
                 setBalanceType('due');
                 setPreviousBalanceAmount(String(prevDueVal));
+                loadedPrevDue = prevDueVal;
               } else if (existingPurchase.showPreviousBalance && advVal > 0) {
                 setShowPreviousBalance(true);
                 setBalanceType('advance');
                 setPreviousBalanceAmount(String(advVal));
+                loadedAdvance = advVal;
               } else if (paidNum + dueNum > totalNum && totalNum > 0) {
                 const inferredDue = (paidNum + dueNum) - totalNum;
                 setShowPreviousBalance(true);
                 setBalanceType('due');
                 setPreviousBalanceAmount(String(inferredDue));
+                loadedPrevDue = inferredDue;
               }
+
+              // Same basis the form saves with (bill + previous due), not the server's per-bill status
+              const editPay = editPaymentState({
+                paid: paidNum,
+                total: totalNum,
+                previousDue: loadedPrevDue,
+                advancePayment: loadedAdvance,
+              });
+              setPaymentStatus(editPay.status);
+              setAmountReceived(editPay.amountReceived);
               if (existingItems && existingItems.length > 0) {
                 const latestProds = useProductStore.getState().products;
                 const mappedItems: PurchaseItemRow[] = existingItems.map((item: any) => {
