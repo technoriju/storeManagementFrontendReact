@@ -27,7 +27,7 @@ import { AddSalesModal } from '../components/AddSalesModal';
 import { ShareSaleModal } from '../components/ShareSaleModal';
 import { SweetConfirmModal } from '../../../shared/components/feedback/SweetConfirmModal';
 import { enrichSaleItemsWithProductMeta } from '../utils/enrichSaleItems';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 
 interface Props {
   onNavigate: (screen: PosScreenType, id?: string) => void;
@@ -328,7 +328,7 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
       title: 'Date', 
       flex: 1,
       minWidth: 100,
-      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{value}</Text>
+      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{showDate(value)}</Text>
     },
     { 
       key: 'total', 
@@ -468,7 +468,7 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
         </View>
 
         <View style={styles.cardInfoRow}>
-          <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>Date: {item.date}</Text>
+          <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>Date: {showDate(item.date)}</Text>
           <View style={[styles.paymentBadge, { backgroundColor: statusStyle.bg }]}>
             <View style={[styles.dot, { backgroundColor: statusStyle.dot }]} />
             <Text style={[styles.paymentBadgeText, { color: statusStyle.text }]}>{item.paymentStatus}</Text>
@@ -557,7 +557,7 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
                   <FileText size={20} color={theme.colors.primary} />
                   <View>
                     <Text style={[styles.modalTitle, { color: theme.colors.text }]}>Invoice {viewInvoice.invoiceNumber}</Text>
-                    <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>Date: {viewInvoice.date}</Text>
+                    <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>Date: {showDate(viewInvoice.date)}</Text>
                   </View>
                 </View>
                 <Pressable onPress={() => setViewInvoice(null)}>

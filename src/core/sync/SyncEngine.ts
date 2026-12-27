@@ -92,8 +92,11 @@ class SyncEngine {
   private appStateSubscription: any;
   private netInfoSubscription: any;
   private syncInterval: any;
+  private ready: Promise<void> = Promise.resolve();
 
   init() {
+    this.ready = productRepository.releaseInventedChoices().catch((e) => console.error('[Sync] Check of unsent products failed:', e));
+
     // Anything still IN_FLIGHT was interrupted (app killed mid-sync): send it again (audit MOB-03)
     outboxRepo.resetInFlight().catch(() => {});
 
@@ -171,6 +174,7 @@ class SyncEngine {
 
   async syncNow(options?: { pullServer?: boolean }) {
     if (!this.isOnline) return;
+    await this.ready;
     // On the login page: everything waits for the next login
     if (!(await AsyncStorage.getItem('accessToken'))) return;
     if (this.isSyncing) {

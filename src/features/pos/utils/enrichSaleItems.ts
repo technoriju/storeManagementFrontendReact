@@ -1,11 +1,10 @@
 import { db } from '../../../core/database/db';
 import { useProductStore } from '../../products/store/productStore';
-import { useBrandStore } from '../../brands/store/brandStore';
-import { useSubUnitStore } from '../../sub_units/store/subUnitStore';
+
 
 /**
  * Enriches sale line items with brand and sub-unit metadata.
- * Uses SQLite product joins first, then falls back to memory stores.
+ * Uses SQLite product joins first, then falls back to the product list in memory.
  */
 export async function enrichSaleItemsWithProductMeta<T extends Record<string, any>>(items: T[]): Promise<T[]> {
   if (!Array.isArray(items) || items.length === 0) return items;
@@ -22,8 +21,7 @@ export async function enrichSaleItemsWithProductMeta<T extends Record<string, an
   if (allPopulated) return items;
 
   const productStoreList = useProductStore.getState().products || [];
-  const brandStoreList = useBrandStore.getState().brands || [];
-  const subUnitStoreList = useSubUnitStore.getState().subUnits || [];
+
 
   const pIds = items
     .map((it) => Number(it.productId))
@@ -112,18 +110,9 @@ export async function enrichSaleItemsWithProductMeta<T extends Record<string, an
     if (storeProduct) {
       if (!brand) {
         brand = (storeProduct.brandName || storeProduct.brand?.name || '').trim();
-        if (!brand && storeProduct.brandId) {
-          const matchedBrand = brandStoreList.find((b) => Number(b.id) === Number(storeProduct.brandId));
-          if (matchedBrand) brand = matchedBrand.name.trim();
-        }
       }
       if (!subUnit) {
         subUnit = ((storeProduct as any).subUnitName || storeProduct.subUnit?.name || '').trim();
-        if (!subUnit && (storeProduct.subunitId || (storeProduct as any).subUnitId)) {
-          const suId = Number(storeProduct.subunitId || (storeProduct as any).subUnitId);
-          const matchedSu = subUnitStoreList.find((s) => Number(s.id) === suId);
-          if (matchedSu) subUnit = matchedSu.name.trim();
-        }
       }
     }
 

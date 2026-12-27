@@ -23,6 +23,7 @@ import {
   useUpdateCategory, 
   useDeleteCategory 
 } from '../api/useCategory';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 export const CategoryListScreen = () => {
   const theme = useTheme();
@@ -84,7 +85,7 @@ export const CategoryListScreen = () => {
       flex: 1.5,
       minWidth: 120,
       render: (value: string | undefined) => {
-        const date = value ? new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+        const date = showDate(value);
         return <Text style={{ color: theme.colors.textSecondary }}>{date}</Text>;
       }
     }
@@ -185,9 +186,7 @@ export const CategoryListScreen = () => {
   );
 
   const renderCategoryCard = (category: Category) => {
-    const date = category.createdAt
-      ? new Date(category.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-      : '-';
+    const date = showDate(category.createdAt);
 
     return (
       <View style={[styles.mobileCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>

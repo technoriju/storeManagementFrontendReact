@@ -249,7 +249,7 @@ export class SubCategoryRepository extends BaseRepository<SubCategory> {
         error?.response?.data?.statusCode ??
         error?.statusCode ??
         error?.status;
-      if (operation === 'delete' && responseStatus >= 400 && responseStatus < 500) {
+      if (operation === 'delete' && responseStatus === 404) {
         return;
       }
       console.error(`Failed to sync subCategory ${entity.id} with API:`, error);

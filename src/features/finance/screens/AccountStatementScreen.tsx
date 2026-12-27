@@ -18,6 +18,7 @@ import {
   DollarSign,
 } from 'lucide-react-native';
 import { useBankAccounts, useAccountStatement } from '../api/useBankAccounts';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 interface AccountStatementScreenProps {
   initialAccountId?: number;
@@ -55,7 +56,7 @@ export const AccountStatementScreen: React.FC<AccountStatementScreenProps> = ({ 
       flex: 1.2,
       minWidth: 100,
       render: (value: string | undefined) => {
-        const d = value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+        const d = showDate(value);
         return <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>{d}</Text>;
       },
     },

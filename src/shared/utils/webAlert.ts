@@ -6,7 +6,7 @@ import { Alert, AlertButton } from 'react-native';
  * the top, questions with two buttons as a browser confirm.
  */
 const showNote = (title: string, message?: string) => {
-  const isError = /error|fail|invalid|denied|required|wrong|unable|cannot|not enough|empty/i.test(`${title} ${message || ''}`);
+  const isError = /error|fail|invalid|denied|required|wrong|unable|cannot|\bnot |empty|please/i.test(`${title} ${message || ''}`);
   const note = document.createElement('div');
   note.setAttribute('role', 'alert');
   note.style.cssText = [

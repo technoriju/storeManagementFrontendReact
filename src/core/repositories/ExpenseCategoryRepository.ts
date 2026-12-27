@@ -127,7 +127,7 @@ export class ExpenseCategoryRepository extends BaseRepository<ExpenseCategory> {
       }
     } catch (error: any) {
       const responseStatus = error?.response?.status ?? error?.statusCode;
-      if (operation === 'delete' && responseStatus >= 400 && responseStatus < 500) {
+      if (operation === 'delete' && responseStatus === 404) {
         return;
       }
       console.error(`Failed to sync expense category ${entity.id}:`, error);

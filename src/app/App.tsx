@@ -35,6 +35,7 @@ import { ShieldAlert } from 'lucide-react-native';
 import { AppButton } from '../shared/components/inputs/AppButton';
 import { initializeDatabase } from '../core/database/db';
 import { useGlobalShortcuts } from '../shared/hooks/useGlobalShortcuts';
+import { pageInAddress, useWebPage } from './useWebPage';
 
 const SETTINGS_TABS = [
   'settings',
@@ -180,7 +181,7 @@ const firstAllowedTab = (can: (permission: string) => boolean): string | null =>
 const AuthenticatedApp = () => {
   const theme = useTheme();
   const { can } = usePermissions();
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(() => pageInAddress() || 'dashboard');
   const [tabParams, setTabParams] = useState<any>(null);
   const [loadingPermissions, setLoadingPermissions] = useState(true);
 
@@ -190,6 +191,7 @@ const AuthenticatedApp = () => {
   };
 
   useGlobalShortcuts(handleNavigateTab);
+  useWebPage(activeTab, handleNavigateTab);
 
   useEffect(() => {
     const loadPerms = async () => {

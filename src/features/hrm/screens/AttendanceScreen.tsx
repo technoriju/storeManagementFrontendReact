@@ -34,7 +34,7 @@ import {
   useDeleteAttendance,
 } from '../api/useAttendance';
 import { useEmployees } from '../api/useEmployees';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 
 interface AttendanceScreenProps {
   initialSubTab?: 'attendance_list' | 'attendance_report';
@@ -149,8 +149,9 @@ export const AttendanceScreen: React.FC<AttendanceScreenProps> = ({ initialSubTa
       setFormError('Please select an employee');
       return;
     }
-    if (!date) {
-      setFormError('Date is required');
+    const wrongDate = dateError(date);
+    if (wrongDate) {
+      setFormError(wrongDate);
       return;
     }
 
@@ -258,7 +259,7 @@ export const AttendanceScreen: React.FC<AttendanceScreenProps> = ({ initialSubTa
       render: (val: string) => (
         <View style={styles.badgeRow}>
           <Calendar size={13} color="#64748B" />
-          <Text style={[styles.cellText, { color: theme.colors.text }]}> {val}</Text>
+          <Text style={[styles.cellText, { color: theme.colors.text }]}> {showDate(val)}</Text>
         </View>
       ),
     },
@@ -458,7 +459,7 @@ export const AttendanceScreen: React.FC<AttendanceScreenProps> = ({ initialSubTa
                 </View>
 
                 <View style={styles.mobileCardFooter}>
-                  <Text style={[styles.cellTextSmall, { color: theme.colors.textSecondary }]}>{item.date}</Text>
+                  <Text style={[styles.cellTextSmall, { color: theme.colors.textSecondary }]}>{showDate(item.date)}</Text>
                   <View style={styles.actionsRow}>
                     <Pressable onPress={() => handleOpenEdit(item)} style={[styles.actionBtn, { backgroundColor: '#EEF2FF' }]}>
                       <Edit size={15} color="#4F46E5" />

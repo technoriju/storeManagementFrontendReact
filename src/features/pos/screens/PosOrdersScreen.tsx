@@ -1,5 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 import { usePermissions } from '../../../core/auth/usePermissions';
 import { View, StyleSheet, Text, Pressable, Modal, ScrollView } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
@@ -431,7 +431,7 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
       title: 'Date', 
       flex: 1,
       minWidth: 100,
-      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{value}</Text>
+      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{showDate(value)}</Text>
     },
     { 
       key: 'status', 
@@ -481,8 +481,8 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
     { 
       key: 'biller', 
       title: 'Biller', 
-      width: 90,
-      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{value}</Text>
+      width: 110,
+      render: (value: string) => <Text numberOfLines={1} style={{ color: theme.colors.textSecondary }}>{value}</Text>
     },
     { 
       key: 'syncStatus', 
@@ -599,7 +599,7 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
                 {item.customerName}
               </Text>
               <Text style={[styles.cardSubtitle, { color: theme.colors.textSecondary }]}>
-                {item.reference} • {item.date}
+                {item.reference} • {showDate(item.date)}
               </Text>
             </View>
           </View>
@@ -655,6 +655,7 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
     <View style={[styles.container, { backgroundColor: theme.colors.background, padding: isMobile ? 8 : 16 }]}>
       <AdvancedTable
         title="POS Orders"
+        rowActionsWidth={64}
         subtitle="Manage your pos orders and sales transactions"
         headerActions={headerActions}
         columns={columns}
@@ -694,7 +695,7 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
 
               <ScrollView style={{ padding: 16, maxHeight: 400 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <Text style={{ color: theme.colors.textSecondary }}>Date: {selectedOrder.date}</Text>
+                  <Text style={{ color: theme.colors.textSecondary }}>Date: {showDate(selectedOrder.date)}</Text>
                   <Text style={{ color: theme.colors.textSecondary }}>Status: {selectedOrder.status}</Text>
                 </View>
 

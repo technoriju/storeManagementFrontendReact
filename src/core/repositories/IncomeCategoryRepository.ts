@@ -127,7 +127,7 @@ export class IncomeCategoryRepository extends BaseRepository<IncomeCategory> {
       }
     } catch (error: any) {
       const responseStatus = error?.response?.status ?? error?.statusCode;
-      if (operation === 'delete' && responseStatus >= 400 && responseStatus < 500) {
+      if (operation === 'delete' && responseStatus === 404) {
         return;
       }
       console.error(`Failed to sync income category ${entity.id}:`, error);

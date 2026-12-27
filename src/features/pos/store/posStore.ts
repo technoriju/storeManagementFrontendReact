@@ -103,9 +103,9 @@ export const usePOSStore = create<POSState>((set, get) => ({
       const cRate = product.conversionRate && Number(product.conversionRate) > 0 ? Number(product.conversionRate) : 1;
 
       const unitType: 'base' | 'sub' = preferredUnitType || 'base';
-      const baseUnitName = product.baseUnitName || product.unit || 'Box';
-      const subUnitName = product.subUnitName || 'Pcs';
-      const selectedUnit = unit || (unitType === 'sub' ? subUnitName : baseUnitName);
+      const baseUnitName = product.baseUnitName || product.unit || 'Unit';
+      const subUnitName = product.subUnitName || (cRate > 1 ? 'Pcs' : undefined);
+      const selectedUnit = unit || (unitType === 'sub' && subUnitName ? subUnitName : baseUnitName);
 
       const subPrice = cRate > 0 ? Number((basePrice / cRate).toFixed(2)) : basePrice;
       const subCost = cRate > 0 ? Number((baseCost / cRate).toFixed(4)) : baseCost;
@@ -156,7 +156,7 @@ export const usePOSStore = create<POSState>((set, get) => ({
       const newCart = state.cart.map((item) => {
         if (item.id !== id) return item;
         const nextType: 'base' | 'sub' = item.unitType === 'base' ? 'sub' : 'base';
-        const nextUnit = nextType === 'base' ? (item.baseUnitName || 'Box') : (item.subUnitName || 'Pcs');
+        const nextUnit = nextType === 'base' ? (item.baseUnitName || 'Unit') : (item.subUnitName || 'Pcs');
         const nextPrice = nextType === 'base' ? (item.basePrice || item.price) : (item.subPrice || (item.conversionRate ? Number((item.price / item.conversionRate).toFixed(2)) : item.price));
         const nextCost = nextType === 'base' ? (item.baseCost || 0) : (item.subCost || (item.conversionRate ? Number(((item.baseCost || 0) / item.conversionRate).toFixed(4)) : 0));
 

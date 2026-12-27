@@ -6,8 +6,7 @@ import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { isSurelyUnsent, outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
 import { useProductStore } from '../../features/products/store/productStore';
-import { useUnitStore } from '../../features/units/store/unitStore';
-import { useSubUnitStore } from '../../features/sub_units/store/subUnitStore';
+
 import { getLocalDateString } from '../../shared/utils/dateUtils';
 import {
   advanceOnBill,
@@ -150,22 +149,10 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
           try {
             const storeProd = useProductStore.getState().products?.find((p: any) => Number(p.id) === pId);
             if (!baseUnit) {
-              if (storeProd?.baseUnitName) {
-                baseUnit = storeProd.baseUnitName;
-              } else if (storeProd?.unitId || storeProd?.baseUnitId) {
-                const uId = String(storeProd.unitId || storeProd.baseUnitId);
-                const storeUnit = useUnitStore.getState().units?.find((u: any) => String(u.id) === uId || String(u.backendId) === uId);
-                if (storeUnit?.name) baseUnit = storeUnit.name;
-              }
+              if (storeProd?.baseUnitName) baseUnit = storeProd.baseUnitName;
             }
             if (!subUnit) {
-              if (storeProd?.subUnitName) {
-                subUnit = storeProd.subUnitName;
-              } else if (storeProd?.subunitId || storeProd?.subUnitId) {
-                const suId = String(storeProd.subunitId || storeProd.subUnitId);
-                const storeSub = useSubUnitStore.getState().subUnits?.find((s: any) => String(s.id) === suId || String(s.backendId) === suId);
-                if (storeSub?.name) subUnit = storeSub.name;
-              }
+              if (storeProd?.subUnitName) subUnit = storeProd.subUnitName;
             }
           } catch {}
         }
@@ -512,19 +499,11 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
             if (!baseUnitName) {
               if (storeProd?.baseUnitName && storeProd.baseUnitName.toLowerCase() !== 'unit') {
                 baseUnitName = storeProd.baseUnitName;
-              } else if (storeProd?.unitId || storeProd?.baseUnitId) {
-                const uId = String(storeProd.unitId || storeProd.baseUnitId);
-                const storeUnit = useUnitStore.getState().units?.find((u: any) => String(u.id) === uId || String(u.backendId) === uId);
-                if (storeUnit?.name && storeUnit.name.toLowerCase() !== 'unit') baseUnitName = storeUnit.name;
               }
             }
             if (!subUnitName) {
               if (storeProd?.subUnitName && storeProd.subUnitName.toLowerCase() !== 'unit') {
                 subUnitName = storeProd.subUnitName;
-              } else if (storeProd?.subunitId || storeProd?.subUnitId) {
-                const suId = String(storeProd.subunitId || storeProd.subUnitId);
-                const storeSub = useSubUnitStore.getState().subUnits?.find((s: any) => String(s.id) === suId || String(s.backendId) === suId);
-                if (storeSub?.name && storeSub.name.toLowerCase() !== 'unit') subUnitName = storeSub.name;
               }
             }
           } catch {}

@@ -11,9 +11,11 @@ interface AddCategoryModalProps {
   visible: boolean;
   onClose: () => void;
   onSubmit: (categoryName: string) => Promise<void> | void;
+  /** What is added: the same window also makes a unit */
+  noun?: string;
 }
 
-export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({ visible, onClose, onSubmit }) => {
+export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({ visible, onClose, onSubmit, noun = 'Category' }) => {
   const { isMobile } = useResponsive();
   const [categoryName, setCategoryName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +29,7 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({ visible, onC
 
   const handleSubmit = async () => {
     if (!categoryName.trim()) {
-      setError('Category name is required');
+      setError(`${noun} name is required`);
       return;
     }
     setError(null);
@@ -38,7 +40,7 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({ visible, onC
       setError(null);
       onClose();
     } catch (err: any) {
-      setError(formatApiErrorMessage(err, 'Failed to add category'));
+      setError(formatApiErrorMessage(err, `Failed to add ${noun.toLowerCase()}`));
     } finally {
       setIsSubmitting(false);
     }
@@ -51,7 +53,7 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({ visible, onC
           <View style={styles.modalContainer}>
             {/* Header */}
             <View style={styles.header}>
-              <Text style={styles.title}>Add Category</Text>
+              <Text style={styles.title}>Add {noun}</Text>
               <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
                 <X size={14} color="#FFF" />
               </TouchableOpacity>
@@ -61,7 +63,7 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({ visible, onC
             <View style={styles.body}>
               <FormErrorBanner message={error} />
               <View style={{ flexDirection: 'row', marginBottom: 8 }}>
-                <Text style={{ color: '#333', fontSize: 14 }}>Category </Text>
+                <Text style={{ color: '#333', fontSize: 14 }}>{noun} </Text>
                 <Text style={{ color: 'red', fontSize: 14 }}>*</Text>
               </View>
               <AppInput 
@@ -71,7 +73,7 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({ visible, onC
                   if (error) setError(null);
                 }}
                 containerStyle={{ marginBottom: 0 }}
-                placeholder="Enter category name"
+                placeholder={`Enter ${noun.toLowerCase()} name`}
               />
             </View>
 

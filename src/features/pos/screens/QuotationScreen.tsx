@@ -21,6 +21,7 @@ import {
   X,
   User,
 } from 'lucide-react-native';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 interface Props {
   onNavigate: (screen: PosScreenType, id?: string) => void;
@@ -156,7 +157,7 @@ export const QuotationScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
       title: 'Date', 
       flex: 1,
       minWidth: 100,
-      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{value}</Text>
+      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{showDate(value)}</Text>
     },
     { 
       key: 'grandTotal', 
@@ -262,7 +263,7 @@ export const QuotationScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
         </View>
 
         <View style={styles.cardInfoRow}>
-          <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>Date: {item.date}</Text>
+          <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>Date: {showDate(item.date)}</Text>
           <View style={[styles.statusBadge, { backgroundColor: statusColors.bg }]}>
             <Text style={[styles.statusBadgeText, { color: statusColors.text }]}>{item.status}</Text>
           </View>
@@ -327,7 +328,7 @@ export const QuotationScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
 
               <ScrollView style={{ padding: isMobile ? 12 : 16, maxHeight: 420 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Date: {viewItem.date}</Text>
+                  <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Date: {showDate(viewItem.date)}</Text>
                   <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Status: {viewItem.status}</Text>
                 </View>
 

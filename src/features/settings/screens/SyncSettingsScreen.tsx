@@ -6,6 +6,7 @@ import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { outboxRepo, OutboxItem, OutboxStatus } from '../../../core/sync/outbox';
 import { syncEngine } from '../../../core/sync/SyncEngine';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
+import { showDateTime } from '../../../shared/utils/dateUtils';
 import { SettingsCard, SettingsPage } from '../components/SettingsKit';
 
 const STATUS: Record<OutboxStatus, { label: string; color: string }> = {
@@ -18,11 +19,37 @@ const UNKNOWN_STATUS = { label: 'Unknown', color: '#64748B' };
 
 const OPERATION: Record<string, string> = { CREATE: 'New', UPDATE: 'Change of', DELETE: 'Delete' };
 
-const nameOf = (item: OutboxItem) => item.entityType.replace(/_/g, ' ');
+const kindOf = (item: OutboxItem) => item.entityType.replace(/_/g, ' ');
+
+/** The kind of record with its name or bill number, e.g. products "Basmati Rice 5 kg" */
+const nameOf = (item: OutboxItem) => {
+  let entry: any = {};
+  try {
+    entry = JSON.parse(item.payload || '{}');
+  } catch {
+    // Shown without a name
+  }
+  const record = entry.sale || entry.purchase || entry.saleReturn || entry.purchaseReturn || entry;
+  const name =
+    record.name ||
+    record.invoiceNumber ||
+    record.returnNumber ||
+    record.quotationNumber ||
+    record.orderNumber ||
+    record.transferNumber ||
+    record.referenceNumber ||
+    record.reference ||
+    record.accountName ||
+    record.employeeName ||
+    record.productName ||
+    [record.firstName, record.lastName].filter(Boolean).join(' ') ||
+    record.category;
+  return typeof name === 'string' && name ? `${kindOf(item)} "${name}"` : kindOf(item);
+};
 
 const formatDate = (value: string) => {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? '-' : showDateTime(value);
 };
 
 export const SyncSettingsScreen = () => {

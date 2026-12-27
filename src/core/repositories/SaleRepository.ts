@@ -716,7 +716,7 @@ export class SaleRepository extends BaseRepository<Sale> {
       due,
       status: (s.status === 'COMPLETED' ? 'Completed' : s.status || 'Completed') as any,
       paymentStatus: paymentStatus as any,
-      biller: s.biller || 'Admin',
+      biller: s.biller || existingSale?.biller || 'Admin',
       notes: s.notes || existingSale?.notes,
       previousDue: prevDue,
       advancePayment: advPay,

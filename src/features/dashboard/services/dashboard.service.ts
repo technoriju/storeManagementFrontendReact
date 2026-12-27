@@ -184,7 +184,10 @@ export class DashboardService {
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
-        SELECT SUM(CASE WHEN outstandingBalance > 0 THEN outstandingBalance ELSE 0 END) as total, COUNT(*) as count FROM customers
+        SELECT COALESCE(SUM(CASE WHEN outstandingBalance > 0 THEN outstandingBalance ELSE 0 END), 0)
+            + (SELECT COALESCE(SUM(due), 0) FROM sales WHERE ${POSTED} AND COALESCE(customerId, 0) = 0) as total,
+          COUNT(*) as count
+        FROM customers
       `).catch(() => ({ rows: [] })),
 
       db.execute(`

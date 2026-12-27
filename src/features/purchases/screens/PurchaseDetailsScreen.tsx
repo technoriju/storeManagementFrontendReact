@@ -13,6 +13,7 @@ import { advanceOnBill, receivedOnBill } from '../../../core/repositories/partyL
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../../pos/components/ReceiptPrintPreviewModal';
 import { SharePurchaseModal } from '../components/SharePurchaseModal';
 import { resolveRealPurchaseUnit, resolveRealPurchaseSubUnit, resolveActivePurchaseUnit } from '../utils/purchaseUnitUtils';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 export const PurchaseDetailsScreen = ({ onNavigate, entityId }: any) => {
   const theme = useTheme();
@@ -256,7 +257,7 @@ export const PurchaseDetailsScreen = ({ onNavigate, entityId }: any) => {
                 </View>
                 <View style={styles.gridItem}>
                   <Text style={styles.label}>Date</Text>
-                  <Text style={[styles.val, { color: theme.colors.text }]}>{purchase.date}</Text>
+                  <Text style={[styles.val, { color: theme.colors.text }]}>{showDate(purchase.date)}</Text>
                 </View>
                 <View style={styles.gridItem}>
                   <Text style={styles.label}>Invoice #</Text>

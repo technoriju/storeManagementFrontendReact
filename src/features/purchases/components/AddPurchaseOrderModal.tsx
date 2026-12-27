@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString } from '../../../shared/utils/dateUtils';
+import { discountError } from '../../../shared/utils/discountCheck';
 import {
   View,
   StyleSheet,
@@ -229,12 +230,18 @@ export const AddPurchaseOrderModal: React.FC<Props> = ({ visible, onClose }) => 
   }, [itemsSubtotal, itemsTax, shipping, discountTotal]);
 
   const handleSubmit = async () => {
-    if (!supplierId && suppliers.length > 0) {
-      setErrorMessage('Please select a supplier.');
+    if (!supplierId) {
+      setErrorMessage(suppliers.length > 0 ? 'Please select a supplier.' : 'There is no supplier yet. Add one under Suppliers first.');
       return;
     }
     if (items.length === 0) {
       setErrorMessage('Please add at least one product to the purchase order.');
+      return;
+    }
+    const wrong =
+      dateError(orderDate, 'order date') || (expectedDate && dateError(expectedDate, 'expected date')) || discountError(items, discountTotal, itemsTax + (parseFloat(shipping) || 0));
+    if (wrong) {
+      setErrorMessage(wrong);
       return;
     }
 
@@ -242,7 +249,7 @@ export const AddPurchaseOrderModal: React.FC<Props> = ({ visible, onClose }) => 
       await createPOMutation.mutateAsync({
         order: {
           orderNumber: orderNumber || generateBillNumber('PO'),
-          supplierId: Number(supplierId) || 1,
+          supplierId: Number(supplierId),
           supplierName: selectedSupplier?.name || 'Supplier',
           orderDate: orderDate || getLocalDateString(),
           expectedDate: expectedDate || undefined,

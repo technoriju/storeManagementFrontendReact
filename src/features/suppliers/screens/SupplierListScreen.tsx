@@ -80,15 +80,11 @@ export const SupplierListScreen: React.FC<Props> = ({ onNavigate }) => {
       render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{value || 'N/A'}</Text>
     },
     { 
-      key: 'country', 
-      title: 'Country', 
+      key: 'address', 
+      title: 'Address', 
       flex: 1,
       minWidth: 100,
-      render: (value: string, item: any) => {
-        // Extract country from address or default
-        const country = item.address?.split(',').pop()?.trim() || 'N/A';
-        return <Text style={{ color: theme.colors.textSecondary }}>{country}</Text>;
-      }
+      render: (value: string) => <Text numberOfLines={2} style={{ color: theme.colors.textSecondary }}>{value || 'N/A'}</Text>
     },
     { 
       key: 'outstandingBalance', 

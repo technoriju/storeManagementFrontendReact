@@ -21,6 +21,7 @@ import {
   X,
   Truck,
 } from 'lucide-react-native';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 interface Props {
   onNavigate: (screen: PurchaseScreenType, id?: string) => void;
@@ -156,7 +157,7 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
       title: 'Order Date', 
       flex: 1,
       minWidth: 100,
-      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{value}</Text>
+      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{showDate(value)}</Text>
     },
     { 
       key: 'grandTotal', 
@@ -262,7 +263,7 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
         </View>
 
         <View style={styles.cardInfoRow}>
-          <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>Date: {item.orderDate}</Text>
+          <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>Date: {showDate(item.orderDate)}</Text>
           <View style={[styles.statusBadge, { backgroundColor: statusColors.bg }]}>
             <Text style={[styles.statusBadgeText, { color: statusColors.text }]}>{item.status}</Text>
           </View>
@@ -331,12 +332,12 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
 
               <ScrollView style={{ padding: isMobile ? 12 : 16, maxHeight: 420 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Order Date: {viewItem.orderDate}</Text>
+                  <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Order Date: {showDate(viewItem.orderDate)}</Text>
                   <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Status: {viewItem.status}</Text>
                 </View>
                 {viewItem.expectedDate && (
                   <Text style={{ color: theme.colors.textSecondary, marginBottom: 8, fontSize: 13 }}>
-                    Expected Delivery: <Text style={{ color: theme.colors.text }}>{viewItem.expectedDate}</Text>
+                    Expected Delivery: <Text style={{ color: theme.colors.text }}>{showDate(viewItem.expectedDate)}</Text>
                   </Text>
                 )}
 

@@ -35,7 +35,7 @@ import {
   useDeleteExpense,
 } from '../api/useExpenses';
 import { useExpenseCategories } from '../api/useExpenseCategories';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 
 export const ExpenseListScreen = () => {
   const theme = useTheme();
@@ -164,6 +164,11 @@ export const ExpenseListScreen = () => {
       setFormError('Please select or specify a category');
       return;
     }
+    const wrongDate = dateError(date);
+    if (wrongDate) {
+      setFormError(wrongDate);
+      return;
+    }
 
     try {
       if (editingExpense) {
@@ -235,7 +240,7 @@ export const ExpenseListScreen = () => {
       flex: 1.2,
       minWidth: 100,
       render: (value: string | undefined, _row: Expense) => {
-        const d = value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+        const d = showDate(value);
         return <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>{d}</Text>;
       },
     },
@@ -588,7 +593,7 @@ export const ExpenseListScreen = () => {
             <View style={styles.detailRow}>
               <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Date</Text>
               <Text style={[styles.detailVal, { color: theme.colors.text }]}>
-                {selectedExpense.date ? new Date(selectedExpense.date).toLocaleDateString('en-IN') : '-'}
+                {showDate(selectedExpense.date)}
               </Text>
             </View>
             <View style={styles.detailRow}>

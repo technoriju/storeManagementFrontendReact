@@ -30,8 +30,7 @@ import { brandRepository } from '../../../core/repositories/BrandRepository';
 import { subCategoryRepository } from '../../../core/repositories/SubCategoryRepository';
 import { unitRepository } from '../../../core/repositories/UnitRepository';
 import { subUnitRepository } from '../../../core/repositories/SubUnitRepository';
-import { useSubCategoryStore } from '../../sub_category/store/subCategoryStore';
-import { useBrandStore } from '../../brands/store/brandStore';
+
 import { useInvoiceSettingsStore } from '../../settings/store/invoiceSettings.store';
 import { useTaxRates } from '../../settings/api/useMasters';
 import { isHsn } from '../../settings/screens/GstSettingsScreen';
@@ -136,11 +135,11 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
         value: String(c.id ?? (c as any).backendId)
       })));
     }
-    return [{ label: 'Electronics', value: '1' }, { label: 'Groceries', value: '2' }];
+    return [];
   });
   const [subCategories, setSubCategories] = useState<{label: string, value: string}[]>([]);
   const [brands, setBrands] = useState<{label: string, value: string}[]>(() => {
-    const storeBrands = useProductStore.getState().brands || useBrandStore.getState().brands || [];
+    const storeBrands = useProductStore.getState().brands || [];
     if (storeBrands.length > 0) {
       return dedupeOptions(storeBrands.filter((b: any) => b && (b.name || (b as any).brandName || (b as any).title)).map((b: any) => ({
         label: b.name || (b as any).brandName || (b as any).title,
@@ -157,7 +156,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
         value: String(u.id ?? (u as any).backendId)
       })));
     }
-    return [{ label: 'Box', value: '1' }, { label: 'Dozen', value: '2' }, { label: 'Kg', value: '3' }, { label: 'Piece', value: '4' }];
+    return [];
   });
   const [subUnitsList, setSubUnitsList] = useState<{label: string, value: string; multiplier?: number}[]>([]);
   const [rawSubUnits, setRawSubUnits] = useState<any[]>([]);
@@ -184,6 +183,8 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
   const [selectedUnit, setSelectedUnit] = useState<string>('');
   // Name of the product's unit when it is missing from the unit list (e.g. the unit was deleted)
   const [currentUnitLabel, setCurrentUnitLabel] = useState<string>('');
+  // The same for its category
+  const [currentCategoryLabel, setCurrentCategoryLabel] = useState<string>('');
   const [selectedSubUnit, setSelectedSubUnit] = useState<string>('');
   selectedSubUnitRef.current = selectedSubUnit;
 
@@ -204,6 +205,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
 
   const [isCategoryModalVisible, setCategoryModalVisible] = useState(false);
   const [isBrandModalVisible, setBrandModalVisible] = useState(false);
+  const [isUnitModalVisible, setUnitModalVisible] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const scrollViewRef = React.useRef<any>(null);
@@ -233,6 +235,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
         (prod.price !== undefined && prod.price !== null ? String(prod.price) : '')
       );
       setSelectedCategory(prod.categoryId ? String(prod.categoryId) : '');
+      setCurrentCategoryLabel(prod.categoryName || prod.category?.name || '');
       setSelectedSubCategory(
         prod.subCategoryId ? String(prod.subCategoryId) : 
         (prod.sub_category_id ? String(prod.sub_category_id) : '')
@@ -268,7 +271,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
       setItemBarcode(prod.barcode || prod.itemBarcode || '');
       setDescription(prod.description || '');
 
-      setTaxType(prod.isPriceInclusive || !Number(prod.gst) ? 'Inclusive' : 'Exclusive');
+      setTaxType(prod.isPriceInclusive ? 'Inclusive' : 'Exclusive');
       setTax(String(Number(prod.gst) || 0));
       setHsn(prod.hsn || prod.hsnCode || '');
       hasPopulatedRef.current = productId;
@@ -368,7 +371,8 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
             .filter((c: any) => c && c.name)
             .map((c: any) => ({ label: c.name, value: String(c.id ?? c.backendId) }));
           if (apiCats.length > 0) {
-            setCategories(prev => dedupeOptions([...prev, ...apiCats]));
+            // The first of two with the same id stays: the names of the server win
+            setCategories(prev => dedupeOptions([...apiCats, ...prev]));
           }
         }
 
@@ -379,7 +383,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
             .filter((b: any) => b && (b.name || b.brandName || b.title))
             .map((b: any) => ({ label: b.name || b.brandName || b.title, value: String(b.id ?? b.backendId) }));
           if (apiBrands.length > 0) {
-            setBrands(prev => dedupeOptions([...prev, ...apiBrands]));
+            setBrands(prev => dedupeOptions([...apiBrands, ...prev]));
           }
         }
 
@@ -390,7 +394,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
             .filter((u: any) => u && (u.name || u.shortName))
             .map((u: any) => ({ label: u.name || u.shortName, value: String(u.id ?? u.backendId) }));
           if (apiUnits.length > 0) {
-            setUnits(prev => dedupeOptions([...prev, ...apiUnits]));
+            setUnits(prev => dedupeOptions([...apiUnits, ...prev]));
           }
         }
       } catch {
@@ -422,38 +426,21 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
 
     const fetchSub = async () => {
       let allSubs: any[] = [];
-
-      // 1. Fast local read: Zustand SubCategory store first
       try {
-        const storeSubs = useSubCategoryStore.getState().subCategories;
-        if (Array.isArray(storeSubs) && storeSubs.length > 0) {
-          allSubs = storeSubs;
-        }
+        allSubs = await subCategoryRepository.getAll();
       } catch {}
-
-      // 2. Fallback to local SQLite SubCategory repository
-      if (allSubs.length === 0) {
-        try {
-          const localSubs = await subCategoryRepository.getAll();
-          if (Array.isArray(localSubs) && localSubs.length > 0) {
-            allSubs = localSubs;
-          }
-        } catch {}
-      }
 
       // Determine selected category label for name-based matching
       const currentCat = categoriesRef.current.find(c => String(c.value) === String(selectedCategory));
       const currentCatName = (currentCat?.label || '').trim().toLowerCase();
 
       const filterSubCats = (subsList: any[]) => {
-        let matched = subsList.filter((item: any) => {
+        const matched = subsList.filter((item: any) => {
           const itemCatId = item.categoryId ?? item.category_id ?? item.parentId ?? item.parent_id ?? 
             (typeof item.category === 'object' && item.category !== null ? (item.category.id ?? item.category._id) : undefined);
 
           if (itemCatId !== undefined && itemCatId !== null && String(itemCatId).trim() !== '') {
-            if (String(itemCatId).trim() === String(selectedCategory).trim()) {
-              return true;
-            }
+            return String(itemCatId).trim() === String(selectedCategory).trim();
           }
 
           if (currentCatName) {
@@ -463,50 +450,11 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
               item.categoryName || item.category_name || '')
             ).trim().toLowerCase();
 
-            if (itemCatName && (itemCatName === currentCatName || currentCatName.includes(itemCatName) || itemCatName.includes(currentCatName))) {
-              return true;
-            }
+            return itemCatName === currentCatName;
           }
 
           return false;
         });
-
-        // Targeted fallback if category has no subcategories in database
-        if (matched.length === 0) {
-          if (String(selectedCategory) === '1' || currentCatName.includes('elect')) {
-            matched = [
-              { id: '101', name: 'Wearables' },
-              { id: '102', name: 'Speakers' },
-              { id: '103', name: 'Smart Watches' }
-            ];
-          } else if (String(selectedCategory) === '2' || currentCatName.includes('groc')) {
-            matched = [
-              { id: '201', name: 'Fresh Fruits' },
-              { id: '202', name: 'Vegetables' },
-              { id: '203', name: 'Dairy & Eggs' }
-            ];
-          } else if (currentCatName.includes('comp')) {
-            matched = [
-              { id: '301', name: 'Laptops' },
-              { id: '302', name: 'Desktop' }
-            ];
-          } else if (currentCatName.includes('shoe')) {
-            matched = [
-              { id: '401', name: 'Sneakers' },
-              { id: '402', name: 'Formals' }
-            ];
-          } else if (currentCatName.includes('bag')) {
-            matched = [
-              { id: '501', name: 'Handbags' },
-              { id: '502', name: 'Travel' }
-            ];
-          } else if (currentCatName.includes('furn')) {
-            matched = [
-              { id: '601', name: 'Sofa' },
-              { id: '602', name: 'Chair' }
-            ];
-          }
-        }
 
         const subCategoryOptions = matched.map((c: any) => ({
           label: c.name || c.subCategory || c.sub_category_name || c.title || 'Unnamed SubCategory',
@@ -527,8 +475,8 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
         return dedupeOptions(subCategoryOptions);
       };
 
-      // Set immediately from local data if available
-      if (allSubs.length > 0 && isCurrent) {
+      // Set immediately from local data, also when this category has none
+      if (isCurrent) {
         setSubCategories(filterSubCats(allSubs));
       }
 
@@ -540,9 +488,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
           setSubCategories(filterSubCats(parsed));
         }
       } catch {
-        if (allSubs.length === 0 && isCurrent) {
-          setSubCategories(filterSubCats([]));
-        }
+        // Offline: the local list stays
       }
     };
 
@@ -633,6 +579,10 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
   // When choosing sub-unit, automatically retrieve multiplier & calculate price
   const handleSelectSubUnit = (val: string) => {
     setSelectedSubUnit(val);
+    if (!val) {
+      setConversionRate('1');
+      return;
+    }
     const sub = rawSubUnits.find(u => String(u.id) === String(val) || String(u.backendId) === String(val));
     if (sub && sub.multiplier && sub.multiplier > 0) {
       setConversionRate(String(sub.multiplier));
@@ -646,6 +596,11 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
     if (!selectedUnit || units.some(u => String(u.value) === String(selectedUnit))) return units;
     return [{ label: currentUnitLabel || `Unit #${selectedUnit}`, value: String(selectedUnit) }, ...units];
   }, [units, selectedUnit, currentUnitLabel]);
+
+  const categorySelectOptions = useMemo(() => {
+    if (!selectedCategory || categories.some(c => String(c.value) === String(selectedCategory))) return categories;
+    return [{ label: currentCategoryLabel || `Category #${selectedCategory}`, value: String(selectedCategory) }, ...categories];
+  }, [categories, selectedCategory, currentCategoryLabel]);
 
   // Store products (loaded from SQLite) carry no unit name: ask the server, which returns the unit even when deleted
   const unitMissing = Boolean(productId && selectedUnit && !currentUnitLabel && !units.some(u => String(u.value) === String(selectedUnit)));
@@ -698,6 +653,29 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
       return;
     }
 
+    const badNumber = [
+      ['Purchase Price', purchasePrice],
+      ['Wholesale Price', wholesalePrice],
+      ['Retail Price', retailPrice],
+      ['Opening Stock', productId ? '' : quantity],
+      ['Quantity Alert', quantityAlert],
+      ['Conversion', conversionRate],
+    ].find(([, value]) => value.trim() && !(Number(value) >= 0));
+    if (badNumber) {
+      setFormError(`${badNumber[0]} must be a number and cannot be negative`);
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
+    if (!selectedUnit) {
+      setFormError(
+        units.length === 0
+          ? 'There is no unit yet. Add one with "Add New" next to Base Unit, for example Piece or Kg'
+          : 'Please choose the Base Unit',
+      );
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
+
     if (hsn.trim() && !isHsn(hsn.trim())) {
       setFormError('An HSN code has 4, 6 or 8 digits');
       scrollViewRef.current?.scrollTo({ y: 0, animated: true });
@@ -712,7 +690,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
       const rPrice = parseFloat(retailPrice) || 0;
       const cRate = parseFloat(conversionRate) || 1;
 
-      const selectedCatObj = categories.find(c => String(c.value) === String(selectedCategory));
+      const selectedCatObj = categorySelectOptions.find(c => String(c.value) === String(selectedCategory));
       const selectedBrandObj = brands.find(b => String(b.value) === String(selectedBrand));
       const stockQty = parseFloat(quantity) || 0;
 
@@ -739,7 +717,9 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
         category: selectedCatObj ? { id: Number(selectedCatObj.value), name: selectedCatObj.label } : undefined,
         brand: selectedBrandObj ? { id: Number(selectedBrandObj.value), name: selectedBrandObj.label } : undefined,
         unitId: selectedUnit || undefined,
-        baseUnitId: selectedUnit ? Number(selectedUnit) : 1,
+        baseUnitId: Number(selectedUnit),
+        baseUnitName: unitSelectOptions.find(u => String(u.value) === String(selectedUnit))?.label,
+        subUnitName: subUnitsList.find(u => String(u.value) === String(selectedSubUnit))?.label,
         subUnitId: selectedSubUnit || undefined,
         subunitId: selectedSubUnit ? Number(selectedSubUnit) : undefined,
         conversionRate: cRate,
@@ -754,17 +734,19 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
         syncStatus: 'pending'
       };
 
-      if (productId) {
-        const updated = await productRepository.updateDirect(Number(productId), productData as any);
-        updateProduct(updated as any);
-      } else {
-        const created = await productRepository.createDirect(productData as any);
-        addProduct(created as any);
-      }
+      const saved = productId
+        ? await productRepository.updateDirect(Number(productId), productData as any)
+        : await productRepository.createDirect(productData as any);
+      if (productId) updateProduct(saved as any);
+      else addProduct(saved as any);
 
       fetchProducts(true).catch(() => {});
 
-      Alert.alert('Success', `Product ${productId ? 'updated' : 'added'} successfully!`);
+      if (saved.syncStatus === 'synced') {
+        Alert.alert('Success', `Product ${productId ? 'updated' : 'added'} successfully!`);
+      } else {
+        Alert.alert('Saved on this device', 'The product is not on the server yet. It is sent by itself, see Sync Queue.');
+      }
       onNavigate('list');
     } catch (error: any) {
       const msg = formatApiErrorMessage(error, 'Failed to save product');
@@ -776,7 +758,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
   };
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} nativeID="product-form">
       <ScrollView 
         ref={scrollViewRef}
         style={styles.scrollArea} 
@@ -835,12 +817,13 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
               }
             >
               <AppSelect 
-                options={categories} 
-                placeholder="Select Category" 
+                options={categorySelectOptions} 
+                placeholder={categorySelectOptions.length > 0 ? "Select Category" : "No category yet, use Add New"} 
                 containerStyle={{ marginBottom: 0 }} 
                 value={selectedCategory}
                 onSelect={handleSelectCategory}
                 searchable
+                clearable
               />
             </FormGroup>
 
@@ -853,6 +836,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
                   value={selectedSubCategory}
                   onSelect={setSelectedSubCategory}
                   searchable
+                  clearable
                 />
               </FormGroup>
             )}
@@ -874,6 +858,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
                 value={selectedBrand}
                 onSelect={setSelectedBrand}
                 searchable
+                clearable
               />
             </FormGroup>
 
@@ -950,10 +935,19 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
               </View>
 
               <View style={styles.grid3}>
-                <FormGroup width={col3} label="Base Unit *">
+                <FormGroup
+                  width={col3}
+                  label="Base Unit *"
+                  actionRight={
+                    <TouchableOpacity style={{flexDirection: 'row', alignItems: 'center'}} onPress={() => setUnitModalVisible(true)}>
+                      <Plus size={14} color={ORANGE} />
+                      <Text style={{color: ORANGE, fontSize: 13, marginLeft: 4}}>Add New</Text>
+                    </TouchableOpacity>
+                  }
+                >
                   <AppSelect 
                     options={unitSelectOptions} 
-                    placeholder="Select Base Unit" 
+                    placeholder={unitSelectOptions.length > 0 ? "Select Base Unit" : "No unit yet, use Add New"} 
                     containerStyle={{ marginBottom: 0 }} 
                     value={selectedUnit}
                     onSelect={setSelectedUnit}
@@ -969,6 +963,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
                     value={selectedSubUnit}
                     onSelect={handleSelectSubUnit}
                     searchable
+                    clearable
                   />
                 </FormGroup>
 
@@ -1072,6 +1067,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
                     onSelect={setTax}
                     containerStyle={{ marginBottom: 0 }} 
                   />
+                  {rateOptions.length === 1 && <Text style={styles.hintText}>Add your GST rates under Settings &gt; GST</Text>}
                 </FormGroup>
 
                 <FormGroup width={col3} label="HSN code">
@@ -1113,6 +1109,17 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
             const val = String(saved.id);
             setCategories(prev => dedupeOptions([...prev, { label: saved.name, value: val }]));
             setSelectedCategory(val);
+          }} 
+        />
+        <AddCategoryModal 
+          noun="Unit"
+          visible={isUnitModalVisible} 
+          onClose={() => setUnitModalVisible(false)} 
+          onSubmit={async (name) => {
+            const saved = await unitRepository.createDirect({ name, shortName: name.slice(0, 10).toLowerCase() });
+            const val = String(saved.id);
+            setUnits(prev => dedupeOptions([...prev, { label: saved.name, value: val }]));
+            setSelectedUnit(val);
           }} 
         />
         <AddBrandModal 

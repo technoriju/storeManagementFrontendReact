@@ -9,7 +9,7 @@ import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { FormErrorBanner } from '../../../shared/components/feedback/FormErrorBanner';
 import { formatApiErrorMessage } from '../../../shared/utils/errorUtils';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { showDate } from '../../../shared/utils/dateUtils';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { 
@@ -20,8 +20,6 @@ import {
   ChevronDown
 } from 'lucide-react-native';
 import { ExportButtons } from '../../../shared/components/data-display/ExportButtons';
-
-const formatDate = (value?: string) => (value ? getLocalDateString(value).split('-').reverse().join('-') : '-');
 
 export const BrandListScreen = () => {
   const theme = useTheme();
@@ -65,7 +63,7 @@ export const BrandListScreen = () => {
       title: 'Created Date', 
       flex: 1.5,
       minWidth: 120,
-      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{formatDate(value)}</Text>
+      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{showDate(value)}</Text>
     },
     { 
       key: 'status', 
@@ -147,7 +145,7 @@ export const BrandListScreen = () => {
   const filters = (
     <View style={[styles.filtersWrapper, isMobile && styles.filtersWrapperMobile]}>
       <Pressable 
-        style={[styles.filterDropdown, { borderColor: theme.colors.border }]}
+        style={[styles.filterDropdown, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}
         onPress={() => {
           setStatusFilter(prev => prev === 'All' ? 'Active' : prev === 'Active' ? 'Inactive' : 'All');
         }}
@@ -221,7 +219,7 @@ export const BrandListScreen = () => {
 
         <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
           <Text style={[styles.cardMeta, { color: theme.colors.textSecondary }]}>
-            {formatDate(item.createdAt)}
+            {showDate(item.createdAt)}
           </Text>
           <View style={styles.cardActionsRow}>
             {renderRowActions(item)}

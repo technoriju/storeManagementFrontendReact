@@ -45,6 +45,7 @@ import {
   TrendingUp,
 } from 'lucide-react-native';
 import { format, isSameDay } from 'date-fns';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 interface QuickActionConfig {
   id: string;
@@ -499,7 +500,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
                 <View style={styles.saleRowLeft}>
                   <Text style={[styles.saleInvoiceNum, { color: theme.colors.text }]}>{sale.invoiceNumber}</Text>
                   <Text style={[styles.saleCustomer, { color: theme.colors.textSecondary }]}>
-                    {sale.customerName} • {sale.date}
+                    {sale.customerName} • {showDate(sale.date)}
                   </Text>
                 </View>
                 <View style={styles.saleRowRight}>
@@ -729,7 +730,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
                   <View style={styles.saleRowLeft}>
                     <Text style={[styles.saleInvoiceNum, { color: theme.colors.text }]}>{sale.invoiceNumber}</Text>
                     <Text style={[styles.saleCustomer, { color: theme.colors.textSecondary }]}>
-                      {sale.customerName} • {sale.date}
+                      {sale.customerName} • {showDate(sale.date)}
                     </Text>
                   </View>
                   <View style={styles.saleRowRight}>

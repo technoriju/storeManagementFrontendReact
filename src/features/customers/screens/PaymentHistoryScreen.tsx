@@ -35,6 +35,7 @@ import {
   ArrowLeft,
 } from 'lucide-react-native';
 import { PaymentFormModal } from './PaymentFormScreen';
+import { showDate, showDateTime } from '../../../shared/utils/dateUtils';
 
 interface Props {
   route?: any;
@@ -366,7 +367,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
       {/* Method Dropdown */}
       <View style={styles.dropdownWrap}>
         <TouchableOpacity
-          style={[styles.filterDropdown, { borderColor: theme.colors.border }]}
+          style={[styles.filterDropdown, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}
           onPress={() => setShowMethodDropdown(!showMethodDropdown)}
         >
           <Text style={[styles.filterDropdownText, { color: theme.colors.text }]}>
@@ -494,7 +495,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
         const d = new Date(item.createdAt);
         return (
           <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>
-            {d.toLocaleDateString()} {d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            {showDate(item.createdAt)} {d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </Text>
         );
       },
@@ -551,7 +552,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
       ? (item as any).customerName || (custId ? customerMap[custId]?.name : null) || (item as any).partyName || (custId ? `Customer #${custId}` : 'Customer')
       : (item as any).supplierName || (suppId ? supplierMap[suppId]?.name : null) || (item as any).partyName || (suppId ? `Supplier #${suppId}` : 'Supplier');
     const d = new Date(item.createdAt);
-    const dateStr = `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    const dateStr = `${showDate(item.createdAt)} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     const isReceive = item.type === 'receive';
 
     return (
@@ -880,7 +881,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
 
               <View style={styles.dialogRow}>
                 <Text style={styles.dialogLabel}>Date & Time:</Text>
-                <Text style={styles.dialogVal}>{new Date(viewedPayment.createdAt).toLocaleString()}</Text>
+                <Text style={styles.dialogVal}>{showDateTime(viewedPayment.createdAt)}</Text>
               </View>
 
               <View style={styles.dialogRow}>

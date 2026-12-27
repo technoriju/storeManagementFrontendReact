@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString } from '../../../shared/utils/dateUtils';
+import { discountError } from '../../../shared/utils/discountCheck';
 import {
   View,
   StyleSheet,
@@ -219,12 +220,18 @@ export const AddQuotationModal: React.FC<Props> = ({ visible, onClose }) => {
   }, [itemsSubtotal, itemsTax, shipping, discountTotal]);
 
   const handleSubmit = async () => {
-    if (!customerId && customers.length > 0) {
-      setErrorMessage('Please select a customer.');
+    if (!customerId) {
+      setErrorMessage(customers.length > 0 ? 'Please select a customer.' : 'There is no customer yet. Add one under Customers first.');
       return;
     }
     if (items.length === 0) {
       setErrorMessage('Please add at least one product to the quotation.');
+      return;
+    }
+    const wrong =
+      dateError(date, 'date') || (expiryDate && dateError(expiryDate, 'expiry date')) || discountError(items, discountTotal, itemsTax + (parseFloat(shipping) || 0));
+    if (wrong) {
+      setErrorMessage(wrong);
       return;
     }
 
@@ -232,7 +239,7 @@ export const AddQuotationModal: React.FC<Props> = ({ visible, onClose }) => {
       await createQuotationMutation.mutateAsync({
         quotation: {
           quotationNumber: reference || generateBillNumber('QT'),
-          customerId: Number(customerId) || 1,
+          customerId: Number(customerId),
           customerName: selectedCustomer?.name || 'Walk-in Customer',
           date: date || getLocalDateString(),
           expiryDate: expiryDate || undefined,

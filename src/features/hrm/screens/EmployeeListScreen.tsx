@@ -38,7 +38,8 @@ import {
 import { useDepartments } from '../api/useDepartments';
 import { useDesignations } from '../api/useDesignations';
 import { useShifts } from '../api/useShifts';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
+import { contactError } from '../../../shared/utils/contactCheck';
 
 interface EmployeeListScreenProps {
   initialAction?: 'add' | 'list';
@@ -212,12 +213,17 @@ export const EmployeeListScreen: React.FC<EmployeeListScreenProps> = ({ initialA
       setFormError('Employee code is required');
       return;
     }
-    if (!email.trim() || !email.includes('@')) {
+    if (!email.trim()) {
       setFormError('Valid email address is required');
       return;
     }
     if (!phone.trim()) {
       setFormError('Contact phone is required');
+      return;
+    }
+    const wrong = contactError(phone, email) || (joiningDate.trim() && dateError(joiningDate, 'joining date'));
+    if (wrong) {
+      setFormError(wrong);
       return;
     }
 
@@ -833,7 +839,7 @@ export const EmployeeListScreen: React.FC<EmployeeListScreenProps> = ({ initialA
               </View>
               <View style={styles.detailRow}>
                 <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Joining Date:</Text>
-                <Text style={[styles.detailVal, { color: theme.colors.text }]}>{viewingEmp.joiningDate || '—'}</Text>
+                <Text style={[styles.detailVal, { color: theme.colors.text }]}>{showDate(viewingEmp.joiningDate)}</Text>
               </View>
               <View style={styles.detailRow}>
                 <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Salary / Wage:</Text>

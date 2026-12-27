@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString } from '../../../shared/utils/dateUtils';
 import {
   View,
   StyleSheet,
@@ -401,6 +401,11 @@ export const AddSalesReturnModal: React.FC<Props> = ({
   const handleSubmit = async () => {
     if (!saleId) {
       setErrorMessage('Please choose or enter a valid Sale Invoice.');
+      return;
+    }
+    const wrongDate = dateError(date, 'date of the return');
+    if (wrongDate) {
+      setErrorMessage(wrongDate);
       return;
     }
 

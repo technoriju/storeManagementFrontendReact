@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { View, StyleSheet, Text, TouchableOpacity, ScrollView, Animated, useWindowDimensions, Platform } from 'react-native';
+import { Alert, View, StyleSheet, Text, TouchableOpacity, ScrollView, Animated, useWindowDimensions, Platform } from 'react-native';
 import { useTheme } from '../../theme/theme';
 import { useAuthStore } from '../../../core/auth/auth.store';
+import { outboxRepo } from '../../../core/sync/outbox';
 import { usePermissions, hasPermission } from '../../../core/auth/usePermissions';
 import { Icon, IconName } from '../Icon';
 import { useShortcutSettingsStore } from '../../../features/settings/store/shortcutSettings.store';
@@ -370,7 +371,7 @@ const MenuItemComponent = ({
             color={isActiveGroup ? CUSTOM_COLORS.activeText : CUSTOM_COLORS.iconInactive}
             style={{ marginRight: 12 }}
           />
-          <Text style={[
+          <Text numberOfLines={1} style={[
             styles.itemText,
             { color: isActiveGroup ? CUSTOM_COLORS.activeText : theme.colors.textSecondary },
             isActiveGroup && styles.itemTextActive
@@ -389,13 +390,13 @@ const MenuItemComponent = ({
                 styles.sidebarShortcutBadgeText,
                 isActiveGroup && { color: CUSTOM_COLORS.activeText }
               ]}>
-                {shortcutBadge}
+                {shortBadge(shortcutBadge)}
               </Text>
             </View>
           )}
 
           {hasChevron && (
-            <Animated.View style={{ transform: [{ rotate: hasSubItems ? spin : '0deg' }] }}>
+            <Animated.View style={{ marginLeft: 6, transform: [{ rotate: hasSubItems ? spin : '0deg' }] }}>
               <View style={[
                 styles.chevronContainer,
                 isActiveGroup && { backgroundColor: 'rgba(248, 147, 68, 0.22)' }
@@ -444,7 +445,7 @@ const MenuItemComponent = ({
                       styles.sidebarShortcutBadgeText,
                       isSubItemActive && { color: CUSTOM_COLORS.activeText }
                     ]}>
-                      {subShortcutBadge}
+                      {shortBadge(subShortcutBadge)}
                     </Text>
                   </View>
                 )}
@@ -457,9 +458,25 @@ const MenuItemComponent = ({
   );
 };
 
+// "Alt + Shift + C" is wider than the space next to the name of the page
+const shortBadge = (keys: string) => keys.replace('Shift', 'Sh').replace(/ \+ /g, '+');
+
 export const Sidebar = ({ activeItem, onItemPress, isDrawer, collapsed = false, onExpandSidebar }: any) => {
   const theme = useTheme();
   const { logout } = useAuthStore();
+
+  const handleLogout = async () => {
+    const unsent = await outboxRepo.getPendingCount().catch(() => 0);
+    if (unsent === 0) return logout();
+    Alert.alert(
+      `${unsent} ${unsent === 1 ? 'entry is' : 'entries are'} not on the server yet`,
+      'They stay on this device and are sent after the next login here. Log out now?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Logout', onPress: () => void logout() },
+      ],
+    );
+  };
   const { permissions, userRole, isAdmin } = usePermissions();
   const { width } = useWindowDimensions();
   
@@ -541,7 +558,7 @@ export const Sidebar = ({ activeItem, onItemPress, isDrawer, collapsed = false, 
       <View style={[styles.footer, isCollapsed && styles.footerCollapsed]}>
         <TouchableOpacity
           style={[styles.item, isCollapsed && styles.itemCollapsed]}
-          onPress={logout}
+          onPress={() => void handleLogout()}
           accessibilityLabel="Logout"
           {...(Platform.OS === 'web' ? { title: 'Logout' } : {})}
         >
@@ -563,7 +580,7 @@ export const Sidebar = ({ activeItem, onItemPress, isDrawer, collapsed = false, 
 
 const styles = StyleSheet.create({
   container: { 
-    width: 250, 
+    width: 284, 
     borderRightWidth: 1, 
     height: '100%', 
     flexDirection: 'column' 
@@ -622,8 +639,11 @@ const styles = StyleSheet.create({
   itemLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
+    marginRight: 4,
   },
   itemText: {
+    flexShrink: 1,
     fontSize: 14,
     fontWeight: '500',
   },
@@ -662,9 +682,8 @@ const styles = StyleSheet.create({
   sidebarShortcutBadge: {
     backgroundColor: 'rgba(100, 116, 139, 0.12)',
     borderRadius: 4,
-    paddingHorizontal: 5,
+    paddingHorizontal: 3,
     paddingVertical: 2,
-    marginRight: 6,
     borderWidth: 1,
     borderColor: 'rgba(100, 116, 139, 0.25)',
   },
@@ -672,7 +691,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '600',
     color: '#64748B',
-    fontFamily: Platform.OS === 'web' ? 'monospace' : undefined,
   },
   collapsedSectionDivider: {
     height: 1,

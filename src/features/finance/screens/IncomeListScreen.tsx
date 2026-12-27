@@ -35,7 +35,7 @@ import {
   useDeleteIncome,
 } from '../api/useIncomes';
 import { useIncomeCategories } from '../api/useIncomeCategories';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 
 export const IncomeListScreen = () => {
   const theme = useTheme();
@@ -164,6 +164,11 @@ export const IncomeListScreen = () => {
       setFormError('Please select or specify a category');
       return;
     }
+    const wrongDate = dateError(date);
+    if (wrongDate) {
+      setFormError(wrongDate);
+      return;
+    }
 
     try {
       if (editingIncome) {
@@ -235,7 +240,7 @@ export const IncomeListScreen = () => {
       flex: 1.2,
       minWidth: 100,
       render: (value: string | undefined) => {
-        const d = value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+        const d = showDate(value);
         return <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>{d}</Text>;
       },
     },
@@ -585,7 +590,7 @@ export const IncomeListScreen = () => {
             <View style={styles.detailRow}>
               <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Date</Text>
               <Text style={[styles.detailVal, { color: theme.colors.text }]}>
-                {selectedIncome.date ? new Date(selectedIncome.date).toLocaleDateString('en-IN') : '-'}
+                {showDate(selectedIncome.date)}
               </Text>
             </View>
             <View style={styles.detailRow}>

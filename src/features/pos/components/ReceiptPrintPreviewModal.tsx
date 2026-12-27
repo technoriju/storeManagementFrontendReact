@@ -29,8 +29,10 @@ import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 // Helper: Convert numbers to Indian Rupees in words
 export function amountToWords(amount: number): string {
-  const rounded = Math.round(Number(amount) || 0);
-  if (rounded <= 0) return 'Zero Rupees Only';
+  const inPaise = Math.round((Number(amount) || 0) * 100);
+  if (inPaise <= 0) return 'Zero Rupees Only';
+  const rounded = Math.floor(inPaise / 100);
+  const paise = inPaise % 100;
 
   const ones = [
     '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
@@ -68,7 +70,11 @@ export function amountToWords(amount: number): string {
   if (thousand > 0) words += convertGroup(thousand) + ' Thousand ';
   if (hundred > 0) words += convertGroup(hundred) + ' ';
 
-  return words.trim() + ' Rupees Only';
+  const parts = [
+    rounded > 0 ? `${words.trim()} Rupees` : '',
+    paise > 0 ? `${convertGroup(paise)} Paise` : '',
+  ];
+  return `${parts.filter(Boolean).join(' and ')} Only`;
 }
 
 export interface ReceiptItem {
@@ -216,15 +222,19 @@ export interface ReceiptPrintData {
 
 export type ReceiptPaperFormat = '80mm' | '140x210mm' | 'halfA4Landscape';
 
-/** The GST of a bill as it is printed: IGST, or CGST and SGST in equal halves */
+/**
+ * The GST of a bill as it is printed: IGST, or CGST and SGST in equal halves. An odd paisa cannot be
+ * halved: it is printed as round off, so that the lines add up to the total.
+ */
 export function gstLines(gst: number, isInterState?: boolean): { label: string; amount: number }[] {
+  if (isInterState) return [{ label: 'IGST', amount: gst }];
   const half = Number((gst / 2).toFixed(2));
-  return isInterState
-    ? [{ label: 'IGST', amount: gst }]
-    : [
-        { label: 'CGST', amount: half },
-        { label: 'SGST', amount: half },
-      ];
+  const roundOff = Number((Number(gst.toFixed(2)) - 2 * half).toFixed(2));
+  return [
+    { label: 'CGST', amount: half },
+    { label: 'SGST', amount: half },
+    ...(roundOff ? [{ label: 'Round off', amount: roundOff }] : []),
+  ];
 }
 
 /** State of the buyer, by GSTIN; without one it is the state of the shop. */
@@ -1141,7 +1151,7 @@ ${pages.map((page, pageIdx) => {
         <tr>
           <th style="width: 20px;">#</th>
           <th style="text-align: left;">ITEM</th>
-          ${isWholesale ? '<th style="width: 40px;">HSN</th>' : ''}
+          ${isWholesale ? '<th style="width: 54px;">HSN</th>' : ''}
           <th style="width: 30px; text-align: center;">QTY</th>
           <th style="width: 45px; text-align: right;">RATE</th>
           <th style="width: 35px; text-align: right;">DISC</th>
@@ -1183,7 +1193,7 @@ ${pages.map((page, pageIdx) => {
                 <div>${item.productName || 'Item'}</div>
                 ${metaLine}
               </td>
-              ${isWholesale ? `<td style="text-align: center;">${item.hsn || '-'}</td>` : ''}
+              ${isWholesale ? `<td style="text-align: center; white-space: nowrap;">${item.hsn || '-'}</td>` : ''}
               <td style="text-align: center;">
                 ${item.quantity} ${getItemDisplayUnit(item)}
               </td>
@@ -1601,7 +1611,7 @@ ${pagesLs.map((page, pageIdx) => {
         <tr>
           <th style="width: 25px;">#</th>
           <th style="text-align: left;">ITEM & DESCRIPTION</th>
-          ${isWholesale ? '<th style="width: 50px;">HSN</th>' : ''}
+          ${isWholesale ? '<th style="width: 58px;">HSN</th>' : ''}
           <th style="width: 40px; text-align: center;">QTY</th>
           <th style="width: 40px; text-align: center;">UNIT</th>
           <th style="width: 60px; text-align: right;">RATE (₹)</th>
@@ -1644,7 +1654,7 @@ ${pagesLs.map((page, pageIdx) => {
                 <div>${item.productName || 'Item'}</div>
                 ${metaLine}
               </td>
-              ${isWholesale ? `<td style="text-align: center;">${item.hsn || '-'}</td>` : ''}
+              ${isWholesale ? `<td style="text-align: center; white-space: nowrap;">${item.hsn || '-'}</td>` : ''}
               <td style="text-align: center;">${item.quantity}</td>
               <td style="text-align: center;">
                 ${getItemDisplayUnit(item)}
@@ -2273,7 +2283,7 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
             <View style={styles.p140TableHead}>
               <Text style={[styles.p140Th, { width: 22, textAlign: 'center' }]}>#</Text>
               <Text style={[styles.p140Th, { flex: 2 }]}>ITEM & DESCRIPTION</Text>
-              {isWholesale && <Text style={[styles.p140Th, { width: 42, textAlign: 'center' }]}>HSN</Text>}
+              {isWholesale && <Text style={[styles.p140Th, { width: 56, textAlign: 'center' }]}>HSN</Text>}
               <Text style={[styles.p140Th, { width: 38, textAlign: 'center' }]}>QTY</Text>
               <Text style={[styles.p140Th, { width: 50, textAlign: 'right' }]}>RATE</Text>
               <Text style={[styles.p140Th, { width: 42, textAlign: 'right' }]}>DISC</Text>
@@ -2304,7 +2314,7 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
                     {metaText ? <Text style={{ fontSize: 8.5, color: '#64748B', marginTop: 1 }}>{metaText}</Text> : null}
                   </View>
                   {isWholesale && (
-                    <Text style={[styles.p140Td, { width: 42, textAlign: 'center' }]}>{item.hsn || '-'}</Text>
+                    <Text numberOfLines={1} style={[styles.p140Td, { width: 56, textAlign: 'center' }]}>{item.hsn || '-'}</Text>
                   )}
                   <Text style={[styles.p140Td, { width: 38, textAlign: 'center' }]}>
                     {item.quantity} {getItemDisplayUnit(item)}
@@ -2676,7 +2686,7 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
                     })()}
                   </View>
                   {isWholesale && (
-                    <Text style={[styles.lsTd, { width: 60 }]}>{item.hsn || '-'}</Text>
+                    <Text numberOfLines={1} style={[styles.lsTd, { width: 60 }]}>{item.hsn || '-'}</Text>
                   )}
                   <Text style={[styles.lsTd, { width: 45, textAlign: 'center' }]}>
                     {item.quantity}

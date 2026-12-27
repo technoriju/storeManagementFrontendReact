@@ -27,6 +27,7 @@ import {
   printOrSavePdfReport,
   shareReportToWhatsApp,
 } from '../../reports/utils/reportExportUtils';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 export const CustomerDetailsScreen = ({ route, navigation, customerId, onNavigate }: any) => {
   const theme = useTheme();
@@ -423,7 +424,7 @@ export const CustomerDetailsScreen = ({ route, navigation, customerId, onNavigat
                 <View key={item.id || idx} style={[styles.txnRow, { borderBottomColor: theme.colors.divider }]}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.txnTitle, { color: theme.colors.text }]}>{item.invoiceNumber}</Text>
-                    <Text style={{ fontSize: 10.5, color: theme.colors.textSecondary }}>{item.date} • {item.paymentStatus || 'Completed'}</Text>
+                    <Text style={{ fontSize: 10.5, color: theme.colors.textSecondary }}>{showDate(item.date)} • {item.paymentStatus || 'Completed'}</Text>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
                     <Text style={[styles.txnAmount, { color: theme.colors.text }]}>₹{Number(item.total || 0).toLocaleString()}</Text>

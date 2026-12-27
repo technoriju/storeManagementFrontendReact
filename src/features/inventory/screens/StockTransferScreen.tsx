@@ -15,7 +15,7 @@ import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { ProductSearchSelect } from '../../../shared/components/inputs/ProductSearchSelect';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { useTheme } from '../../../shared/theme/theme';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 import { formatApiErrorMessage } from '../../../shared/utils/errorUtils';
 import { Product } from '../../products/types';
 import { useUnits } from '../../units/api/useUnit';
@@ -110,7 +110,7 @@ export const StockTransferScreen = ({ onOpenWarehouses }: { onOpenWarehouses?: (
           searchPlaceholder="Search warehouse or product..."
           hasCheckbox={false}
           columns={[
-            { key: 'transferDate', title: 'Date', width: 110 },
+            { key: 'transferDate', title: 'Date', width: 110, render: (v: string) => <Text style={{ color: theme.colors.text }}>{showDate(v)}</Text> },
             { key: 'fromWarehouseName', title: 'From and to', flex: 1.4, minWidth: 220, render: (_: any, t: StockTransfer) => route(t) },
             {
               key: 'items',
@@ -132,7 +132,7 @@ export const StockTransferScreen = ({ onOpenWarehouses }: { onOpenWarehouses?: (
               <Text style={{ color: theme.colors.text }}>{goodsOf(t)}</Text>
               {!!t.notes && <Text style={{ color: theme.colors.textSecondary }}>{t.notes}</Text>}
               <View style={styles.cardHead}>
-                <Text style={{ color: theme.colors.textSecondary }}>{t.transferDate}</Text>
+                <Text style={{ color: theme.colors.textSecondary }}>{showDate(t.transferDate)}</Text>
                 {undoButton(t)}
               </View>
             </View>
@@ -194,7 +194,8 @@ const TransferDialog = ({ warehouses, onSaved, onClose }: DialogProps) => {
 
   const problem = () => {
     if (from === to) return 'Choose two different warehouses';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Enter the date as YYYY-MM-DD';
+    const wrongDate = dateError(date);
+    if (wrongDate) return wrongDate;
     if (lines.length === 0) return 'Add at least one product';
     for (const l of lines) {
       if (!(baseQuantityOf(l) > 0)) return `Enter how much of ${l.product.name} is moved`;

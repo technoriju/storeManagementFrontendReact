@@ -36,7 +36,7 @@ import {
   useAddLeaveType,
 } from '../api/useLeaves';
 import { useEmployees } from '../api/useEmployees';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 
 interface LeaveScreenProps {
   initialSubTab?: 'leave_list' | 'leave_types';
@@ -178,6 +178,11 @@ export const LeaveScreen: React.FC<LeaveScreenProps> = ({ initialSubTab = 'leave
       setFormError('Please select a leave type');
       return;
     }
+    const wrongDate = dateError(startDate, 'start date') || dateError(endDate, 'end date');
+    if (wrongDate) {
+      setFormError(wrongDate);
+      return;
+    }
     if (!(leaveDays(startDate, endDate) > 0)) {
       setFormError('Enter valid dates: the end date cannot be before the start date');
       return;
@@ -300,7 +305,7 @@ export const LeaveScreen: React.FC<LeaveScreenProps> = ({ initialSubTab = 'leave
       render: (_: any, item: LeaveRequest) => (
         <View>
           <Text style={[styles.cellText, { color: theme.colors.text }]}>
-            {item.startDate} to {item.endDate}
+            {showDate(item.startDate)} to {showDate(item.endDate)}
           </Text>
           <Text style={[styles.cellTextSmall, { color: theme.colors.textSecondary }]}>
             {item.totalDays} day{item.totalDays > 1 ? 's' : ''}
@@ -555,7 +560,7 @@ export const LeaveScreen: React.FC<LeaveScreenProps> = ({ initialSubTab = 'leave
                   </View>
 
                   <Text style={[styles.cardPeriod, { color: theme.colors.textSecondary }]}>
-                    {item.startDate} to {item.endDate} ({item.totalDays} day{item.totalDays > 1 ? 's' : ''})
+                    {showDate(item.startDate)} to {showDate(item.endDate)} ({item.totalDays} day{item.totalDays > 1 ? 's' : ''})
                   </Text>
 
                   <Text style={[styles.cardReason, { color: theme.colors.text }]}>

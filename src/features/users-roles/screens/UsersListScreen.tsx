@@ -136,7 +136,8 @@ export const UsersListScreen: React.FC = () => {
     setEmail('');
     setPhone('');
     setPassword('');
-    setSelectedRoleId(roles.length > 0 ? roles[0].id : undefined);
+    // Chosen on purpose, never the strongest role by itself
+    setSelectedRoleId(undefined);
     setSelectedBranchId(branchOptions[0]?.value);
     setIsActive(true);
     setFormError('');

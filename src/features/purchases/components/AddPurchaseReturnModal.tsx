@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString } from '../../../shared/utils/dateUtils';
 import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import {
   View,
@@ -426,6 +426,11 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
   const handleSubmit = async () => {
     if (!purchaseId) {
       setErrorMessage('Please choose or enter a valid purchase bill.');
+      return;
+    }
+    const wrongDate = dateError(date, 'date of the return');
+    if (wrongDate) {
+      setErrorMessage(wrongDate);
       return;
     }
 

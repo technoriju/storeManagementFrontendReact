@@ -1,11 +1,18 @@
+import { Alert } from 'react-native';
 import { BaseRepository } from './BaseRepository';
 import { Product } from '../../types/models';
 import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { db } from '../database/db';
-import { isSurelyUnsent, outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
+import { isSurelyUnsent, outboxRepo, syncMetadataRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
 import { isLocalId, nextLocalId } from '../../shared/utils/localId';
 import { saveWarehouseStock } from './warehouseStock';
+
+/** The server answered and did not save it. Without an answer, or when it is down, the entry waits on this device. */
+const isRefused = (err: any): boolean => {
+  const status = Number(err?.response?.status || 0);
+  return status >= 400 && ![502, 503, 504].includes(status);
+};
 
 export class ProductRepository extends BaseRepository<Product> {
   protected tableName = 'products';
@@ -99,7 +106,7 @@ export class ProductRepository extends BaseRepository<Product> {
 
   private toApiPayload(entity: Product): any {
     const unitId = entity.unitId || (entity as any).baseUnitId;
-    const baseUnitId = unitId ? Number(unitId) : 1;
+    const baseUnitId = unitId ? Number(unitId) : undefined;
     const sku = entity.sku || (entity as any).productCode || `SKU-${Date.now()}`;
     const productCode = (entity as any).productCode || sku;
 
@@ -119,9 +126,10 @@ export class ProductRepository extends BaseRepository<Product> {
       payload.gst = Number(entity.gst);
       payload.isPriceInclusive = Boolean(entity.isPriceInclusive);
     }
-    if (entity.categoryId) payload.categoryId = Number(entity.categoryId);
-    if (entity.subCategoryId) payload.subCategoryId = Number(entity.subCategoryId);
-    if (entity.brandId) payload.brandId = Number(entity.brandId);
+    // Also when they were emptied
+    payload.categoryId = entity.categoryId ? Number(entity.categoryId) : null;
+    payload.subCategoryId = entity.subCategoryId ? Number(entity.subCategoryId) : null;
+    payload.brandId = entity.brandId ? Number(entity.brandId) : null;
 
     if (entity.purchasePrice !== undefined && entity.purchasePrice !== null) {
       payload.purchasePrice = Number(entity.purchasePrice);
@@ -149,10 +157,7 @@ export class ProductRepository extends BaseRepository<Product> {
       payload.stockQuantity = Number(entity.stockQuantity);
     }
     const subUnitId = entity.subUnitId || entity.subunitId || (entity as any).sub_unit_id;
-    if (subUnitId) {
-      payload.subUnitId = Number(subUnitId);
-      payload.subunitId = Number(subUnitId);
-    }
+    payload.subUnitId = payload.subunitId = subUnitId ? Number(subUnitId) : null;
     if (entity.conversionRate !== undefined && entity.conversionRate !== null) {
       payload.conversionRate = Number(entity.conversionRate);
     }
@@ -161,6 +166,10 @@ export class ProductRepository extends BaseRepository<Product> {
   }
 
   protected async syncWithApi(entity: Product, operation: 'insert' | 'update'): Promise<void> {
+    // Taken away by releaseInventedChoices
+    if (operation === 'insert' && entity.unitId === null) {
+      throw new Error('Open the product under Products, choose its unit again and save.');
+    }
     const payload = this.toApiPayload(entity);
     const { baseUnitId, categoryId, subCategoryId, brandId, subUnitId } = payload;
     if ([baseUnitId, categoryId, subCategoryId, brandId, subUnitId].some(isLocalId)) {
@@ -175,12 +184,64 @@ export class ProductRepository extends BaseRepository<Product> {
 
     // Bills made since then are sent on their own, so the stock starts from the opening stock
     payload.openingStock = payload.stockQuantity = Number(entity.openingStock || 0);
-    const response = await apiClient.post(API_ENDPOINTS.PRODUCTS.BASE, payload);
+    const response = await apiClient.post(API_ENDPOINTS.PRODUCTS.BASE, payload).catch(async (err) => {
+      // Made offline, and its SKU was taken in the meantime: bills with it must not wait for a new one
+      const reason = String(err?.response?.data?.message || '');
+      if (err?.response?.status !== 409 || !reason.startsWith('SKU')) throw err;
+      const sku = `${payload.sku}-${String(Date.now()).slice(-4)}`;
+      const saved = await apiClient.post(API_ENDPOINTS.PRODUCTS.BASE, { ...payload, sku, productCode: sku });
+      await db.execute(`UPDATE products SET sku = ? WHERE id = ?`, [sku, entity.id]);
+      Alert.alert('SKU not free', `${payload.sku} belongs to another product now. "${entity.name}" was saved with the SKU ${sku}.`);
+      return saved;
+    });
     const serverId = Number((response.data?.data || response.data)?.id);
     // The list can have loaded the same product in between
     await db.execute(`DELETE FROM products WHERE id = ?`, [serverId]);
     await db.execute(`UPDATE products SET id = ?, syncStatus = 'synced' WHERE id = ?`, [serverId, entity.id]);
     await outboxRepo.rebaseEntity(this.tableName, entity.id, serverId, serverId);
+  }
+
+  /**
+   * Once after the update: the product form used to offer categories and units that do not exist
+   * (Electronics, Box, ...). Unsent products with such a choice would get the first real category and
+   * unit with the same number, so the choice is taken away and the user is asked to make it again.
+   */
+  public async releaseInventedChoices(): Promise<void> {
+    const DONE = 'invented_choices_released';
+    if (await syncMetadataRepo.getCursor(DONE)) return;
+    const res = await db.execute(`SELECT id, payload FROM outbox WHERE entityType = 'products' AND operation = 'CREATE'`);
+    for (const row of (res.rows as any[]) || []) {
+      const product = JSON.parse(row.payload || '{}');
+      const madeAt = Date.parse(product.createdAt) || 0;
+      const missing: string[] = [];
+      for (const [table, field, column, word] of [
+        ['units', 'unitId', 'unitId', 'unit'],
+        ['categories', 'categoryId', 'categoryId', 'category'],
+        ['sub_categories', 'subCategoryId', 'subCategoryId', 'sub category'],
+      ]) {
+        const id = Number(product[field] || 0);
+        if (!id) continue;
+        const found = await db.execute(`SELECT createdAt FROM ${table} WHERE id = ?`, [id]);
+        const createdAt = found.rows?.[0]?.createdAt as string | undefined;
+        // One made after the product cannot be the one that was chosen
+        if (createdAt && (isLocalId(id) || !(Date.parse(createdAt) > madeAt))) continue;
+        product[field] = null;
+        missing.push(word);
+        await db.execute(`UPDATE products SET ${column} = NULL WHERE id = ?`, [product.id]);
+      }
+      if (missing.length === 0) continue;
+      if (missing.includes('unit')) product.baseUnitId = null;
+      if (missing.includes('category')) {
+        product.category = product.categoryName = undefined;
+        await db.execute(`UPDATE products SET categoryName = NULL WHERE id = ?`, [product.id]);
+      }
+      await db.execute(`UPDATE outbox SET payload = ? WHERE id = ?`, [JSON.stringify(product), row.id]);
+      await outboxRepo.markFailed(
+        row.id,
+        `The ${missing.join(' and ')} of this product did not exist. Open the product under Products, choose ${missing.length > 1 ? 'them' : 'it'} again and save.`,
+      );
+    }
+    await syncMetadataRepo.setCursor(DONE, new Date().toISOString());
   }
 
   /** Products the server does not have yet: waiting to be sent, or refused by it */
@@ -576,6 +637,7 @@ export class ProductRepository extends BaseRepository<Product> {
           openingStock: serverData.openingStock !== undefined ? Number(serverData.openingStock) : stockQty,
           categoryName: serverData.category?.name || serverData.categoryName || data.categoryName,
           brandName: serverData.brand?.name || serverData.brandName || data.brandName,
+          baseUnitName: serverData.baseUnitName || data.baseUnitName,
           createdAt: serverData.createdAt || new Date().toISOString(),
           updatedAt: serverData.updatedAt || new Date().toISOString(),
           syncStatus: 'synced',
@@ -590,9 +652,7 @@ export class ProductRepository extends BaseRepository<Product> {
         return entity;
       }
     } catch (err: any) {
-      if (err?.response && err.response.status >= 400 && err.response.status < 500) {
-        throw err;
-      }
+      if (isRefused(err)) throw err;
       console.warn('[ProductRepository] createDirect API error, fallback to offline:', err?.message);
       firstError = String(err?.message || err);
     }
@@ -600,6 +660,11 @@ export class ProductRepository extends BaseRepository<Product> {
     // Offline fallback
     const sameSku = await db.execute(`SELECT id FROM products WHERE sku = ?`, [sku]);
     if (sameSku.rows?.length) throw new Error(`A product with the SKU ${sku} already exists`);
+    if (data.barcode) {
+      const sameBarcode = await db.execute(`SELECT name FROM products WHERE barcode = ?`, [data.barcode]);
+      const other: any = sameBarcode.rows?.[0];
+      if (other) throw new Error(`Barcode ${data.barcode} already belongs to "${other.name}"`);
+    }
     const now = new Date().toISOString();
     const fallbackEntity: Product = {
       ...data,
@@ -651,9 +716,7 @@ export class ProductRepository extends BaseRepository<Product> {
       await this.update(updatedEntity, false);
       return updatedEntity;
     } catch (err: any) {
-      if (err?.response && err.response.status >= 400 && err.response.status < 500) {
-        throw err;
-      }
+      if (isRefused(err)) throw err;
       const fallbackEntity: Product = {
         ...merged,
         updatedAt: new Date().toISOString(),

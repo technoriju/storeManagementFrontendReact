@@ -385,7 +385,7 @@ export class ReportsService {
             ELSE 'General'
           END as category,
           p.stockQuantity,
-          COALESCE(u.shortName, u.name, 'Box') as baseUnit,
+          COALESCE(u.shortName, u.name, 'Unit') as baseUnit,
           p.conversionRate,
           COALESCE(su.name, 'Pcs') as subUnit,
           COALESCE(p.cost, 0) as cost,

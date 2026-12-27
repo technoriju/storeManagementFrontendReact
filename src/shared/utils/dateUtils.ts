@@ -35,3 +35,26 @@ export const getLocalDateString = (d?: Date | string | null): string => {
   const day = String(dateObj.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 };
+
+/** What is wrong with a typed date, or null: it must be a real day, written YYYY-MM-DD. */
+export const dateError = (value: string, label = 'date'): string | null => {
+  const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})(T.*)?$/.exec(String(value || '').trim()) || [];
+  const real = new Date(Number(year), Number(month) - 1, Number(day));
+  if (Number(year) >= 1950 && Number(year) < 2100 && real.getMonth() === Number(month) - 1 && real.getDate() === Number(day)) {
+    return null;
+  }
+  return `Enter the ${label} as YYYY-MM-DD, e.g. ${getLocalDateString()}`;
+};
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** How every list and detail page shows a date: 27 Dec 2026 */
+export const showDate = (value?: string | null): string => {
+  if (!value) return '-';
+  const [year, month, day] = getLocalDateString(value).split('-');
+  return MONTHS[Number(month) - 1] ? `${day} ${MONTHS[Number(month) - 1]} ${year}` : value;
+};
+
+/** The same with the time: 27 Dec 2026 04:36 PM */
+export const showDateTime = (value: string): string =>
+  `${showDate(value)} ${new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;

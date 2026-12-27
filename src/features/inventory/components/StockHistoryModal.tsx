@@ -14,6 +14,7 @@ import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { X, History, ArrowUpRight, ArrowDownLeft, RefreshCw } from 'lucide-react-native';
 import { useStockTransactions } from '../api/useStock';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 interface StockHistoryModalProps {
   visible: boolean;
@@ -46,7 +47,7 @@ export const StockHistoryModal: React.FC<StockHistoryModalProps> = ({
     if (!isoString) return '';
     try {
       const d = new Date(isoString);
-      return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      return `${showDate(isoString)} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     } catch {
       return isoString;
     }

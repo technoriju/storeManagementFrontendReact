@@ -31,7 +31,7 @@ import {
   useDeleteMoneyTransfer,
 } from '../api/useMoneyTransfers';
 import { useBankAccounts } from '../api/useBankAccounts';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 
 export const MoneyTransferListScreen = () => {
   const theme = useTheme();
@@ -131,6 +131,11 @@ export const MoneyTransferListScreen = () => {
       setFormError('Please enter a valid transfer amount greater than 0');
       return;
     }
+    const wrongDate = dateError(transferDate);
+    if (wrongDate) {
+      setFormError(wrongDate);
+      return;
+    }
 
     const fromAcc = accounts.find((a) => a.id === fromAccountId);
     const toAcc = accounts.find((a) => a.id === toAccountId);
@@ -200,7 +205,7 @@ export const MoneyTransferListScreen = () => {
       flex: 1.2,
       minWidth: 100,
       render: (value: string | undefined) => {
-        const d = value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+        const d = showDate(value);
         return <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>{d}</Text>;
       },
     },

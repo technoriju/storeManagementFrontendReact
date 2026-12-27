@@ -8,6 +8,8 @@ import { useSupplierStore } from '../store/supplierStore';
 import { Supplier } from '../../../types/models';
 import { X } from 'lucide-react-native';
 import { gstStateCode } from '../../settings/store/invoiceSettings.store';
+import { contactError } from '../../../shared/utils/contactCheck';
+import { useOnce } from '../../../shared/hooks/useOnce';
 
 interface SupplierFormScreenProps {
   supplierId?: number | string | null;
@@ -29,6 +31,7 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
   const [postalCode, setPostalCode] = useState('');
   const [gstin, setGstin] = useState('');
   const [savedGstin, setSavedGstin] = useState('');
+  const [savedContact, setSavedContact] = useState({ phone: '', email: '' });
   const [isActive, setIsActive] = useState(true);
 
   const resetForm = () => {
@@ -43,6 +46,7 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
     setPostalCode('');
     setGstin('');
     setSavedGstin('');
+    setSavedContact({ phone: '', email: '' });
     setIsActive(true);
   };
 
@@ -66,6 +70,7 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
         setAddress(supplier.address || '');
         setGstin(supplier.gstin || '');
         setSavedGstin(supplier.gstin || '');
+        setSavedContact({ phone: supplier.phone || '', email: supplier.email || '' });
         setIsActive(String(supplier.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
         // In a real app we'd parse city/state from address if not in DB
       }
@@ -79,7 +84,7 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
     onNavigate('list');
   };
 
-  const handleSave = async () => {
+  const handleSave = useOnce(async () => {
     if (!firstName.trim()) {
       Alert.alert('First Name is required');
       return;
@@ -87,6 +92,15 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
     // It decides between IGST and CGST + SGST on new bills
     if (gstin.trim() && gstin !== savedGstin && !gstStateCode(gstin)) {
       Alert.alert('GSTIN is not correct', 'A GSTIN has 15 characters and starts with the state code, e.g. 19ABCDE1234F1Z5');
+      return;
+    }
+
+    const wrong = contactError(
+      phone.trim() === savedContact.phone.trim() ? '' : phone,
+      email.trim() === savedContact.email.trim() ? '' : email,
+    );
+    if (wrong) {
+      Alert.alert('Not saved', wrong);
       return;
     }
 
@@ -102,8 +116,8 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
           const updated: Supplier = {
             ...existing,
             name: fullName,
-            email,
-            phone,
+            email: email.trim(),
+            phone: phone.trim(),
             address: fullAddress,
             gstin: gstin.trim().toUpperCase(),
             status,
@@ -116,8 +130,8 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
       } else {
         const newSupplier = await supplierRepository.createDirect({
           name: fullName,
-          email,
-          phone,
+          email: email.trim(),
+          phone: phone.trim(),
           address: fullAddress,
           gstin: gstin.trim().toUpperCase() || undefined,
           status,
@@ -132,7 +146,7 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
       console.error(e);
       Alert.alert('Failed to save supplier', e?.message);
     }
-  };
+  });
 
   return (
     <Modal transparent visible animationType="fade">

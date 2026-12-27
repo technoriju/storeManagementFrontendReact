@@ -7,6 +7,8 @@ import { useCustomerStore } from '../store/customerStore';
 import { CUSTOMER_QUERY_KEY } from '../api/useCustomer';
 import { Customer } from '../../../types/models';
 import { gstStateCode } from '../../settings/store/invoiceSettings.store';
+import { contactError } from '../../../shared/utils/contactCheck';
+import { useOnce } from '../../../shared/hooks/useOnce';
 import { X } from 'lucide-react-native';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 
@@ -31,6 +33,7 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
   const [postalCode, setPostalCode] = useState('');
   const [gstin, setGstin] = useState('');
   const [savedGstin, setSavedGstin] = useState('');
+  const [savedContact, setSavedContact] = useState({ phone: '', email: '' });
   const [isActive, setIsActive] = useState(true);
 
   const resetForm = () => {
@@ -45,6 +48,7 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
     setPostalCode('');
     setGstin('');
     setSavedGstin('');
+    setSavedContact({ phone: '', email: '' });
     setIsActive(true);
   };
 
@@ -68,6 +72,7 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
         setAddress(customer.address || '');
         setGstin(customer.gstin || '');
         setSavedGstin(customer.gstin || '');
+        setSavedContact({ phone: customer.phone || '', email: customer.email || '' });
         setIsActive(customer.status ? customer.status.toUpperCase() === 'ACTIVE' : true);
       }
     } catch (e) {
@@ -80,7 +85,7 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
     onNavigate('list');
   };
 
-  const handleSave = async () => {
+  const handleSave = useOnce(async () => {
     if (!firstName.trim()) {
       Alert.alert('First Name is required');
       return;
@@ -88,6 +93,19 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
     // It decides between IGST and CGST + SGST on new bills
     if (gstin.trim() && gstin !== savedGstin && !gstStateCode(gstin)) {
       Alert.alert('GSTIN is not correct', 'A GSTIN has 15 characters and starts with the state code, e.g. 19ABCDE1234F1Z5');
+      return;
+    }
+
+    const newPhone = phone.trim() === savedContact.phone.trim() ? '' : phone.trim();
+    const wrong = contactError(newPhone, email.trim() === savedContact.email.trim() ? '' : email);
+    if (wrong) {
+      Alert.alert('Not saved', wrong);
+      return;
+    }
+    // The server keeps one customer per phone number: a second one would become the first
+    const samePhone = newPhone ? await customerRepository.findByPhone(newPhone) : null;
+    if (samePhone && Number(samePhone.id) !== Number(customerId)) {
+      Alert.alert('Not saved', `The phone number ${newPhone} already belongs to the customer "${samePhone.name}"`);
       return;
     }
 
@@ -103,8 +121,8 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
           const updated: Customer = {
             ...existing,
             name: fullName,
-            email,
-            phone,
+            email: email.trim(),
+            phone: phone.trim(),
             address: fullAddress,
             gstin: gstin.trim().toUpperCase(),
             status: customerStatus,
@@ -118,8 +136,8 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
         const newCustomer: Customer = {
           id: Math.floor(Math.random() * -1000000000),
           name: fullName,
-          email,
-          phone,
+          email: email.trim(),
+          phone: phone.trim(),
           address: fullAddress,
           gstin: gstin.trim().toUpperCase(),
           status: customerStatus,
@@ -137,7 +155,7 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
       console.error(e);
       Alert.alert('Failed to save customer', e?.message);
     }
-  };
+  });
 
   return (
     <Modal transparent visible animationType="fade">

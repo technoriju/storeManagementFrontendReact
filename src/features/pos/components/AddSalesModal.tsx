@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { usePermissions } from '../../../core/auth/usePermissions';
+import { useAuthStore } from '../../../core/auth/auth.store';
 import { describeShortages, findOversold, OversellLine, OVERSELL_PERMISSION } from '../utils/oversell';
 import { OversellPrompt, OversellPromptState } from './OversellPrompt';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString } from '../../../shared/utils/dateUtils';
+import { discountError } from '../../../shared/utils/discountCheck';
 import { billPayment, editPaymentState } from '../../../shared/utils/editPaymentState';
 import { SweetConfirmModal } from '../../../shared/components/feedback/SweetConfirmModal';
 import {
+  Alert,
   View,
   StyleSheet,
   Text,
@@ -21,6 +24,7 @@ import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { WarehouseSelect } from '../../../shared/components/forms/WarehouseSelect';
 import { documentAsBill } from '../../../shared/utils/convertDocument';
+import { contactError } from '../../../shared/utils/contactCheck';
 import { useWarehouses } from '../../settings/api/useMasters';
 import { getWarehouseStock } from '../../../core/repositories/warehouseStock';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
@@ -122,7 +126,9 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
   const [orderTax, setOrderTax] = useState<string>('0');
   const [orderDiscount, setOrderDiscount] = useState<string>('0');
   const [shipping, setShipping] = useState<string>('0');
-  const [biller, setBiller] = useState<string>('Admin');
+  const user = useAuthStore((state) => state.user);
+  const userName = user?.fullName || user?.name || user?.username || 'Admin';
+  const [biller, setBiller] = useState<string>(userName);
   const [notes, setNotes] = useState<string>('');
   const [priceType, setPriceType] = useState<PriceType>('wholesale');
 
@@ -162,7 +168,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
   const [balanceChangePrompt, setBalanceChangePrompt] = useState<string | null>(null);
 
   // Payment Status & Received Amount State
-  const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Unpaid' | 'Partial'>('Unpaid');
+  const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Unpaid' | 'Partial'>('Paid');
+  const paymentChosenRef = useRef<boolean>(false);
   const [amountReceived, setAmountReceived] = useState<string>('');
 
   // Product Search & Items Table
@@ -287,7 +294,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
               const lineDiscounts = (existingItems || []).reduce((sum: number, it: any) => sum + Number(it.discount || 0), 0);
               setOrderDiscount(String(Math.max(0, Number((Number(existingSale.discount || 0) - lineDiscounts).toFixed(2)))));
               setShipping(String(existingSale.shipping || 0));
-              setBiller(existingSale.biller || 'Admin');
+              setBiller(existingSale.biller || userName);
 
               // Detect price tier from notes or customer
               let detectedPriceType: PriceType = 'wholesale';
@@ -455,7 +462,9 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
         setOrderDiscount('0');
         setShipping('0');
         setNotes('');
-        setPaymentStatus('Unpaid');
+        setBiller(userName);
+        setPaymentStatus('Paid');
+        paymentChosenRef.current = false;
         setAmountReceived('');
         setShowPreviousBalance(false);
         setPreviousBalanceAmount('0');
@@ -464,6 +473,13 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
       }
     }
   }, [visible, editSaleId, fromQuotation, fetchProducts]);
+
+  // A walk-in customer pays at once, a known one can buy on credit. The user's own choice stays.
+  const chooseCustomer = (id: string) => {
+    setCustomerId(id);
+    if (editSaleId || paymentChosenRef.current || status !== 'Completed') return;
+    setPaymentStatus(!id || id === 'walkin' ? 'Paid' : 'Unpaid');
+  };
 
   // Handle Wholesale vs Retail Price Type Switching
   const handlePriceTypeChange = (newType: PriceType) => {
@@ -499,6 +515,12 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
 
     if (!trimmedName && !trimmedPhone) {
       setCustomerModalError('Please enter customer mobile number or name.');
+      return;
+    }
+
+    const wrong = contactError(trimmedPhone);
+    if (wrong) {
+      setCustomerModalError(wrong);
       return;
     }
 
@@ -548,7 +570,10 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
           useCustomerStore.getState().addCustomer(targetCustomer);
         } catch {}
 
-        setCustomerId(String(targetCustomer.id));
+        chooseCustomer(String(targetCustomer.id));
+        if (trimmedPhone && trimmedName && targetCustomer.name?.trim().toLowerCase() !== trimmedName.toLowerCase()) {
+          Alert.alert('Existing customer selected', `The phone number ${trimmedPhone} already belongs to "${targetCustomer.name}"`);
+        }
       }
       setNewCustomerName('');
       setNewCustomerPhone('');
@@ -587,6 +612,9 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
       const finalStock = parseFloat(newProductStock) || 0;
       const finalSku = newProductSku.trim() || `SKU-${Math.floor(100000 + Math.random() * 900000)}`;
       const selectedUnit = newProductUnitId || (unitList.length > 0 ? String(unitList[0].id) : undefined);
+      if (finalPurchase < 0 || finalStock < 0 || wholesaleP < 0 || retailP < 0) {
+        throw new Error('Prices and stock cannot be negative');
+      }
 
       const created = await productRepository.createDirect({
         name: trimmed,
@@ -599,6 +627,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
         cost: finalPurchase,
         unitId: selectedUnit ? Number(selectedUnit) : undefined,
         baseUnitId: selectedUnit ? Number(selectedUnit) : undefined,
+        baseUnitName: unitList.find((u) => String(u.id) === selectedUnit)?.name,
         stockQuantity: finalStock,
         openingStock: finalStock,
       });
@@ -843,7 +872,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
         (product.subunitId && (String(s.id) === String(product.subunitId) || String(s.backendId) === String(product.subunitId)))
       );
 
-      const baseUnitName = baseUnit?.name || baseUnit?.shortName || (product as any).baseUnitName || 'Box';
+      const baseUnitName = baseUnit?.name || baseUnit?.shortName || (product as any).baseUnitName || 'Unit';
       const resolvedSubUnitName = subUnit?.name || (product as any).subUnitName || product.subUnit?.name || undefined;
 
       // Default for sales: base unit unless explicitly chosen
@@ -987,6 +1016,11 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
       setErrorMessage('Please add at least one product to the sale.');
       return;
     }
+    const wrong = dateError(date, 'date of the bill') || discountError(items, orderDiscount, itemsTax + orderTaxNum + shippingNum);
+    if (wrong) {
+      setErrorMessage(wrong);
+      return;
+    }
 
     // More than the local stock (SAL-09); only completed sales take stock
     if (opts?.confirmedOversell !== true && status === 'Completed') {
@@ -1028,6 +1062,10 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
       setErrorMessage(
         `Amount paid ₹${payment.cash.toFixed(2)} is more than the payable amount ₹${payment.payable.toFixed(2)}. Enter the payable amount here and record the extra money as an advance with "Receive Payment".`
       );
+      return;
+    }
+    if (status === 'Completed' && (!customerId || customerId === 'walkin') && payment.due > 0.005) {
+      setErrorMessage(`₹${payment.due.toFixed(2)} is still unpaid. Select a customer to sell on credit, or set Payment Status to Paid.`);
       return;
     }
 
@@ -1209,7 +1247,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
       setPreviousBalanceAmount('0');
       setCustomerRawBalance(0);
       setUnpaidInvoicesCount(0);
-      setPaymentStatus('Unpaid');
+      setPaymentStatus('Paid');
       setStatus('Completed');
       setAmountReceived('');
       onClose();
@@ -1277,7 +1315,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
                       placeholder={allCustomers.length === 0 ? 'Walk-in Customer (Cash)' : 'Select / Walk-in Customer'}
                       options={customerOptions}
                       value={customerId}
-                      onSelect={(val) => setCustomerId(String(val))}
+                      onSelect={(val) => chooseCustomer(String(val))}
                       searchable
                     />
                   </View>
@@ -1882,6 +1920,9 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
                     onSelect={(val) => {
                       setStatus(val);
                       if (val === 'Pending') setPaymentStatus('Unpaid');
+                      else if (val === 'Completed' && !paymentChosenRef.current && !editSaleId) {
+                        setPaymentStatus(!customerId || customerId === 'walkin' ? 'Paid' : 'Unpaid');
+                      }
                     }}
                   />
                 </View>
@@ -1891,7 +1932,10 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
                     placeholder="Select Payment"
                     options={paymentStatusOptions}
                     value={paymentStatus}
-                    onSelect={(val) => setPaymentStatus(val as any)}
+                    onSelect={(val) => {
+                      paymentChosenRef.current = true;
+                      setPaymentStatus(val as any);
+                    }}
                   />
                 </View>
                 {paymentStatus === 'Partial' && (
@@ -2480,7 +2524,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
                     label="Unit"
                     placeholder="Select Unit"
                     options={unitOptions}
-                    value={newProductUnitId}
+                    value={newProductUnitId || String(unitList[0]?.id || '')}
                     onSelect={(val) => setNewProductUnitId(String(val))}
                   />
                 </View>

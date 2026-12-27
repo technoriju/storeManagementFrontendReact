@@ -24,7 +24,10 @@ import { saleRepository } from '../../../core/repositories/SaleRepository';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../components/ReceiptPrintPreviewModal';
 import { getProductPriceByType } from '../utils/priceUtils';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
-import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
+import { discountError } from '../../../shared/utils/discountCheck';
+import { contactError } from '../../../shared/utils/contactCheck';
+import { generateBillNumber } from '../../../shared/utils/documentNumber';
+import { useAuthStore } from '../../../core/auth/auth.store';
 import { usePermissions } from '../../../core/auth/usePermissions';
 import { describeShortages, findOversold, OVERSELL_PERMISSION } from '../utils/oversell';
 import { OversellPrompt, OversellPromptState } from '../components/OversellPrompt';
@@ -78,6 +81,8 @@ export const POSScreen = () => {
   const { data: customerList = [] } = useCustomers();
   const createSaleMutation = useCreateSale();
   const { can } = usePermissions();
+  const user = useAuthStore((state) => state.user);
+  const biller = user?.fullName || user?.name || user?.username || 'Cashier';
   const [oversellPrompt, setOversellPrompt] = useState<OversellPromptState | null>(null);
   const { isMobile, isTablet, isDesktop, windowWidth } = useResponsive();
 
@@ -207,6 +212,14 @@ export const POSScreen = () => {
       Alert.alert('Empty Cart', 'Please add items to cart first.');
       return;
     }
+    const wrongDiscount = discountError(
+      cart.map((item) => ({ productName: item.product.name, quantity: item.quantity, unitPrice: item.price, discount: item.discount })),
+      billDiscount,
+    );
+    if (wrongDiscount) {
+      Alert.alert('Discount not possible', wrongDiscount);
+      return;
+    }
     if (isWalkIn && leftDue > 0.005) {
       Alert.alert('Payment required', `₹${leftDue.toFixed(2)} is still unpaid. Select a customer to sell on credit.`);
       return;
@@ -235,7 +248,7 @@ export const POSScreen = () => {
 
     try {
       setIsSubmitting(true);
-      const invNum = generateDocumentNumber('POS');
+      const invNum = generateBillNumber('PS');
       const sub = getSubtotal();
       const disc = Number((getTotalDiscount() + discountOnBill).toFixed(2));
       const gTax = getTotalGST();
@@ -311,7 +324,7 @@ export const POSScreen = () => {
           warehouseId,
           orderTax: 0,
           shipping: 0,
-          biller: 'POS Cashier',
+          biller,
           previousDue: prevDue,
           advancePayment: advPay,
           showPreviousBalance: Boolean(prevDue > 0 || advPay > 0),
@@ -330,7 +343,7 @@ export const POSScreen = () => {
         customerGstin: customerList.find((c) => Number(c.id) === Number(customer?.id))?.gstin || '',
         customerType: priceType,
         isInterState: savedSale.isInterState,
-        biller: 'POS Cashier',
+        biller,
         subtotal: sub,
         discount: disc,
         gst: gTax,
@@ -382,6 +395,11 @@ export const POSScreen = () => {
       setCustomerModalError('Please enter a mobile number.');
       return;
     }
+    const wrong = contactError(trimmedPhone);
+    if (wrong) {
+      setCustomerModalError(wrong);
+      return;
+    }
 
     try {
       setIsProcessingCustomer(true);
@@ -428,21 +446,28 @@ export const POSScreen = () => {
     }
   };
 
+  // The keys belong to the bill: with a window open on top they must not act on the bill behind it
+  const isWindowOpen = showCustomerModal || showReturnModal || showPrintModal || !!oversellPrompt;
+
   useKeyboardShortcut('F2', () => {
+    if (isWindowOpen) return;
     setShowCustomerModal(true);
   });
 
   useKeyboardShortcut('F4', () => {
+    if (isWindowOpen) return;
     if (!isDesktop) setMobileTab('cart');
     setTimeout(() => discountInputRef.current?.focus(), 0);
   });
 
   useKeyboardShortcut('F8', () => {
+    if (isWindowOpen) return;
     if (!isDesktop) setMobileTab('cart');
     setTimeout(() => receivedInputRef.current?.focus(), 0);
   });
 
   useKeyboardShortcut('F12', () => {
+    if (isWindowOpen) return;
     handleCompleteSale();
   });
 
@@ -451,7 +476,7 @@ export const POSScreen = () => {
     const cRate = item.conversionRate && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
     const hasSubUnit = !!(item.subUnitId || item.subunitId || cRate > 1);
     const subUnitName = item.subUnitName || 'Pcs';
-    const baseUnitName = item.baseUnitName || item.unit || 'Box';
+    const baseUnitName = item.baseUnitName || item.unit || 'Unit';
     const subPrice = cRate > 0 ? (activePrice / cRate).toFixed(2) : activePrice.toFixed(2);
 
     return (
@@ -511,16 +536,17 @@ export const POSScreen = () => {
               paddingVertical: 2,
               borderRadius: 4,
             }}
+            disabled={!item.subUnitName}
             onPress={() => toggleCartItemUnit(item.id)}
           >
             <Text style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>
-              {item.unit || 'Unit'} ⇄
+              {item.unit || 'Unit'}{item.subUnitName ? ' ⇄' : ''}
             </Text>
           </TouchableOpacity>
         </View>
         {item.conversionRate && item.conversionRate > 1 ? (
           <Text style={{ color: c.textSecondary, fontSize: 9, marginTop: 2 }}>
-            1 {item.baseUnitName || 'Box'} = {item.conversionRate} {item.subUnitName || 'Pcs'}
+            1 {item.baseUnitName || 'Unit'} = {item.conversionRate} {item.subUnitName || 'Pcs'}
           </Text>
         ) : null}
       </View>

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import { usePermissions } from '../../../core/auth/usePermissions';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString } from '../../../shared/utils/dateUtils';
+import { discountError } from '../../../shared/utils/discountCheck';
 import { billPayment, editPaymentState } from '../../../shared/utils/editPaymentState';
 import { SweetConfirmModal } from '../../../shared/components/feedback/SweetConfirmModal';
 import {
@@ -478,6 +479,9 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
       const finalStock = parseFloat(newProductStock) || 0;
       const finalSku = newProductSku.trim() || `SKU-${Math.floor(100000 + Math.random() * 900000)}`;
       const selectedUnit = newProductUnitId || (unitList.length > 0 ? String(unitList[0].id) : undefined);
+      if (finalStock < 0 || purchaseP < 0 || wholesaleP < 0 || retailP < 0) {
+        throw new Error('Prices and stock cannot be negative');
+      }
 
       const created = await productRepository.createDirect({
         name: trimmed,
@@ -490,6 +494,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
         wholesalePrice: finalWholesale,
         unitId: selectedUnit ? Number(selectedUnit) : undefined,
         baseUnitId: selectedUnit ? Number(selectedUnit) : undefined,
+        baseUnitName: unitList.find((u) => String(u.id) === selectedUnit)?.name,
         stockQuantity: finalStock,
         openingStock: finalStock,
       });
@@ -832,6 +837,11 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
     }
     if (items.length === 0) {
       setErrorMessage('Please add at least one product to the purchase.');
+      return;
+    }
+    const wrong = dateError(date, 'date of the bill') || discountError(items, orderDiscount, itemsTax + orderTaxNum + shippingNum);
+    if (wrong) {
+      setErrorMessage(wrong);
       return;
     }
 
@@ -2078,7 +2088,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
                     label="Unit"
                     placeholder="Select Unit"
                     options={unitOptions}
-                    value={newProductUnitId}
+                    value={newProductUnitId || String(unitList[0]?.id || '')}
                     onSelect={(val) => setNewProductUnitId(String(val))}
                   />
                 </View>
