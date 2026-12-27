@@ -228,7 +228,7 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
         const response = await apiClient.post(API_ENDPOINTS.SALES_RETURNS.BASE, {
           saleId: Number(entity.saleId),
           returnNumber: entity.returnNumber,
-          clientRequestId: `sret:${entity.returnNumber || entity.id}`,
+          clientRequestId: `sret:${entity.returnNumber}:${entity.id}`,
           returnDate: entity.date ? new Date(entity.date).toISOString() : new Date().toISOString(),
           reason: entity.reason,
           subTotal: Number(entity.subtotal || 0),
@@ -527,7 +527,7 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
       const response = await apiClient.post(API_ENDPOINTS.SALES_RETURNS.BASE, {
         saleId: Number(saleReturn.saleId),
         returnNumber: saleReturn.returnNumber,
-          clientRequestId: `sret:${saleReturn.returnNumber || saleReturn.id}`,
+          clientRequestId: `sret:${saleReturn.returnNumber}:${saleReturn.id}`,
         returnDate: saleReturn.date ? new Date(saleReturn.date).toISOString() : new Date().toISOString(),
         reason: saleReturn.reason,
         subTotal: Number(saleReturn.subtotal || 0),

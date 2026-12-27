@@ -19,6 +19,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CUSTOMER_QUERY_KEY } from '../api/useCustomer';
 import { SUPPLIER_QUERY_KEY } from '../../suppliers/api/useSupplier';
 import { syncEngine } from '../../../core/sync/SyncEngine';
+import { nextLocalId } from '../../../shared/utils/localId';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppSelect, AppSelectOption } from '../../../shared/components/forms/AppSelect';
@@ -154,7 +155,8 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
     try {
       const now = new Date().toISOString();
       const newPayment: Payment = {
-        id: Math.floor(Math.random() * -1000000000),
+        // The server tells payments apart by this id, so it must be unique over all devices
+        id: -nextLocalId(),
         amount: parsedAmount,
         method,
         type: activePaymentType,

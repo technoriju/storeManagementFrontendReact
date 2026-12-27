@@ -1,7 +1,10 @@
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncStore } from './useSyncStore';
 import { outboxRepo, tombstoneRepo, OutboxItem } from './outbox';
 import { db } from '../database/db';
+import { useAuthStore } from '../auth/auth.store';
+import { hasPermission } from '../auth/usePermissions';
 import { Alert, AppState, AppStateStatus } from 'react-native';
 import { categoryRepository } from '../repositories/CategoryRepository';
 import { subCategoryRepository } from '../repositories/SubCategoryRepository';
@@ -158,6 +161,8 @@ class SyncEngine {
 
   async syncNow(options?: { pullServer?: boolean }) {
     if (!this.isOnline) return;
+    // On the login page: everything waits for the next login
+    if (!(await AsyncStorage.getItem('accessToken'))) return;
     if (this.isSyncing) {
       // Something was saved while a sync runs: send it right after, not at the next 30 s check
       this.syncAgain = true;
@@ -304,9 +309,8 @@ class SyncEngine {
         const message = Array.isArray(serverMessage)
           ? serverMessage.join('; ')
           : String(serverMessage || err?.message || err || 'Unknown error');
-        if (err?.isAxiosError && !err.response) {
-          // The server could not be reached. That says nothing about the change: it must not use up its
-          // attempts, or a longer time offline would leave it unsent for good
+        if ((err?.isAxiosError && !err.response) || [401, 408, 429].includes(status)) {
+          // The server could not be reached, or the login ran out. That says nothing about the change
           await outboxRepo.updateStatus(item.id, 'PENDING', message);
           break;
         }
@@ -371,30 +375,28 @@ class SyncEngine {
     ]);
   }
 
+  /**
+   * After login: master data first, then the bills and payments made on other devices, so they can be
+   * used offline too. Only what the screens of this user show.
+   */
   public async pullServerChanges() {
+    const { user, permissions } = useAuthStore.getState();
+    const pull = (view: string, repositories: Array<{ fetchFromApi: () => Promise<unknown> }>) =>
+      hasPermission(permissions, [view, 'reports:view'], user?.role) ? repositories.map((r) => r.fetchFromApi()) : [];
     try {
+      await this.pullMasters();
       await Promise.allSettled([
-        categoryRepository.fetchFromApi(),
-        subCategoryRepository.fetchFromApi(),
-        brandRepository.fetchFromApi(),
-        unitRepository.fetchFromApi(),
-        subUnitRepository.fetchFromApi(),
-        customerRepository.fetchFromApi(),
-        supplierRepository.fetchFromApi(),
-        productRepository.fetchFromApi(),
-        purchaseRepository.fetchFromApi(),
-        purchaseReturnRepository.fetchFromApi(),
-        saleRepository.fetchFromApi(),
-        saleReturnRepository.fetchFromApi(),
-        purchaseOrderRepository.fetchFromApi(),
-        quotationRepository.fetchFromApi(),
-        paymentRepository.fetchFromApi(),
-        expenseRepository.fetchFromApi(),
-        expenseCategoryRepository.fetchFromApi(),
-        incomeRepository.fetchFromApi(),
-        incomeCategoryRepository.fetchFromApi(),
-        bankAccountRepository.fetchFromApi(),
-        moneyTransferRepository.fetchFromApi(),
+        ...pull('sales:view', [saleRepository, saleReturnRepository, quotationRepository]),
+        ...pull('purchases:view', [purchaseRepository, purchaseReturnRepository, purchaseOrderRepository]),
+        ...pull('customers:manage', [paymentRepository]),
+        ...pull('finance:view', [
+          expenseRepository,
+          expenseCategoryRepository,
+          incomeRepository,
+          incomeCategoryRepository,
+          bankAccountRepository,
+          moneyTransferRepository,
+        ]),
       ]);
     } catch (e) {
       console.warn('[SyncEngine] pullServerChanges error:', e);

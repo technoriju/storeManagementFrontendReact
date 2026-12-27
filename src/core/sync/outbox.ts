@@ -2,7 +2,7 @@ import { db } from '../database/db';
 import { nextLocalId } from '../../shared/utils/localId';
 
 
-/** After this many failed attempts an item stays FAILED and is no longer retried automatically. */
+/** An item with this count was refused by the server and is no longer sent automatically. */
 export const MAX_TOTAL_ATTEMPTS = 10;
 
 export type OutboxOperation = 'CREATE' | 'UPDATE' | 'DELETE';
@@ -118,11 +118,10 @@ export const outboxRepo = {
     return item;
   },
 
-  getPendingItems: async (limit: number = 50): Promise<OutboxItem[]> => {
+  getPendingItems: async (): Promise<OutboxItem[]> => {
     const res = await db.execute(
-      // FAILED items are retried a bounded number of times (MAX_TOTAL_ATTEMPTS) instead of forever
-      `SELECT * FROM outbox WHERE status = 'PENDING' OR (status = 'FAILED' AND retryCount < ?) ORDER BY createdAt ASC LIMIT ?`,
-      [MAX_TOTAL_ATTEMPTS, limit]
+      `SELECT * FROM outbox WHERE status = 'PENDING' OR (status = 'FAILED' AND retryCount < ?) ORDER BY createdAt ASC, id ASC`,
+      [MAX_TOTAL_ATTEMPTS]
     );
     return (res.rows as unknown as OutboxItem[]) || [];
   },
@@ -144,10 +143,14 @@ export const outboxRepo = {
     );
   },
 
+  /**
+   * A server error, or a record that waits for another one. Shown as FAILED after some attempts, but still
+   * sent with every sync: only a refusal (markFailed) reaches MAX_TOTAL_ATTEMPTS.
+   */
   incrementRetry: async (id: number, maxRetries: number = 3, lastError?: string) => {
     await db.execute(
-      `UPDATE outbox SET retryCount = retryCount + 1, lastError = ?, status = CASE WHEN retryCount + 1 >= ? THEN 'FAILED' ELSE 'PENDING' END WHERE id = ?`,
-      [lastError ? String(lastError).slice(0, 500) : null, maxRetries, id]
+      `UPDATE outbox SET retryCount = MIN(retryCount + 1, ?), lastError = ?, status = CASE WHEN retryCount + 1 >= ? THEN 'FAILED' ELSE 'PENDING' END WHERE id = ?`,
+      [MAX_TOTAL_ATTEMPTS - 1, lastError ? String(lastError).slice(0, 500) : null, maxRetries, id]
     );
   },
 

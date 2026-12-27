@@ -356,6 +356,16 @@ export class DashboardService {
       { label: '8 pm', sales: 0, purchase: 0 },
     ];
 
+    // Customers with one bill and with more, as the server counts them
+    const billCounts = await db
+      .execute(
+        `SELECT COUNT(*) as bills FROM sales
+         WHERE customerId IS NOT NULL AND LOWER(status) IN ('completed', 'received') GROUP BY customerId`,
+      )
+      .catch(() => ({ rows: [] }));
+    const groups = ((billCounts.rows as any[]) || []).map((row) => Number(row.bills));
+    const returnCount = groups.filter((bills) => bills > 1).length;
+
     return {
       selectedDate: todayStr,
       todaySales,
@@ -381,8 +391,8 @@ export class DashboardService {
       weeklySalesData,
       monthlySalesData,
       customerDistribution: {
-        firstTime: totalCustomers > 0 ? 1 : 0,
-        returnCount: Math.max(0, totalCustomers - 1),
+        firstTime: groups.length > 0 ? groups.length - returnCount : totalCustomers,
+        returnCount,
       },
     };
   }

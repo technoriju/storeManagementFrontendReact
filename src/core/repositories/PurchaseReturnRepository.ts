@@ -182,7 +182,7 @@ export class PurchaseReturnRepository extends BaseRepository<PurchaseReturn> {
         const response = await apiClient.post(API_ENDPOINTS.PURCHASE_RETURNS.BASE, {
           purchaseId: Number(entity.purchaseId),
           returnNumber: entity.returnNumber,
-          clientRequestId: `pret:${entity.returnNumber || entity.id}`,
+          clientRequestId: `pret:${entity.returnNumber}:${entity.id}`,
           returnDate: entity.date ? new Date(entity.date).toISOString() : new Date().toISOString(),
           reason: entity.reason,
           subTotal: Number(entity.subtotal || 0),
@@ -477,7 +477,7 @@ export class PurchaseReturnRepository extends BaseRepository<PurchaseReturn> {
       const response = await apiClient.post(API_ENDPOINTS.PURCHASE_RETURNS.BASE, {
         purchaseId: targetPurchaseId,
         returnNumber: purchaseReturn.returnNumber,
-          clientRequestId: `pret:${purchaseReturn.returnNumber || purchaseReturn.id}`,
+          clientRequestId: `pret:${purchaseReturn.returnNumber}:${purchaseReturn.id}`,
         returnDate: purchaseReturn.date ? new Date(purchaseReturn.date).toISOString() : new Date().toISOString(),
         reason: purchaseReturn.reason,
         subTotal: Number(purchaseReturn.subtotal || 0),

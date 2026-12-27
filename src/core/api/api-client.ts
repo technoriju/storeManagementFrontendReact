@@ -12,6 +12,9 @@ export const apiClient = axios.create({
   },
 });
 
+/** No answer, or one from the hosting in front of the server while the server itself is down or restarting. */
+const isUnreachable = (error: any): boolean => !error.response || [502, 503, 504].includes(error.response.status);
+
 let isRefreshing = false;
 let failedQueue: Array<{
   resolve: (token: string) => void;
@@ -52,6 +55,8 @@ export const setupInterceptors = (onUnauthorized: () => void) => {
       return response;
     },
     async (error) => {
+      // Screens and the sync treat both the same: keep the change and send it later
+      if (isUnreachable(error)) error.response = undefined;
       if (!axios.isCancel(error)) useServerStatus.setState({ reachable: !!error.response });
       const originalRequest = error.config;
 
@@ -118,7 +123,10 @@ export const setupInterceptors = (onUnauthorized: () => void) => {
         } catch (refreshError) {
           processQueue(refreshError, null);
           // Server not reached: the login may still be good, so stay logged in and try again later
-          if (axios.isAxiosError(refreshError) && !refreshError.response) return Promise.reject(refreshError);
+          if (axios.isAxiosError(refreshError) && isUnreachable(refreshError)) {
+            refreshError.response = undefined;
+            return Promise.reject(refreshError);
+          }
           // Refresh token failed
           await Promise.all([
             AsyncStorage.removeItem('accessToken'),

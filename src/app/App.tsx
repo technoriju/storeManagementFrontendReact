@@ -181,7 +181,7 @@ const AuthenticatedApp = () => {
       await AuthService.loadPermissions();
       setLoadingPermissions(false);
     };
-    loadPerms().then(() => syncEngine.pullMasters());
+    loadPerms().then(() => syncEngine.pullServerChanges());
   }, []);
 
   if (loadingPermissions) {

@@ -18,9 +18,17 @@ export function generateDocumentNumber(prefix: string, now: Date = new Date()): 
   return `${prefix}-${date}-${time}-${rand.toUpperCase()}`;
 }
 
+const PER_SECOND = 25_000;
+
 /**
- * Number offered on a new bill, return, order or quotation: PREFIX-YYMMDD-HHMMSS.
+ * Number offered on a new bill, return, order or quotation: PREFIX-YYMMDD-XXXXXX.
  * 16 characters with a 2-letter prefix, the longest invoice number GST rules allow.
+ *
+ * XXXXXX holds the second of the day and one of 25,000 random values, so later numbers sort later and
+ * two devices that open a bill in the same second do not get the same number.
  */
-export const generateBillNumber = (prefix: string, now?: Date): string =>
-  generateDocumentNumber(prefix, now).slice(0, -5);
+export function generateBillNumber(prefix: string, now: Date = new Date()): string {
+  const second = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const code = (second * PER_SECOND + Math.floor(Math.random() * PER_SECOND)).toString(36).toUpperCase().padStart(6, '0');
+  return `${generateDocumentNumber(prefix, now).split('-').slice(0, 2).join('-')}-${code}`;
+}

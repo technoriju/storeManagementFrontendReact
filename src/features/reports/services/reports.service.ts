@@ -469,13 +469,10 @@ export class ReportsService {
 
     try {
       let salesDateCondition = "LOWER(s.status) IN ('completed', 'received')";
-      let hasDateFilter = false;
       if (filters.startDate) {
-        hasDateFilter = true;
         salesDateCondition += ` AND SUBSTR(${this.billDate('s')}, 1, 10) >= '${filters.startDate}'`;
       }
       if (filters.endDate) {
-        hasDateFilter = true;
         const dateOnly = filters.endDate.split('T')[0];
         salesDateCondition += ` AND SUBSTR(${this.billDate('s')}, 1, 10) <= '${dateOnly}'`;
       }
@@ -510,7 +507,6 @@ export class ReportsService {
         LEFT JOIN sales s ON ((s.customerId = c.id OR (c.backendId IS NOT NULL AND s.customerId = c.backendId)) AND ${salesDateCondition})
         WHERE ${whereClause}
         GROUP BY c.id
-        ${hasDateFilter ? 'HAVING COUNT(s.id) > 0' : ''}
         ORDER BY outstandingBalance DESC, totalBilled DESC
       `;
       const res = await db.execute(query);
@@ -571,13 +567,10 @@ export class ReportsService {
 
     try {
       let purDateCondition = "LOWER(p.status) IN ('completed', 'received')";
-      let hasDateFilter = false;
       if (filters.startDate) {
-        hasDateFilter = true;
         purDateCondition += ` AND SUBSTR(${this.billDate('p')}, 1, 10) >= '${filters.startDate}'`;
       }
       if (filters.endDate) {
-        hasDateFilter = true;
         const dateOnly = filters.endDate.split('T')[0];
         purDateCondition += ` AND SUBSTR(${this.billDate('p')}, 1, 10) <= '${dateOnly}'`;
       }
@@ -612,7 +605,6 @@ export class ReportsService {
         LEFT JOIN purchases p ON ((p.supplierId = s.id OR (s.backendId IS NOT NULL AND p.supplierId = s.backendId)) AND ${purDateCondition})
         WHERE ${whereClause}
         GROUP BY s.id
-        ${hasDateFilter ? 'HAVING COUNT(p.id) > 0' : ''}
         ORDER BY outstandingBalance DESC, totalPurchased DESC
       `;
       const res = await db.execute(query);
@@ -672,13 +664,10 @@ export class ReportsService {
 
     try {
       let salesDateCondition = "LOWER(s.status) IN ('completed', 'received')";
-      let hasDateFilter = false;
       if (filters.startDate) {
-        hasDateFilter = true;
         salesDateCondition += ` AND SUBSTR(${this.billDate('s')}, 1, 10) >= '${filters.startDate}'`;
       }
       if (filters.endDate) {
-        hasDateFilter = true;
         const dateOnly = filters.endDate.split('T')[0];
         salesDateCondition += ` AND SUBSTR(${this.billDate('s')}, 1, 10) <= '${dateOnly}'`;
       }
@@ -724,7 +713,6 @@ export class ReportsService {
         ) l ON l.productId = p.id
         WHERE ${whereClause}
         GROUP BY p.id
-        ${hasDateFilter ? 'HAVING COUNT(l.productId) > 0' : ''}
         ORDER BY revenue DESC
       `;
       const res = await db.execute(query);
