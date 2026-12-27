@@ -39,6 +39,7 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   TrendingUp,
+  RotateCcw,
   Layers,
   AlertTriangle,
   CheckCircle,
@@ -326,12 +327,14 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     if (activeReportId === 'sales_report') {
       const invoiceCount = totalItems || filteredData.length;
       const totalSales = invoiceCount === 0 ? 0 : (summaryData?.totalGrandTotal ?? filteredData.reduce((sum, i) => sum + Number(i.total || 0), 0));
+      const totalReturned = invoiceCount === 0 ? 0 : (summaryData?.totalReturned ?? filteredData.reduce((sum, i) => sum + Number(i.returned || 0), 0));
       const totalPaid = invoiceCount === 0 ? 0 : (summaryData?.totalPaid ?? filteredData.reduce((sum, i) => sum + Number(i.paid || 0), 0));
       const totalDue = invoiceCount === 0 ? 0 : (summaryData?.totalDue ?? filteredData.reduce((sum, i) => sum + Number(i.due || 0), 0));
       const avgValue = invoiceCount > 0 ? Math.round(totalSales / invoiceCount) : 0;
 
       return [
         { title: 'Total Sales Volume', value: `₹${totalSales.toLocaleString()}`, sub: `${invoiceCount} total invoices`, icon: DollarSign, color: '#2563EB', bg: '#EFF6FF' },
+        { title: 'Returned', value: `₹${totalReturned.toLocaleString()}`, sub: 'By customers', icon: RotateCcw, color: '#F97316', bg: '#FFF7ED' },
         { title: 'Collections Paid', value: `₹${totalPaid.toLocaleString()}`, sub: 'Settled receipts', icon: CheckCircle, color: '#10B981', bg: '#ECFDF5' },
         { title: 'Outstanding Due', value: `₹${totalDue.toLocaleString()}`, sub: 'Receivables pending', icon: AlertTriangle, color: '#EF4444', bg: '#FEF2F2' },
         { title: 'Avg Invoice Value', value: `₹${avgValue.toLocaleString()}`, sub: 'Per transaction', icon: TrendingUp, color: '#7C3AED', bg: '#F5F3FF' },
@@ -341,11 +344,13 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     if (activeReportId === 'purchase_report') {
       const orderCount = totalItems || filteredData.length;
       const totalPurchase = orderCount === 0 ? 0 : (summaryData?.totalGrandTotal ?? filteredData.reduce((sum, i) => sum + Number(i.total || 0), 0));
+      const totalReturned = orderCount === 0 ? 0 : (summaryData?.totalReturned ?? filteredData.reduce((sum, i) => sum + Number(i.returned || 0), 0));
       const totalPaid = orderCount === 0 ? 0 : (summaryData?.totalPaid ?? filteredData.reduce((sum, i) => sum + Number(i.paid || 0), 0));
       const totalDue = orderCount === 0 ? 0 : (summaryData?.totalDue ?? filteredData.reduce((sum, i) => sum + Number(i.due || 0), 0));
 
       return [
         { title: 'Total Procurement', value: `₹${totalPurchase.toLocaleString()}`, sub: `${orderCount} purchase orders`, icon: ShoppingBag, color: '#2563EB', bg: '#EFF6FF' },
+        { title: 'Returned', value: `₹${totalReturned.toLocaleString()}`, sub: 'To suppliers', icon: RotateCcw, color: '#F97316', bg: '#FFF7ED' },
         { title: 'Paid to Suppliers', value: `₹${totalPaid.toLocaleString()}`, sub: 'Disbursed payments', icon: CheckCircle, color: '#10B981', bg: '#ECFDF5' },
         { title: 'Supplier Payables Due', value: `₹${totalDue.toLocaleString()}`, sub: 'Balance pending', icon: AlertTriangle, color: '#EF4444', bg: '#FEF2F2' },
         { title: 'Purchase Orders', value: String(orderCount), sub: 'Active vendor POs', icon: Layers, color: '#7C3AED', bg: '#F5F3FF' },
@@ -412,12 +417,14 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     if (activeReportId === 'invoice_report') {
       const invCount = totalItems || filteredData.length;
       const grandTotal = invCount === 0 ? 0 : (summaryData?.totalGrandTotal ?? filteredData.reduce((sum, i) => sum + Number(i.grandTotal || 0), 0));
+      const totalReturned = invCount === 0 ? 0 : (summaryData?.totalReturned ?? filteredData.reduce((sum, i) => sum + Number(i.returned || 0), 0));
       const taxAmount = invCount === 0 ? 0 : (summaryData?.totalTax ?? filteredData.reduce((sum, i) => sum + Number(i.taxAmount || 0), 0));
       const paidCount = invCount === 0 ? 0 : summaryData?.paidCount ?? filteredData.filter((i) => i.paymentStatus === 'Paid').length;
       const unpaidCount = Math.max(0, invCount - paidCount);
 
       return [
         { title: 'Invoiced Amount', value: `₹${grandTotal.toLocaleString()}`, sub: `${invCount} tax bills`, icon: FileText, color: '#2563EB', bg: '#EFF6FF' },
+        { title: 'Returned', value: `₹${totalReturned.toLocaleString()}`, sub: 'By customers', icon: RotateCcw, color: '#F97316', bg: '#FFF7ED' },
         { title: 'GST Collected', value: `₹${taxAmount.toLocaleString()}`, sub: 'Total tax component', icon: Activity, color: '#7C3AED', bg: '#F5F3FF' },
         { title: 'Paid Invoices', value: String(paidCount), sub: 'Settled receipts', icon: CheckCircle, color: '#10B981', bg: '#ECFDF5' },
         { title: 'Unpaid / Partial', value: String(unpaidCount), sub: 'Pending collection', icon: AlertTriangle, color: '#EF4444', bg: '#FEF2F2' },
@@ -522,13 +529,13 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     switch (activeReportId) {
       case 'sales_report':
         return [
-          { key: 'invoiceNumber', title: 'Invoice #', width: 130, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.text }}>{val}</Text> },
-          { key: 'date', title: 'Date', width: 110, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
+          { key: 'invoiceNumber', title: 'Invoice #', width: 115, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.text }}>{val}</Text> },
+          { key: 'date', title: 'Date', width: 105, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
           {
             key: 'customerName',
             title: 'Customer',
             flex: 2,
-            minWidth: 180,
+            minWidth: 130,
             render: (val: string, item: any) => {
               const name = (val && String(val).trim()) || (item.customerName && String(item.customerName).trim()) || (item.customer?.name && String(item.customer?.name).trim()) || (item.customerId ? `Customer #${item.customerId}` : 'Walk-in Customer');
               return (
@@ -543,24 +550,25 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               );
             },
           },
-          { key: 'paymentMethod', title: 'Payment Mode', width: 120, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'Cash'}</Text> },
-          { key: 'subtotal', title: 'Subtotal', width: 100, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'tax', title: 'GST', width: 90, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'total', title: 'Total (₹)', width: 110, render: (val: number) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'paid', title: 'Paid (₹)', width: 100, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '600' }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'due', title: 'Due (₹)', width: 100, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '600' }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'paymentStatus', title: 'Status', width: 110, render: (val: string) => renderStatusBadge(val) },
+          { key: 'paymentMethod', title: 'Payment Mode', width: 115, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'Cash'}</Text> },
+          { key: 'subtotal', title: 'Subtotal', width: 90, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'tax', title: 'GST', width: 75, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'total', title: 'Total (₹)', width: 105, render: (val: number) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'returned', title: 'Returned (₹)', width: 105, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#F97316' : theme.colors.textSecondary, fontWeight: '600' }}>{Number(val) > 0 ? `-₹${Number(val).toLocaleString()}` : '₹0'}</Text> },
+          { key: 'paid', title: 'Paid (₹)', width: 95, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '600' }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'due', title: 'Due (₹)', width: 90, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '600' }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'paymentStatus', title: 'Status', width: 100, render: (val: string) => renderStatusBadge(val) },
         ];
 
       case 'purchase_report':
         return [
-          { key: 'invoiceNumber', title: 'Bill / PO #', width: 130, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.text }}>{val}</Text> },
-          { key: 'date', title: 'Date', width: 110, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
+          { key: 'invoiceNumber', title: 'Bill / PO #', width: 115, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.text }}>{val}</Text> },
+          { key: 'date', title: 'Date', width: 105, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
           {
             key: 'supplierName',
             title: 'Supplier Name',
             flex: 2,
-            minWidth: 190,
+            minWidth: 150,
             render: (val: string, item: any) => {
               const name = (val && String(val).trim()) || (item.supplierName && String(item.supplierName).trim()) || (item.supplier?.name && String(item.supplier?.name).trim()) || (item.supplierId ? `Supplier #${item.supplierId}` : 'Supplier');
               return (
@@ -575,13 +583,14 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               );
             },
           },
-          { key: 'itemsCount', title: 'Items', width: 80, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>{val || 1}</Text> },
-          { key: 'subtotal', title: 'Subtotal', width: 110, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'tax', title: 'Tax', width: 90, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'total', title: 'Total (₹)', width: 120, render: (val: number) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'paid', title: 'Paid (₹)', width: 100, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '600' }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'due', title: 'Due (₹)', width: 100, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '600' }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'paymentStatus', title: 'Payment', width: 110, render: (val: string) => renderStatusBadge(val) },
+          { key: 'itemsCount', title: 'Items', width: 65, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>{val || 1}</Text> },
+          { key: 'subtotal', title: 'Subtotal', width: 100, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'tax', title: 'Tax', width: 80, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'total', title: 'Total (₹)', width: 105, render: (val: number) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'returned', title: 'Returned (₹)', width: 105, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#F97316' : theme.colors.textSecondary, fontWeight: '600' }}>{Number(val) > 0 ? `-₹${Number(val).toLocaleString()}` : '₹0'}</Text> },
+          { key: 'paid', title: 'Paid (₹)', width: 95, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '600' }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'due', title: 'Due (₹)', width: 95, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '600' }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'paymentStatus', title: 'Payment', width: 100, render: (val: string) => renderStatusBadge(val) },
         ];
 
       case 'inventory_report':
@@ -606,22 +615,23 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
       case 'customer_report':
         return [
-          { key: 'customerCode', title: 'Customer ID', width: 110, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.textSecondary }}>{val}</Text> },
+          { key: 'customerCode', title: 'Customer ID', width: 100, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.textSecondary }}>{val}</Text> },
           {
             key: 'customerName',
             title: 'Customer Name',
             flex: 2,
-            minWidth: 190,
+            minWidth: 160,
             render: (val: string, item: any) => {
               const name = (val && String(val).trim()) || (item.name && String(item.name).trim()) || (item.customerId ? `Customer #${item.customerId}` : 'Customer');
               return <Text style={{ fontWeight: '600', color: theme.colors.text }}>{name}</Text>;
             },
           },
-          { key: 'phone', title: 'Contact Phone', width: 140, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'N/A'}</Text> },
-          { key: 'totalSalesCount', title: 'Orders', width: 80, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>{val || 0}</Text> },
-          { key: 'totalBilled', title: 'Total Billed (₹)', width: 130, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'totalPaid', title: 'Total Paid (₹)', width: 120, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '500' }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'outstandingBalance', title: 'Balance Due (₹)', width: 130, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '700' }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'phone', title: 'Contact Phone', width: 110, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'N/A'}</Text> },
+          { key: 'totalSalesCount', title: 'Orders', width: 70, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>{val || 0}</Text> },
+          { key: 'totalBilled', title: 'Total Billed (₹)', width: 115, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'totalReturned', title: 'Returned (₹)', width: 110, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#F97316' : theme.colors.textSecondary, fontWeight: '500' }}>{Number(val) > 0 ? `-₹${Number(val).toLocaleString()}` : '₹0'}</Text> },
+          { key: 'totalPaid', title: 'Total Paid (₹)', width: 110, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '500' }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'outstandingBalance', title: 'Balance Due (₹)', width: 125, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '700' }}>₹{Number(val || 0).toLocaleString()}</Text> },
           { key: 'status', title: 'Status', width: 100, render: (val: string) => renderStatusBadge(val) },
           {
             key: 'action',
@@ -644,22 +654,23 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
       case 'supplier_report':
         return [
-          { key: 'supplierCode', title: 'Supplier ID', width: 110, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.textSecondary }}>{val}</Text> },
+          { key: 'supplierCode', title: 'Supplier ID', width: 95, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.textSecondary }}>{val}</Text> },
           {
             key: 'supplierName',
             title: 'Supplier Name',
             flex: 2,
-            minWidth: 200,
+            minWidth: 160,
             render: (val: string, item: any) => {
               const name = (val && String(val).trim()) || (item.name && String(item.name).trim()) || (item.supplierId ? `Supplier #${item.supplierId}` : 'Supplier');
               return <Text style={{ fontWeight: '600', color: theme.colors.text }}>{name}</Text>;
             },
           },
-          { key: 'phone', title: 'Phone', width: 140, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'N/A'}</Text> },
-          { key: 'totalPurchasesCount', title: 'Orders', width: 80, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>{val || 0}</Text> },
-          { key: 'totalPurchased', title: 'Purchased (₹)', width: 130, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'totalPaid', title: 'Paid (₹)', width: 120, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '500' }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'outstandingBalance', title: 'Payable Due (₹)', width: 130, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '700' }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'phone', title: 'Phone', width: 110, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'N/A'}</Text> },
+          { key: 'totalPurchasesCount', title: 'Orders', width: 70, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>{val || 0}</Text> },
+          { key: 'totalPurchased', title: 'Purchased (₹)', width: 115, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'totalReturned', title: 'Returned (₹)', width: 110, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#F97316' : theme.colors.textSecondary, fontWeight: '500' }}>{Number(val) > 0 ? `-₹${Number(val).toLocaleString()}` : '₹0'}</Text> },
+          { key: 'totalPaid', title: 'Paid (₹)', width: 110, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '500' }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'outstandingBalance', title: 'Payable Due (₹)', width: 125, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '700' }}>₹{Number(val || 0).toLocaleString()}</Text> },
           { key: 'status', title: 'Status', width: 100, render: (val: string) => renderStatusBadge(val) },
           {
             key: 'action',
@@ -718,6 +729,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           { key: 'taxableAmount', title: 'Taxable (₹)', width: 110, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
           { key: 'taxAmount', title: 'GST (₹)', width: 90, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>₹{Number(val || 0).toLocaleString()}</Text> },
           { key: 'grandTotal', title: 'Grand Total', width: 120, render: (val: number) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'returned', title: 'Returned (₹)', width: 105, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#F97316' : theme.colors.textSecondary, fontWeight: '600' }}>{Number(val) > 0 ? `-₹${Number(val).toLocaleString()}` : '₹0'}</Text> },
           { key: 'paymentMethod', title: 'Mode', width: 100, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'Cash'}</Text> },
           { key: 'paymentStatus', title: 'Status', width: 110, render: (val: string) => renderStatusBadge(val) },
         ];
@@ -831,6 +843,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
               <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>{date} • {mode}</Text>
               <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                {Number(item.returned || 0) > 0 ? (
+                  <Text style={{ fontSize: 11, color: '#F97316', fontWeight: '600' }}>Returned: ₹{Number(item.returned).toLocaleString()}</Text>
+                ) : null}
                 <Text style={{ fontSize: 11, color: '#10B981', fontWeight: '600' }}>Paid: ₹{paid.toLocaleString()}</Text>
                 {due > 0 ? (
                   <Text style={{ fontSize: 11, color: '#EF4444', fontWeight: '600' }}>Due: ₹{due.toLocaleString()}</Text>
@@ -864,6 +879,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
               <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>{date} • {item.itemsCount || 1} items</Text>
               <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                {Number(item.returned || 0) > 0 ? (
+                  <Text style={{ fontSize: 11, color: '#F97316', fontWeight: '600' }}>Returned: ₹{Number(item.returned).toLocaleString()}</Text>
+                ) : null}
                 <Text style={{ fontSize: 11, color: '#10B981', fontWeight: '600' }}>Paid: ₹{paid.toLocaleString()}</Text>
                 {due > 0 ? (
                   <Text style={{ fontSize: 11, color: '#EF4444', fontWeight: '600' }}>Due: ₹{due.toLocaleString()}</Text>
@@ -923,7 +941,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               </Pressable>
             </View>
             <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
-              <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>Billed: ₹{billed.toLocaleString()}</Text>
+              <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>Billed: ₹{billed.toLocaleString()}{Number(item.totalReturned || 0) > 0 ? ` • Returned: ₹${Number(item.totalReturned).toLocaleString()}` : ''}</Text>
               <Text style={{ fontSize: 12, fontWeight: '700', color: due > 0 ? '#EF4444' : '#10B981' }}>
                 Due: ₹{due.toLocaleString()}
               </Text>
@@ -957,7 +975,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               </Pressable>
             </View>
             <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
-              <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>Purchased: ₹{purchased.toLocaleString()}</Text>
+              <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>Purchased: ₹{purchased.toLocaleString()}{Number(item.totalReturned || 0) > 0 ? ` • Returned: ₹${Number(item.totalReturned).toLocaleString()}` : ''}</Text>
               <Text style={{ fontSize: 12, fontWeight: '700', color: due > 0 ? '#EF4444' : '#10B981' }}>
                 Due: ₹{due.toLocaleString()}
               </Text>
@@ -1170,10 +1188,16 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     }
     const { summary, months } = statementData;
     return {
+      // The table is the whole year, whatever period is chosen
+      dateRangeLabel: `Year ${summary.year}`,
+      startDate: `${summary.year}-01-01`,
+      endDate: `${summary.year}-12-31`,
       columns: [
         { key: 'month', title: 'Month' },
         { key: 'sales', title: 'Sales (₹)' },
+        { key: 'salesReturned', title: 'Sales Returned (₹)' },
         { key: 'purchases', title: 'Purchases (₹)' },
+        { key: 'purchasesReturned', title: 'Purchase Returned (₹)' },
         { key: 'expenses', title: 'Expenses (₹)' },
         { key: 'netProfit', title: 'Net Profit (₹)' },
         { key: 'margin', title: 'Margin %' },
@@ -1184,7 +1208,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
         {
           month: 'TOTAL',
           sales: summary.totalTurnover,
+          salesReturned: summary.totalSalesReturned,
           purchases: summary.totalPurchases,
+          purchasesReturned: summary.totalPurchasesReturned,
           expenses: summary.totalExpenses,
           netProfit: summary.totalNetProfit,
           margin: summary.avgNetMargin,

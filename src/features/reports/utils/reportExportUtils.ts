@@ -79,6 +79,20 @@ function sanitizePdfText(val: any): string {
   return s.replace(/₹/g, 'Rs. ');
 }
 
+// Summary boxes that hold a number of things, not money
+const COUNT_SUMMARY_KEY =
+  /(Count|Quantity|QuantityIn|QuantityOut|QuantitySold|UnitsSold|Items|Qty|ProductsSold|AlertProducts|WithOutstanding|WithPayable)$|^(totalRecords|totalOrders|totalInvoices|totalCustomers|totalSuppliers|totalProducts|totalSKUs|totalTransactions|totalDays|totalMonths|netChange|estimatedCostLines|items|count|qty)$/;
+
+/**
+ * Write a summary number: counts plain, margins and growth in percent, all other values as money
+ */
+export function formatSummaryNumber(key: string, value: number, currency: string, locale?: string): string {
+  if (key === 'year') return String(value);
+  const text = value.toLocaleString(locale);
+  if (/(Margin|growthRate)$/.test(key)) return `${text}%`;
+  return COUNT_SUMMARY_KEY.test(key) ? text : `${currency}${text}`;
+}
+
 /**
  * Helper to normalize any date input to YYYY-MM-DD
  */
@@ -218,7 +232,7 @@ export function generateReportHtml(options: ReportExportOptions): string {
     if (isPartyOrBill) {
       const hasBalanceCard = rawSummaryEntries.some(([k]) => {
         const lk = k.toLowerCase();
-        return lk.includes('due') || lk === 'outstandingbalance' || lk.includes('advance');
+        return lk.includes('due') || lk.includes('outstanding') || lk.includes('advance');
       });
       if (!hasBalanceCard) {
         if ((summary as any).advancePayment && Number((summary as any).advancePayment) > 0) {
@@ -231,7 +245,7 @@ export function generateReportHtml(options: ReportExportOptions): string {
     }
 
     const summaryItems = rawSummaryEntries
-      .slice(0, 6)
+      .slice(0, 9)
       .map(([k, v]) => {
         let label = k.replace(/([A-Z])/g, ' $1').replace(/^./, (s) => s.toUpperCase());
         const lk = k.toLowerCase();
@@ -240,7 +254,7 @@ export function generateReportHtml(options: ReportExportOptions): string {
         } else if (lk.includes('advance')) {
           label = 'Advance Payment';
         }
-        const formatted = typeof v === 'number' ? `₹${v.toLocaleString()}` : String(v);
+        const formatted = typeof v === 'number' ? formatSummaryNumber(k, v, '₹') : String(v);
         const isDue = label.toLowerCase().includes('due');
         const isAdv = label.toLowerCase().includes('advance');
         const valColor = isDue && Number(v) > 0 ? '#dc2626' : isAdv && Number(v) > 0 ? '#16a34a' : '#0f172a';
@@ -367,7 +381,8 @@ export async function generateReportPdfBlob(options: ReportExportOptions): Promi
   const fileName = `${title.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${rangePart}.pdf`;
 
   const pdf = new jsPDF({
-    orientation: 'portrait',
+    // Many columns do not fit upright: bill number and date would be cut
+    orientation: columns.length > 8 ? 'landscape' : 'portrait',
     unit: 'pt',
     format: 'a4',
   });
@@ -455,7 +470,7 @@ export async function generateReportPdfBlob(options: ReportExportOptions): Promi
     if (isPartyOrBill) {
       const hasBalanceCard = summaryEntries.some(([k]) => {
         const lk = k.toLowerCase();
-        return lk.includes('due') || lk === 'outstandingbalance' || lk.includes('advance');
+        return lk.includes('due') || lk.includes('outstanding') || lk.includes('advance');
       });
       if (!hasBalanceCard) {
         if ((summary as any).advancePayment && Number((summary as any).advancePayment) > 0) {
@@ -467,7 +482,7 @@ export async function generateReportPdfBlob(options: ReportExportOptions): Promi
       }
     }
 
-    summaryEntries = summaryEntries.slice(0, 6);
+    summaryEntries = summaryEntries.slice(0, 9);
 
     if (summaryEntries.length > 0) {
       const cardGap = 8;
@@ -498,7 +513,7 @@ export async function generateReportPdfBlob(options: ReportExportOptions): Promi
         pdf.setTextColor(100, 116, 139);
         pdf.text(label.toUpperCase(), cardX + 6, cardY + 11);
 
-        const formatted = typeof v === 'number' ? `Rs. ${v.toLocaleString('en-IN')}` : sanitizePdfText(v);
+        const formatted = typeof v === 'number' ? formatSummaryNumber(k, v, 'Rs. ', 'en-IN') : sanitizePdfText(v);
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(9.5);
         const isDue = label.toLowerCase().includes('due');
@@ -526,7 +541,7 @@ export async function generateReportPdfBlob(options: ReportExportOptions): Promi
     let w = c.width || 0;
     if (!w) {
       if (key.includes('date')) w = 62;
-      else if (key.includes('total') || key.includes('amount') || key.includes('paid') || key.includes('due') || key.includes('balance') || key.includes('price') || key.includes('rate')) w = 68;
+      else if (key.includes('total') || key.includes('amount') || key.includes('paid') || key.includes('due') || key.includes('returned') || key.includes('balance') || key.includes('price') || key.includes('rate')) w = 68;
       else if (key.includes('status')) w = 55;
       else if (key.includes('phone') || key.includes('mobile')) w = 70;
       else if (key.includes('invoice') || key.includes('voucher') || key.includes('no') || key.includes('ref') || key.includes('sku')) w = 70;
@@ -535,6 +550,42 @@ export async function generateReportPdfBlob(options: ReportExportOptions): Promi
     }
     return { ...c, title, assignedWidth: w };
   });
+
+  const headerText = (c: any) => sanitizePdfText((c.title || '').replace('₹', 'Rs.')).toUpperCase();
+  const cellText = (c: any, row: any) => {
+    let val = row[c.key];
+    if (val === undefined || val === null) {
+      if (c.key === 'productName' || c.key === 'name') val = row.productName || row.name || row.item;
+      else if (c.key === 'customerName') val = row.customer?.name || row.partyName;
+      else if (c.key === 'supplierName') val = row.supplier?.name || row.partyName;
+      else if (c.key === 'total') val = row.grandTotal || row.amount || (Number(row.quantity || 1) * Number(row.unitPrice || 0));
+    }
+
+    if (c.format && typeof c.format === 'function') {
+      try {
+        val = c.format(val, row);
+      } catch {
+        // fallback
+      }
+    }
+    return sanitizePdfText(val);
+  };
+
+  // Give every column the width its text needs when all of them fit on the page
+  const neededWidths = tableCols.map((c) => {
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.5);
+    const headerWidth = pdf.getTextWidth(headerText(c));
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8);
+    return filteredRows.reduce((max, row) => Math.max(max, pdf.getTextWidth(cellText(c, row))), headerWidth) + 9;
+  });
+  const spareWidth = contentWidth - sNoWidth - neededWidths.reduce((sum, w) => sum + w, 0);
+  if (spareWidth >= 0) {
+    tableCols.forEach((c, i) => {
+      c.assignedWidth = neededWidths[i] + spareWidth / tableCols.length;
+    });
+  }
 
   const totalAssigned = tableCols.reduce((sum, c) => sum + c.assignedWidth, 0);
   const availableForCols = contentWidth - sNoWidth;
@@ -566,7 +617,7 @@ export async function generateReportPdfBlob(options: ReportExportOptions): Promi
     hX += sNoWidth;
 
     tableCols.forEach((c) => {
-      pdf.text((c.title || '').toUpperCase(), hX + 4, y + 12);
+      pdf.text(headerText(c), hX + 4, y + 12);
       hX += c.assignedWidth;
     });
 
@@ -619,23 +670,7 @@ export async function generateReportPdfBlob(options: ReportExportOptions): Promi
       rX += sNoWidth;
 
       tableCols.forEach((c) => {
-        let val = row[c.key];
-        if (val === undefined || val === null) {
-          if (c.key === 'productName' || c.key === 'name') val = row.productName || row.name || row.item;
-          else if (c.key === 'customerName') val = row.customer?.name || row.partyName;
-          else if (c.key === 'supplierName') val = row.supplier?.name || row.partyName;
-          else if (c.key === 'total') val = row.grandTotal || row.amount || (Number(row.quantity || 1) * Number(row.unitPrice || 0));
-        }
-
-        if (c.format && typeof c.format === 'function') {
-          try {
-            val = c.format(val, row);
-          } catch {
-            // fallback
-          }
-        }
-
-        let strVal = sanitizePdfText(val);
+        let strVal = cellText(c, row);
         const maxTextWidth = c.assignedWidth - 8;
         if (pdf.getTextWidth(strVal) > maxTextWidth) {
           while (strVal.length > 3 && pdf.getTextWidth(strVal + '..') > maxTextWidth) {
@@ -870,7 +905,9 @@ export async function shareReportToWhatsApp(options: ReportExportOptions, phoneA
   lines.push(`──────────────────────`);
 
   if (summary && typeof summary === 'object') {
-    const summaryEntries = Object.entries(summary).filter(([k]) => {
+    const summaryEntries = Object.entries(summary).filter(([k, v]) => {
+      // A breakdown (by method, by category) is no single figure
+      if (typeof v !== 'number' && (typeof v !== 'string' || v.trim() === '')) return false;
       const lk = k.toLowerCase();
       return !lk.includes('tax') && !lk.includes('gst');
     });
@@ -884,9 +921,7 @@ export async function shareReportToWhatsApp(options: ReportExportOptions, phoneA
         } else if (lk.includes('advance')) {
           label = 'Advance Payment';
         }
-        const valStr = typeof v === 'number'
-          ? (lk.includes('item') || lk.includes('count') || lk.includes('qty') ? `${v}` : `₹${v.toLocaleString()}`)
-          : String(v);
+        const valStr = typeof v === 'number' ? formatSummaryNumber(k, v, '₹') : String(v);
         lines.push(`• *${label}:* ${valStr}`);
       });
     }

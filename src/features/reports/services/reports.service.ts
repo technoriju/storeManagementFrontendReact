@@ -37,6 +37,44 @@ export class ReportsService {
   /** Local day of a payment. The time is UTC: cut to 10 characters it is the day before until 05:30 in India */
   private static readonly PAY_DATE = "COALESCE(date(COALESCE(p.paidAt, p.createdAt), 'localtime'), '')";
 
+  /** Bills of a party in the local database, by its own id or the id on the server. */
+  private static billsOf(party: 'customer' | 'supplier', partyRow: string) {
+    const bills = party === 'customer' ? 'sales' : 'purchases';
+    return `SELECT b.id FROM ${bills} b WHERE (b.${party}Id = ${partyRow}.id OR (${partyRow}.backendId IS NOT NULL AND b.${party}Id = ${partyRow}.backendId)) AND LOWER(b.status) IN ('completed', 'received')`;
+  }
+
+  /** Returns of a party by the day of the return, like the server. */
+  private static returnedTotal(party: 'customer' | 'supplier', partyRow: string, filters: ReportFilters) {
+    const [returns, billId] = party === 'customer' ? ['sale_returns', 'saleId'] : ['purchase_returns', 'purchaseId'];
+    return `COALESCE((SELECT SUM(r.totalAmount) FROM ${returns} r
+            WHERE r.${billId} IN (${this.billsOf(party, partyRow)}) AND ${this.buildDateCondition('r.date', filters)}), 0) as totalReturned`;
+  }
+
+  /** Returns of one party in the local database, for its statement. */
+  private static async localReturns(party: 'customer' | 'supplier', partyId: string, filters: ReportFilters) {
+    const [returns, billId, bills] =
+      party === 'customer' ? ['sale_returns', 'saleId', 'sales'] : ['purchase_returns', 'purchaseId', 'purchases'];
+    const res = await db.execute(`
+        SELECT r.id, r.returnNumber, SUBSTR(r.date, 1, 10) as date, r.totalAmount as amount,
+          (SELECT b.invoiceNumber FROM ${bills} b WHERE b.id = r.${billId}) as invoiceNumber
+        FROM ${returns} r JOIN ${party}s x ON (x.id = '${partyId}' OR x.backendId = '${partyId}')
+        WHERE r.${billId} IN (${this.billsOf(party, 'x')}) AND ${this.buildDateCondition('r.date', filters)}
+        ORDER BY r.id DESC
+      `);
+    return this.extractDbRows(res);
+  }
+
+  /** Returns of one party as the server sends them. */
+  private static mapReturns(returns: any): any[] {
+    return (Array.isArray(returns) ? returns : []).map((r: any) => ({
+      id: r.id,
+      returnNumber: r.returnNumber || '',
+      date: r.returnDate ? getLocalDateString(r.returnDate) : '',
+      invoiceNumber: r.invoiceNumber || '',
+      amount: Number(r.totalAmount || 0),
+    }));
+  }
+
   private static buildDateCondition(field: string, filters: ReportFilters) {
     let condition = '1=1';
     if (filters.startDate) {
@@ -189,6 +227,7 @@ export class ReportsService {
           tax: item.taxTotal !== undefined ? item.taxTotal : item.tax || 0,
           discount: item.discountTotal !== undefined ? item.discountTotal : item.discount || 0,
           total: grandTotal,
+          returned: item.returnedAmount || 0,
           paid,
           due,
           paymentStatus: item.paymentStatus || (Number(due) <= 0 ? 'Paid' : Number(paid) > 0 ? 'Partial' : 'Unpaid'),
@@ -214,6 +253,7 @@ export class ReportsService {
           COALESCE(s.gst, 0) + COALESCE(s.orderTax, 0) as tax,
           COALESCE(s.discount, 0) as discount,
           s.total, 
+          COALESCE((SELECT SUM(r.totalAmount) FROM sale_returns r WHERE r.saleId = s.id), 0) as returned,
           COALESCE(s.paid, 0) as paid, 
           COALESCE(s.due, 0) as due, 
           COALESCE(s.paymentStatus, 'Unpaid') as paymentStatus, 
@@ -238,6 +278,7 @@ export class ReportsService {
       const summary = {
         totalSalesCount: rows.length,
         totalGrandTotal: rows.reduce((acc, r) => acc + Number(r.total || 0), 0),
+        totalReturned: rows.reduce((acc, r) => acc + Number(r.returned || 0), 0),
         totalPaid: rows.reduce((acc, r) => acc + Number(r.paid || 0), 0),
         totalDue: rows.reduce((acc, r) => acc + Number(r.due || 0), 0),
       };
@@ -281,6 +322,7 @@ export class ReportsService {
           subtotal: item.subTotal !== undefined ? item.subTotal : item.subtotal || grandTotal,
           tax: item.taxTotal !== undefined ? item.taxTotal : item.tax || 0,
           total: grandTotal,
+          returned: item.returnedAmount || 0,
           paid,
           due,
           paymentStatus: item.paymentStatus || (Number(due) <= 0 ? 'Paid' : Number(paid) > 0 ? 'Partial' : 'Unpaid'),
@@ -305,6 +347,7 @@ export class ReportsService {
           COALESCE(p.subtotal, p.total) as subtotal,
           COALESCE(p.gst, 0) as tax,
           p.total, 
+          COALESCE((SELECT SUM(r.totalAmount) FROM purchase_returns r WHERE r.purchaseId = p.id), 0) as returned,
           COALESCE(p.paid, 0) as paid, 
           COALESCE(p.due, 0) as due, 
           COALESCE(p.paymentStatus, 'Unpaid') as paymentStatus, 
@@ -329,6 +372,7 @@ export class ReportsService {
       const summary = {
         totalPurchasesCount: rows.length,
         totalGrandTotal: rows.reduce((acc, r) => acc + Number(r.total || 0), 0),
+        totalReturned: rows.reduce((acc, r) => acc + Number(r.returned || 0), 0),
         totalPaid: rows.reduce((acc, r) => acc + Number(r.paid || 0), 0),
         totalDue: rows.reduce((acc, r) => acc + Number(r.due || 0), 0),
       };
@@ -460,6 +504,7 @@ export class ReportsService {
           phone: item.phone || 'N/A',
           totalSalesCount: item.totalSalesCount || 0,
           totalBilled: item.totalBilled || 0,
+          totalReturned: item.totalReturned || 0,
           totalPaid: item.totalPaid || 0,
           outstandingBalance: item.outstandingBalance || 0,
           status: item.status || (Number(item.outstandingBalance || 0) > 0 ? 'Overdue' : 'Clear'),
@@ -498,6 +543,7 @@ export class ReportsService {
           COALESCE(c.phone, 'N/A') as phone,
           COUNT(s.id) as totalSalesCount,
           COALESCE(SUM(s.total), 0) as totalBilled,
+          ${this.returnedTotal('customer', 'c', filters)},
           COALESCE(SUM(s.paid), 0) as totalPaid,
           COALESCE(c.outstandingBalance, SUM(s.due), 0) as outstandingBalance,
           CASE 
@@ -515,6 +561,7 @@ export class ReportsService {
       const summary = {
         totalCustomers: rows.length,
         totalBilled: rows.reduce((acc, r) => acc + Number(r.totalBilled || 0), 0),
+        totalReturned: rows.reduce((acc, r) => acc + Number(r.totalReturned || 0), 0),
         totalPaid: rows.reduce((acc, r) => acc + Number(r.totalPaid || 0), 0),
         totalOutstanding: rows.reduce((acc, r) => acc + Number(r.outstandingBalance || 0), 0),
         customersWithOutstanding: rows.filter((r) => Number(r.outstandingBalance || 0) > 0).length,
@@ -558,6 +605,7 @@ export class ReportsService {
           phone: item.phone || 'N/A',
           totalPurchasesCount: item.totalPurchasesCount || 0,
           totalPurchased: item.totalPurchased || 0,
+          totalReturned: item.totalReturned || 0,
           totalPaid: item.totalPaid || 0,
           outstandingBalance: item.outstandingBalance || 0,
           status: item.status || (Number(item.outstandingBalance || 0) > 0 ? 'Pending' : 'Clear'),
@@ -596,6 +644,7 @@ export class ReportsService {
           COALESCE(s.phone, 'N/A') as phone,
           COUNT(p.id) as totalPurchasesCount,
           COALESCE(SUM(p.total), 0) as totalPurchased,
+          ${this.returnedTotal('supplier', 's', filters)},
           COALESCE(SUM(p.paid), 0) as totalPaid,
           COALESCE(s.outstandingBalance, SUM(p.due), 0) as outstandingBalance,
           CASE 
@@ -613,6 +662,7 @@ export class ReportsService {
       const summary = {
         totalSuppliers: rows.length,
         totalPurchased: rows.reduce((acc, r) => acc + Number(r.totalPurchased || 0), 0),
+        totalReturned: rows.reduce((acc, r) => acc + Number(r.totalReturned || 0), 0),
         totalPaid: rows.reduce((acc, r) => acc + Number(r.totalPaid || 0), 0),
         totalOutstanding: rows.reduce((acc, r) => acc + Number(r.outstandingBalance || 0), 0),
         suppliersWithPayable: rows.filter((r) => Number(r.outstandingBalance || 0) > 0).length,
@@ -763,6 +813,7 @@ export class ReportsService {
           taxableAmount: item.taxableAmount !== undefined ? item.taxableAmount : item.subTotal || 0,
           taxAmount: item.taxAmount !== undefined ? item.taxAmount : item.taxTotal || 0,
           grandTotal: item.grandTotal !== undefined ? item.grandTotal : item.total || 0,
+          returned: item.returnedAmount || 0,
           paymentMethod: String(item.paymentMethod || '-').toUpperCase(),
           paymentStatus: item.paymentStatus || 'Paid',
         };
@@ -785,6 +836,9 @@ export class ReportsService {
           COALESCE(s.subtotal, s.total) as taxableAmount,
           COALESCE(s.gst, 0) + COALESCE(s.orderTax, 0) as taxAmount,
           s.total as grandTotal,
+          COALESCE((SELECT SUM(r.totalAmount) FROM sale_returns r WHERE r.saleId = s.id), 0) as returned,
+          COALESCE(s.paid, 0) as paid,
+          COALESCE(s.due, 0) as due,
           COALESCE((SELECT UPPER(p.method) FROM payments p WHERE p.reference = s.invoiceNumber LIMIT 1), '-') as paymentMethod,
           COALESCE(s.paymentStatus, 'Paid') as paymentStatus
         FROM sales s
@@ -805,6 +859,7 @@ export class ReportsService {
         totalTaxable: rows.reduce((acc, r) => acc + Number(r.taxableAmount || 0), 0),
         totalTax: rows.reduce((acc, r) => acc + Number(r.taxAmount || 0), 0),
         totalGrandTotal: rows.reduce((acc, r) => acc + Number(r.grandTotal || 0), 0),
+        totalReturned: rows.reduce((acc, r) => acc + Number(r.returned || 0), 0),
         paidCount: rows.filter((r) => r.paymentStatus === 'Paid').length,
       };
       return this.formatDbResult(rows, filters, undefined, summary);
@@ -1293,6 +1348,7 @@ export class ReportsService {
           id: s.id,
           invoiceNumber: s.invoiceNumber,
           date: s.saleDate ? getLocalDateString(s.saleDate) : (s.date ? getLocalDateString(s.date) : ''),
+          returned: Number(s.returnedAmount ?? 0),
           subtotal: Number(s.subTotal ?? s.subtotal ?? grandTotal),
           tax: Number(s.taxTotal ?? s.tax ?? 0),
           discount: Number(s.discountTotal ?? s.discount ?? 0),
@@ -1305,11 +1361,15 @@ export class ReportsService {
       });
 
       let custInfo: any = null;
+      let partyReport: any = null;
       try {
-        const custApi = await apiClient.get('/reports/customer-outstanding', { params: { customerId: custIdStr } });
+        const custApi = await apiClient.get('/reports/customer-outstanding', {
+          params: { customerId: custIdStr, startDate: filters.startDate, endDate: filters.endDate },
+        });
         const clist = this.unpackApiArray(custApi);
         if (clist.length > 0) {
           const found = clist.find((c: any) => String(c.id || c.customerId) === custIdStr) || clist[0];
+          partyReport = found;
           custInfo = {
             id: found.id || found.customerId,
             name: (found.customerName && String(found.customerName).trim()) || (found.name && String(found.name).trim()) || `Customer #${found.id || found.customerId}`,
@@ -1348,7 +1408,10 @@ export class ReportsService {
       }
 
       const totalBilled = sales.reduce((sum: number, s: any) => sum + Number(s.total || 0), 0);
-      const totalPaid = sales.reduce((sum: number, s: any) => sum + Number(s.paid || 0), 0);
+      // Same totals as the list of all customers: money paid less refunds, returns by the day of the return
+      const totalPaid = Number(partyReport?.totalPaid ?? sales.reduce((sum: number, s: any) => sum + Number(s.paid || 0), 0));
+      const totalReturned = Number(partyReport?.totalReturned ?? sales.reduce((sum: number, s: any) => sum + s.returned, 0));
+      const returns = this.mapReturns(partyReport?.returns);
       const totalDue = sales.reduce((sum: number, s: any) => sum + Number(s.due || 0), 0);
 
       let payments: any[] = [];
@@ -1360,9 +1423,7 @@ export class ReportsService {
         payments = rawPayments
           .filter((p: any) => {
             const pCustId = String(p.customerId || p.customer?.id || '');
-            const isMatch = pCustId === custIdStr;
-            const pType = (p.type || 'receive').toLowerCase();
-            return isMatch && (pType === 'receive' || pType === 'received');
+            return pCustId === custIdStr;
           })
           .map((p: any) => ({
             id: p.id,
@@ -1412,10 +1473,12 @@ export class ReportsService {
       return {
         customer: custInfo,
         sales,
+        returns,
         payments,
         summary: {
           totalOrders: sales.length,
           totalBilled,
+          totalReturned,
           totalPaid,
           totalDue,
           outstandingBalance: Number(custInfo.outstandingBalance !== undefined ? custInfo.outstandingBalance : totalDue),
@@ -1425,8 +1488,9 @@ export class ReportsService {
 
     try {
       const custRes = await db.execute(`
-        SELECT id, name, phone, email, address, taxId as gstin, COALESCE(outstandingBalance, 0) as outstandingBalance
-        FROM customers WHERE id = '${custIdStr}' OR backendId = '${custIdStr}'
+        SELECT id, name, phone, email, address, taxId as gstin, COALESCE(outstandingBalance, 0) as outstandingBalance,
+          ${this.returnedTotal('customer', 'x', filters)}
+        FROM customers x WHERE id = '${custIdStr}' OR backendId = '${custIdStr}'
       `);
       const custRows = this.extractDbRows(custRes);
       const customer = custRows[0] || null;
@@ -1452,6 +1516,7 @@ export class ReportsService {
           COALESCE(s.gst, 0) + COALESCE(s.orderTax, 0) as tax,
           COALESCE(s.discount, 0) as discount,
           s.total,
+          COALESCE((SELECT SUM(r.totalAmount) FROM sale_returns r WHERE r.saleId = s.id), 0) as returned,
           COALESCE(s.paid, 0) as paid,
           COALESCE(s.due, 0) as due,
           COALESCE(s.paymentStatus, 'Unpaid') as paymentStatus,
@@ -1485,6 +1550,8 @@ export class ReportsService {
       if (customer) {
         const totalBilled = sales.reduce((sum: number, s: any) => sum + Number(s.total || 0), 0);
         const totalPaid = sales.reduce((sum: number, s: any) => sum + Number(s.paid || 0), 0);
+        const totalReturned = Number(customer.totalReturned || 0);
+        const returns = await this.localReturns('customer', custIdStr, filters);
         const totalDue = sales.reduce((sum: number, s: any) => sum + Number(s.due || 0), 0);
 
         return {
@@ -1493,10 +1560,12 @@ export class ReportsService {
             customerCode: 'CU-' + String(customer.id).padStart(3, '0'),
           },
           sales,
+          returns,
           payments,
           summary: {
             totalOrders: sales.length,
             totalBilled,
+            totalReturned,
             totalPaid,
             totalDue,
             outstandingBalance: Number(customer.outstandingBalance !== undefined ? customer.outstandingBalance : totalDue),
@@ -1508,10 +1577,12 @@ export class ReportsService {
     return {
       customer: null,
       sales: [],
+      returns: [],
       payments: [],
       summary: {
         totalOrders: 0,
         totalBilled: 0,
+        totalReturned: 0,
         totalPaid: 0,
         totalDue: 0,
         outstandingBalance: 0,
@@ -1536,6 +1607,7 @@ export class ReportsService {
           id: p.id,
           invoiceNumber: p.invoiceNumber,
           date: p.purchaseDate ? getLocalDateString(p.purchaseDate) : (p.date || ''),
+          returned: Number(p.returnedAmount ?? 0),
           subtotal: Number(p.subTotal ?? p.subtotal ?? grandTotal),
           tax: Number(p.taxTotal ?? p.tax ?? 0),
           total: grandTotal,
@@ -1548,11 +1620,15 @@ export class ReportsService {
       });
 
       let suppInfo: any = null;
+      let partyReport: any = null;
       try {
-        const suppApi = await apiClient.get('/reports/supplier-outstanding', { params: { supplierId: suppIdStr } });
+        const suppApi = await apiClient.get('/reports/supplier-outstanding', {
+          params: { supplierId: suppIdStr, startDate: filters.startDate, endDate: filters.endDate },
+        });
         const slist = this.unpackApiArray(suppApi);
         if (slist.length > 0) {
           const found = slist.find((s: any) => String(s.id || s.supplierId) === suppIdStr) || slist[0];
+          partyReport = found;
           suppInfo = {
             id: found.id || found.supplierId,
             name: (found.supplierName && String(found.supplierName).trim()) || (found.name && String(found.name).trim()) || `Supplier #${found.id || found.supplierId}`,
@@ -1591,8 +1667,11 @@ export class ReportsService {
       }
 
       const totalPurchased = purchases.reduce((sum: number, p: any) => sum + Number(p.total || 0), 0);
-      const totalPaid = purchases.reduce((sum: number, p: any) => sum + Number(p.paid || 0), 0);
-      const totalDue = Math.max(0, totalPurchased - totalPaid);
+      // Same totals as the list of all suppliers: money paid less refunds, returns by the day of the return
+      const totalPaid = Number(partyReport?.totalPaid ?? purchases.reduce((sum: number, p: any) => sum + Number(p.paid || 0), 0));
+      const totalReturned = Number(partyReport?.totalReturned ?? purchases.reduce((sum: number, p: any) => sum + p.returned, 0));
+      const returns = this.mapReturns(partyReport?.returns);
+      const totalDue = purchases.reduce((sum: number, p: any) => sum + Number(p.due || 0), 0);
 
       let payments: any[] = [];
       try {
@@ -1603,9 +1682,7 @@ export class ReportsService {
         payments = rawPayments
           .filter((p: any) => {
             const pSuppId = String(p.supplierId || p.supplier?.id || '');
-            const isMatch = pSuppId === suppIdStr;
-            const pType = (p.type || 'pay').toLowerCase();
-            return isMatch && (pType === 'pay' || pType === 'paid' || pType === 'give');
+            return pSuppId === suppIdStr;
           })
           .map((p: any) => ({
             id: p.id,
@@ -1655,21 +1732,24 @@ export class ReportsService {
       return {
         supplier: suppInfo,
         purchases,
+        returns,
         payments,
         summary: {
           totalOrders: purchases.length,
           totalPurchased,
+          totalReturned,
           totalPaid,
           totalDue,
-          outstandingBalance: Number(suppInfo.outstandingBalance || totalDue),
+          outstandingBalance: Number(suppInfo.outstandingBalance ?? totalDue),
         },
       };
     } catch {}
 
     try {
       const suppRes = await db.execute(`
-        SELECT id, name, phone, email, address, contactName, COALESCE(outstandingBalance, 0) as outstandingBalance
-        FROM suppliers WHERE id = '${suppIdStr}' OR backendId = '${suppIdStr}'
+        SELECT id, name, phone, email, address, contactName, COALESCE(outstandingBalance, 0) as outstandingBalance,
+          ${this.returnedTotal('supplier', 'x', filters)}
+        FROM suppliers x WHERE id = '${suppIdStr}' OR backendId = '${suppIdStr}'
       `);
       const suppRows = this.extractDbRows(suppRes);
       const supplier = suppRows[0] || null;
@@ -1694,6 +1774,7 @@ export class ReportsService {
           COALESCE(p.subtotal, p.total) as subtotal,
           COALESCE(p.gst, 0) as tax,
           p.total,
+          COALESCE((SELECT SUM(r.totalAmount) FROM purchase_returns r WHERE r.purchaseId = p.id), 0) as returned,
           COALESCE(p.paid, 0) as paid,
           COALESCE(p.due, 0) as due,
           COALESCE(p.paymentStatus, 'Unpaid') as paymentStatus,
@@ -1728,7 +1809,9 @@ export class ReportsService {
       if (supplier) {
         const totalPurchased = purchases.reduce((sum: number, p: any) => sum + Number(p.total || 0), 0);
         const totalPaid = purchases.reduce((sum: number, p: any) => sum + Number(p.paid || 0), 0);
-        const totalDue = Math.max(0, totalPurchased - totalPaid);
+        const totalReturned = Number(supplier.totalReturned || 0);
+        const returns = await this.localReturns('supplier', suppIdStr, filters);
+        const totalDue = purchases.reduce((sum: number, p: any) => sum + Number(p.due || 0), 0);
 
         return {
           supplier: {
@@ -1736,13 +1819,15 @@ export class ReportsService {
             supplierCode: 'SU-' + String(supplier.id).padStart(3, '0'),
           },
           purchases,
+          returns,
           payments,
           summary: {
             totalOrders: purchases.length,
             totalPurchased,
+            totalReturned,
             totalPaid,
             totalDue,
-            outstandingBalance: Number(supplier.outstandingBalance || totalDue),
+            outstandingBalance: Number(supplier.outstandingBalance ?? totalDue),
           },
         };
       }
@@ -1751,10 +1836,12 @@ export class ReportsService {
     return {
       supplier: null,
       purchases: [],
+      returns: [],
       payments: [],
       summary: {
         totalOrders: 0,
         totalPurchased: 0,
+        totalReturned: 0,
         totalPaid: 0,
         totalDue: 0,
         outstandingBalance: 0,

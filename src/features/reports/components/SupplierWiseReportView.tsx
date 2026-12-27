@@ -22,6 +22,7 @@ import {
   ArrowLeft,
   ChevronRight,
   TrendingUp,
+  RotateCcw,
   X,
   FileText,
   FileSpreadsheet,
@@ -202,7 +203,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
     );
   }, [statementData, transactionSearchQuery]);
 
-  // Combined date-wise statement: purchase bills (credit) + payments made (debit)
+  // Combined date-wise statement: purchase bills (credit) + returns and payments made (debit)
   const statementRows = useMemo(() => {
     if (!statementData) return [];
     const billRows = (statementData.purchases || []).map((b: any) => ({
@@ -211,22 +212,34 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
       particulars: `Bill ${b.invoiceNumber}`,
       debit: null as number | null,
       credit: Number(b.total || 0),
+      kind: 'bill',
       order: 0,
+    }));
+    const returnRows = (statementData.returns || []).map((r: any) => ({
+      id: `ret-${r.id}`,
+      date: r.date || '',
+      particulars: `Return ${r.returnNumber} (Bill ${r.invoiceNumber})`,
+      debit: Number(r.amount || 0),
+      credit: null as number | null,
+      kind: 'return',
+      order: 1,
     }));
     const paymentRows = (statementData.payments || []).map((p: any) => {
       const t = String(p.type || 'pay').toLowerCase();
       const isPayout = t === 'pay' || t === 'paid' || t === 'give';
+      const isAdjustment = String(p.paymentMethod || '').toLowerCase() === 'adjustment';
       const ref = p.reference && p.reference !== '-' ? ` (Ref ${p.reference})` : '';
       return {
         id: `pay-${p.id}`,
         date: p.date || '',
-        particulars: isPayout ? `Payment - ${p.paymentMethod || 'Cash'}${ref}` : `Adjustment${ref}`,
+        particulars: isAdjustment ? `Adjustment${ref}` : `${isPayout ? 'Payment' : 'Refund received'} - ${p.paymentMethod || 'Cash'}${ref}`,
         debit: isPayout ? Number(p.amount || 0) : null,
         credit: isPayout ? null : Number(p.amount || 0),
-        order: 1,
+        kind: isAdjustment ? 'adjustment' : 'payment',
+        order: 2,
       };
     });
-    const rows = [...billRows, ...paymentRows].sort((a, b) => {
+    const rows = [...billRows, ...returnRows, ...paymentRows].sort((a, b) => {
       if (a.date !== b.date) return a.date < b.date ? -1 : 1;
       return a.order - b.order;
     });
@@ -240,6 +253,9 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
         String(r.credit ?? '').includes(q)
     );
   }, [statementData, transactionSearchQuery]);
+
+  // Money paid to the supplier is positive, a refund from the supplier negative
+  const signedAmount = (p: any) => (['pay', 'paid', 'give'].includes(String(p.type || 'pay').toLowerCase()) ? 1 : -1) * Number(p.amount || 0);
 
   // Filtered all suppliers overview
   const filteredAllSuppliers = useMemo(() => {
@@ -278,6 +294,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
     const summ = statementData.summary || {
       totalOrders: 0,
       totalPurchased: 0,
+      totalReturned: 0,
       totalPaid: 0,
       totalDue: 0,
       outstandingBalance: 0,
@@ -310,13 +327,17 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
           ],
           data: rows,
           summary: {
-            totalPurchased: rows.reduce((sum: number, r: any) => sum + Number(r.credit || 0), 0),
-            totalPaid: rows.reduce((sum: number, r: any) => sum + Number(r.debit || 0), 0),
+            totalPurchased: rows.reduce((sum: number, r: any) => sum + (r.kind === 'bill' ? Number(r.credit || 0) : 0), 0),
+            totalReturned: rows.reduce((sum: number, r: any) => sum + (r.kind === 'return' ? Number(r.debit || 0) : 0), 0),
+            totalPaid: rows.reduce((sum: number, r: any) => sum + (r.kind === 'payment' ? Number(r.debit || 0) - Number(r.credit || 0) : 0), 0),
             ...balanceSummary,
           },
         };
       } else if (activeSubTab === 'payments') {
-        const rows = filterDataByDateRange(filteredPayments, activeDateRange.startDate, activeDateRange.endDate);
+        // A balance adjustment is no money
+        const rows = filterDataByDateRange(filteredPayments, activeDateRange.startDate, activeDateRange.endDate)
+          .filter((p: any) => String(p.paymentMethod || '').toLowerCase() !== 'adjustment')
+          .map((p: any) => ({ ...p, amount: signedAmount(p) }));
         opts = {
           ...base,
           title: `Payments - ${supp.name}`,
@@ -329,7 +350,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
           ],
           data: rows,
           summary: {
-            totalPaid: rows.reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0),
+            totalPaid: rows.reduce((sum: number, p: any) => sum + p.amount, 0),
             ...balanceSummary,
           },
         };
@@ -337,6 +358,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
         const supplierSummary: any = {
           totalOrders: summ.totalOrders,
           totalPurchased: summ.totalPurchased,
+          totalReturned: summ.totalReturned,
           totalPaid: summ.totalPaid,
         };
         if (dueVal < 0) {
@@ -351,6 +373,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
             { key: 'invoiceNumber', title: 'Bill / PO #' },
             { key: 'date', title: 'Date' },
             { key: 'total', title: 'Total (₹)' },
+            { key: 'returned', title: 'Returned (₹)' },
             { key: 'paid', title: 'Paid (₹)' },
             { key: 'due', title: 'Due (₹)' },
             { key: 'paymentStatus', title: 'Status' },
@@ -442,7 +465,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
           </View>
         </View>
 
-        {/* 4 Metric Cards (Height reduced up to 50%) */}
+        {/* Metric Cards (Height reduced up to 50%) */}
         <View style={[styles.kpiGrid, isMobile && styles.kpiGridMobile]}>
           <View style={[styles.kpiCard, isMobile && styles.kpiCardMobile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
             <View style={[styles.kpiIconBox, isMobile && styles.kpiIconBoxMobile, { backgroundColor: '#EFF6FF' }]}>
@@ -461,6 +484,16 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
             <View style={{ flexShrink: 1, minWidth: 0 }}>
               <Text style={[styles.kpiLabel, isMobile && styles.kpiLabelMobile, { color: theme.colors.textSecondary }]} numberOfLines={1}>Purchased</Text>
               <Text style={[styles.kpiValue, isMobile && styles.kpiValueMobile, { color: theme.colors.text }]} numberOfLines={1}>₹{Number(summ.totalPurchased || 0).toLocaleString()}</Text>
+            </View>
+          </View>
+
+          <View style={[styles.kpiCard, isMobile && styles.kpiCardMobile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+            <View style={[styles.kpiIconBox, isMobile && styles.kpiIconBoxMobile, { backgroundColor: '#FFF7ED' }]}>
+              <RotateCcw size={isMobile ? 12 : 14} color="#F97316" />
+            </View>
+            <View style={{ flexShrink: 1, minWidth: 0 }}>
+              <Text style={[styles.kpiLabel, isMobile && styles.kpiLabelMobile, { color: theme.colors.textSecondary }]} numberOfLines={1}>Returned</Text>
+              <Text style={[styles.kpiValue, isMobile && styles.kpiValueMobile, { color: '#F97316' }]} numberOfLines={1}>₹{Number(summ.totalReturned || 0).toLocaleString()}</Text>
             </View>
           </View>
 
@@ -551,7 +584,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
         {activeSubTab === 'statement' ? (
           <AdvancedTable
             title={`Statement for ${supp.name}`}
-            subtitle={!isMobile ? `${dateRangeLabel} • ${statementRows.length} entries (bills + payments)` : undefined}
+            subtitle={!isMobile ? `${dateRangeLabel} • ${statementRows.length} entries (bills + returns + payments)` : undefined}
             hideSubtitleOnMobile
             searchPlaceholder="Search statement by bill #, payment mode, ref or date..."
             columns={[
@@ -595,6 +628,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
               { key: 'subtotal', title: 'Subtotal (₹)', width: 110, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
               { key: 'tax', title: 'Tax (₹)', width: 90, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>₹{Number(val || 0).toLocaleString()}</Text> },
               { key: 'total', title: 'Total (₹)', width: 120, render: (val: number) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
+              { key: 'returned', title: 'Returned (₹)', width: 110, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#F97316' : theme.colors.textSecondary, fontWeight: '600' }}>{Number(val) > 0 ? `-₹${Number(val).toLocaleString()}` : '₹0'}</Text> },
               { key: 'paid', title: 'Paid (₹)', width: 110, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '600' }}>₹{Number(val || 0).toLocaleString()}</Text> },
               { key: 'due', title: 'Due (₹)', width: 110, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '700' }}>₹{Number(val || 0).toLocaleString()}</Text> },
               { key: 'paymentStatus', title: 'Status', width: 110, render: (val: string) => renderStatusBadge(val) },
@@ -619,6 +653,9 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
                 <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
                   <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>Tax: ₹{Number(item.tax || 0).toLocaleString()}</Text>
                   <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                    {Number(item.returned || 0) > 0 ? (
+                      <Text style={{ fontSize: 11, color: '#F97316', fontWeight: '600' }}>Returned: ₹{Number(item.returned).toLocaleString()}</Text>
+                    ) : null}
                     <Text style={{ fontSize: 11, color: '#10B981', fontWeight: '600' }}>Paid: ₹{Number(item.paid || 0).toLocaleString()}</Text>
                     {Number(item.due || 0) > 0 ? (
                       <Text style={{ fontSize: 11, color: '#EF4444', fontWeight: '600' }}>Due: ₹{Number(item.due || 0).toLocaleString()}</Text>
@@ -640,7 +677,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
               { key: 'date', title: 'Date', width: 120, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
               { key: 'paymentMethod', title: 'Mode', width: 130, render: (val: string) => <Text style={{ color: theme.colors.text }}>{val}</Text> },
               { key: 'reference', title: 'Reference / Ref #', flex: 2, minWidth: 160, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
-              { key: 'amount', title: 'Amount Paid (₹)', width: 140, render: (val: number) => <Text style={{ fontWeight: '700', color: '#EF4444' }}>-₹{Number(val || 0).toLocaleString()}</Text> },
+              { key: 'amount', title: 'Amount Paid (₹)', width: 140, render: (_: number, item: any) => <Text style={{ fontWeight: '700', color: signedAmount(item) < 0 ? '#10B981' : '#EF4444' }}>{signedAmount(item) < 0 ? '+' : '-'}₹{Number(item.amount || 0).toLocaleString()}</Text> },
             ]}
             data={filteredPayments}
             searchValue={transactionSearchQuery}
@@ -654,7 +691,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
                     <Text style={[styles.cardTitle, { color: theme.colors.text }]} numberOfLines={1}>{item.voucherNo}</Text>
                     <Text style={[styles.cardSubtitle, { color: theme.colors.textSecondary }]}>{item.date} • {item.paymentMethod || 'Cash'}</Text>
                   </View>
-                  <Text style={[styles.cardAmount, { color: '#EF4444' }]}>-₹{Number(item.amount || 0).toLocaleString()}</Text>
+                  <Text style={[styles.cardAmount, { color: signedAmount(item) < 0 ? '#10B981' : '#EF4444' }]}>{signedAmount(item) < 0 ? '+' : '-'}₹{Number(item.amount || 0).toLocaleString()}</Text>
                 </View>
                 {item.reference ? (
                   <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
@@ -673,8 +710,9 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
   // "All Suppliers Overview" View
   const totalAllCount = overviewTotalItems || filteredAllSuppliers.length;
   const totalAllPurchased = totalAllCount === 0 ? 0 : (overviewSummary?.totalPurchased ?? filteredAllSuppliers.reduce((sum, s) => sum + Number(s.totalPurchased || 0), 0));
+  const totalAllReturned = totalAllCount === 0 ? 0 : (overviewSummary?.totalReturned ?? filteredAllSuppliers.reduce((sum, s) => sum + Number(s.totalReturned || 0), 0));
   const totalAllPaid = totalAllCount === 0 ? 0 : (overviewSummary?.totalPaid ?? filteredAllSuppliers.reduce((sum, s) => sum + Number(s.totalPaid || 0), 0));
-  const totalAllDue = totalAllCount === 0 ? 0 : (overviewSummary?.totalOutstanding ?? filteredAllSuppliers.reduce((sum, s) => sum + Number(s.outstandingBalance || 0), 0));
+  const totalAllDue = totalAllCount === 0 ? 0 : (overviewSummary?.totalOutstanding ?? overviewSummary?.totalOutstandingPayable ?? filteredAllSuppliers.reduce((sum, s) => sum + Number(s.outstandingBalance || 0), 0));
 
   const fetchFullSupplierOverviewForExport = async (): Promise<any[]> => {
     if (overviewTotalPages <= 1 && allSuppliersData.length >= overviewTotalItems && !supplierSearchQuery.trim()) {
@@ -697,13 +735,14 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
 
   const handleOverviewExport = async (action: 'pdf' | 'excel' | 'whatsapp' | 'print') => {
     const fullData = await fetchFullSupplierOverviewForExport();
-    const summ = overviewSummary || { totalPurchased: totalAllPurchased, totalPaid: totalAllPaid, totalOutstanding: totalAllDue };
+    const summ = overviewSummary || { totalPurchased: totalAllPurchased, totalReturned: totalAllReturned, totalPaid: totalAllPaid, totalOutstanding: totalAllDue };
     const cols = [
       { key: 'supplierCode', title: 'Supplier ID' },
       { key: 'supplierName', title: 'Supplier Name' },
       { key: 'phone', title: 'Phone' },
       { key: 'totalPurchasesCount', title: 'Orders' },
       { key: 'totalPurchased', title: 'Purchased (₹)' },
+      { key: 'totalReturned', title: 'Returned (₹)' },
       { key: 'totalPaid', title: 'Paid (₹)' },
       { key: 'outstandingBalance', title: 'Due (₹)' },
     ];
@@ -744,6 +783,16 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
           <View style={{ flexShrink: 1, minWidth: 0 }}>
             <Text style={[styles.kpiLabel, isMobile && styles.kpiLabelMobile, { color: theme.colors.textSecondary }]} numberOfLines={1}>Total Purchased</Text>
             <Text style={[styles.kpiValue, isMobile && styles.kpiValueMobile, { color: theme.colors.text }]}>₹{totalAllPurchased.toLocaleString()}</Text>
+          </View>
+        </View>
+
+        <View style={[styles.kpiCard, isMobile && styles.kpiCardMobile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <View style={[styles.kpiIconBox, isMobile && styles.kpiIconBoxMobile, { backgroundColor: '#FFF7ED' }]}>
+            <RotateCcw size={isMobile ? 12 : 14} color="#F97316" />
+          </View>
+          <View style={{ flexShrink: 1, minWidth: 0 }}>
+            <Text style={[styles.kpiLabel, isMobile && styles.kpiLabelMobile, { color: theme.colors.textSecondary }]} numberOfLines={1}>Returned</Text>
+            <Text style={[styles.kpiValue, isMobile && styles.kpiValueMobile, { color: '#F97316' }]} numberOfLines={1}>₹{totalAllReturned.toLocaleString()}</Text>
           </View>
         </View>
 
@@ -871,18 +920,19 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
           </ScrollView>
         }
         columns={[
-          { key: 'supplierCode', title: 'Supplier ID', width: 120, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.textSecondary }}>{val}</Text> },
-          { key: 'supplierName', title: 'Supplier Name', flex: 2, minWidth: 200, render: (val: string, item: any) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>{(val && String(val).trim()) || (item.name && String(item.name).trim()) || 'Supplier'}</Text> },
-          { key: 'phone', title: 'Phone', width: 140, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'N/A'}</Text> },
-          { key: 'totalPurchasesCount', title: 'Orders', width: 80, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
-          { key: 'totalPurchased', title: 'Purchased (₹)', width: 130, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'totalPaid', title: 'Paid (₹)', width: 130, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '500' }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'outstandingBalance', title: 'Payable Due (₹)', width: 130, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '700' }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'supplierCode', title: 'Supplier ID', width: 95, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.textSecondary }}>{val}</Text> },
+          { key: 'supplierName', title: 'Supplier Name', flex: 2, minWidth: 160, render: (val: string, item: any) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>{(val && String(val).trim()) || (item.name && String(item.name).trim()) || 'Supplier'}</Text> },
+          { key: 'phone', title: 'Phone', width: 110, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'N/A'}</Text> },
+          { key: 'totalPurchasesCount', title: 'Orders', width: 70, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
+          { key: 'totalPurchased', title: 'Purchased (₹)', width: 115, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'totalReturned', title: 'Returned (₹)', width: 110, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#F97316' : theme.colors.textSecondary, fontWeight: '500' }}>{Number(val) > 0 ? `-₹${Number(val).toLocaleString()}` : '₹0'}</Text> },
+          { key: 'totalPaid', title: 'Paid (₹)', width: 110, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '500' }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'outstandingBalance', title: 'Payable Due (₹)', width: 125, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '700' }}>₹{Number(val || 0).toLocaleString()}</Text> },
           { key: 'status', title: 'Status', width: 100, render: (val: string) => renderStatusBadge(val) },
           {
             key: 'actions',
             title: 'Action',
-            width: 140,
+            width: 125,
             render: (_: any, item: any) => (
               <Pressable
                 style={[styles.viewLedgerBtn, { borderColor: theme.colors.primary }]}
@@ -934,7 +984,7 @@ export const SupplierWiseReportView: React.FC<SupplierWiseReportViewProps> = ({
             </View>
             <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
               <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>
-                Bought: ₹{Number(item.totalPurchased || 0).toLocaleString()} • Paid: ₹{Number(item.totalPaid || 0).toLocaleString()}
+                Bought: ₹{Number(item.totalPurchased || 0).toLocaleString()}{Number(item.totalReturned || 0) > 0 ? ` • Returned: ₹${Number(item.totalReturned).toLocaleString()}` : ''} • Paid: ₹{Number(item.totalPaid || 0).toLocaleString()}
               </Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 {renderStatusBadge(item.status)}

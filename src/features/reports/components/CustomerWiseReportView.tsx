@@ -22,6 +22,7 @@ import {
   ArrowLeft,
   ChevronRight,
   TrendingUp,
+  RotateCcw,
   X,
   Printer,
   FileSpreadsheet,
@@ -199,7 +200,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
     );
   }, [statementData, transactionSearchQuery]);
 
-  // Combined date-wise statement: invoices (debit) + payment receipts (credit)
+  // Combined date-wise statement: invoices (debit) + returns and payment receipts (credit)
   const statementRows = useMemo(() => {
     if (!statementData) return [];
     const invoiceRows = (statementData.sales || []).map((s: any) => ({
@@ -208,22 +209,34 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
       particulars: `Invoice ${s.invoiceNumber}`,
       debit: Number(s.total || 0),
       credit: null as number | null,
+      kind: 'bill',
       order: 0,
+    }));
+    const returnRows = (statementData.returns || []).map((r: any) => ({
+      id: `ret-${r.id}`,
+      date: r.date || '',
+      particulars: `Return ${r.returnNumber} (Invoice ${r.invoiceNumber})`,
+      debit: null as number | null,
+      credit: Number(r.amount || 0),
+      kind: 'return',
+      order: 1,
     }));
     const paymentRows = (statementData.payments || []).map((p: any) => {
       const t = String(p.type || 'receive').toLowerCase();
       const isReceipt = t === 'receive' || t === 'received';
+      const isAdjustment = String(p.paymentMethod || '').toLowerCase() === 'adjustment';
       const ref = p.reference && p.reference !== '-' ? ` (Ref ${p.reference})` : '';
       return {
         id: `pay-${p.id}`,
         date: p.date || '',
-        particulars: isReceipt ? `Payment - ${p.paymentMethod || 'Cash'}${ref}` : `Adjustment${ref}`,
+        particulars: isAdjustment ? `Adjustment${ref}` : `${isReceipt ? 'Payment' : 'Refund paid'} - ${p.paymentMethod || 'Cash'}${ref}`,
         debit: isReceipt ? null : Number(p.amount || 0),
         credit: isReceipt ? Number(p.amount || 0) : null,
-        order: 1,
+        kind: isAdjustment ? 'adjustment' : 'payment',
+        order: 2,
       };
     });
-    const rows = [...invoiceRows, ...paymentRows].sort((a, b) => {
+    const rows = [...invoiceRows, ...returnRows, ...paymentRows].sort((a, b) => {
       if (a.date !== b.date) return a.date < b.date ? -1 : 1;
       return a.order - b.order;
     });
@@ -237,6 +250,9 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
         String(r.credit ?? '').includes(q)
     );
   }, [statementData, transactionSearchQuery]);
+
+  // Money from the customer is positive, a refund to the customer negative
+  const signedAmount = (p: any) => (['receive', 'received'].includes(String(p.type || 'receive').toLowerCase()) ? 1 : -1) * Number(p.amount || 0);
 
   // Filtered all customers overview
   const filteredAllCustomers = useMemo(() => {
@@ -275,6 +291,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
     const summ = statementData.summary || {
       totalOrders: 0,
       totalBilled: 0,
+      totalReturned: 0,
       totalPaid: 0,
       totalDue: 0,
       outstandingBalance: 0,
@@ -305,13 +322,17 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
           ],
           data: rows,
           summary: {
-            totalBilled: rows.reduce((sum: number, r: any) => sum + Number(r.debit || 0), 0),
-            totalReceived: rows.reduce((sum: number, r: any) => sum + Number(r.credit || 0), 0),
+            totalBilled: rows.reduce((sum: number, r: any) => sum + (r.kind === 'bill' ? Number(r.debit || 0) : 0), 0),
+            totalReturned: rows.reduce((sum: number, r: any) => sum + (r.kind === 'return' ? Number(r.credit || 0) : 0), 0),
+            totalReceived: rows.reduce((sum: number, r: any) => sum + (r.kind === 'payment' ? Number(r.credit || 0) - Number(r.debit || 0) : 0), 0),
             currentDue,
           },
         };
       } else if (activeSubTab === 'payments') {
-        const rows = filterDataByDateRange(filteredPayments, activeDateRange.startDate, activeDateRange.endDate);
+        // A balance adjustment is no money
+        const rows = filterDataByDateRange(filteredPayments, activeDateRange.startDate, activeDateRange.endDate)
+          .filter((p: any) => String(p.paymentMethod || '').toLowerCase() !== 'adjustment')
+          .map((p: any) => ({ ...p, amount: signedAmount(p) }));
         opts = {
           ...base,
           title: `Payment Receipts - ${cust.name}`,
@@ -324,7 +345,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
           ],
           data: rows,
           summary: {
-            totalReceived: rows.reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0),
+            totalReceived: rows.reduce((sum: number, p: any) => sum + p.amount, 0),
             currentDue,
           },
         };
@@ -336,6 +357,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
             { key: 'invoiceNumber', title: 'Invoice #' },
             { key: 'date', title: 'Date' },
             { key: 'total', title: 'Total (₹)' },
+            { key: 'returned', title: 'Returned (₹)' },
             { key: 'paid', title: 'Paid (₹)' },
             { key: 'due', title: 'Due (₹)' },
             { key: 'paymentStatus', title: 'Status' },
@@ -344,6 +366,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
           summary: {
             totalInvoices: summ.totalOrders,
             totalBilled: summ.totalBilled,
+            totalReturned: summ.totalReturned,
             totalPaid: summ.totalPaid,
             totalDue: currentDue,
           },
@@ -432,7 +455,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
           </View>
         </View>
 
-        {/* 4 Metric Cards (Height reduced up to 50%) */}
+        {/* Metric Cards (Height reduced up to 50%) */}
         <View style={[styles.kpiGrid, isMobile && styles.kpiGridMobile]}>
           <View style={[styles.kpiCard, isMobile && styles.kpiCardMobile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
             <View style={[styles.kpiIconBox, isMobile && styles.kpiIconBoxMobile, { backgroundColor: '#EFF6FF' }]}>
@@ -451,6 +474,16 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
             <View style={{ flexShrink: 1, minWidth: 0 }}>
               <Text style={[styles.kpiLabel, isMobile && styles.kpiLabelMobile, { color: theme.colors.textSecondary }]} numberOfLines={1}>Billed</Text>
               <Text style={[styles.kpiValue, isMobile && styles.kpiValueMobile, { color: theme.colors.text }]} numberOfLines={1}>₹{Number(summ.totalBilled || 0).toLocaleString()}</Text>
+            </View>
+          </View>
+
+          <View style={[styles.kpiCard, isMobile && styles.kpiCardMobile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+            <View style={[styles.kpiIconBox, isMobile && styles.kpiIconBoxMobile, { backgroundColor: '#FFF7ED' }]}>
+              <RotateCcw size={isMobile ? 12 : 14} color="#F97316" />
+            </View>
+            <View style={{ flexShrink: 1, minWidth: 0 }}>
+              <Text style={[styles.kpiLabel, isMobile && styles.kpiLabelMobile, { color: theme.colors.textSecondary }]} numberOfLines={1}>Returned</Text>
+              <Text style={[styles.kpiValue, isMobile && styles.kpiValueMobile, { color: '#F97316' }]} numberOfLines={1}>₹{Number(summ.totalReturned || 0).toLocaleString()}</Text>
             </View>
           </View>
 
@@ -541,7 +574,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
         {activeSubTab === 'statement' ? (
           <AdvancedTable
             title={`Statement for ${cust.name}`}
-            subtitle={!isMobile ? `${dateRangeLabel} • ${statementRows.length} entries (invoices + payments)` : undefined}
+            subtitle={!isMobile ? `${dateRangeLabel} • ${statementRows.length} entries (invoices + returns + payments)` : undefined}
             hideSubtitleOnMobile
             searchPlaceholder="Search statement by invoice #, payment mode, ref or date..."
             columns={[
@@ -585,6 +618,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
               { key: 'tax', title: 'GST (₹)', width: 90, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>₹{Number(val || 0).toLocaleString()}</Text> },
               { key: 'discount', title: 'Discount', width: 90, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>₹{Number(val || 0).toLocaleString()}</Text> },
               { key: 'total', title: 'Grand Total', width: 120, render: (val: number) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
+              { key: 'returned', title: 'Returned (₹)', width: 110, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#F97316' : theme.colors.textSecondary, fontWeight: '600' }}>{Number(val) > 0 ? `-₹${Number(val).toLocaleString()}` : '₹0'}</Text> },
               { key: 'paid', title: 'Paid (₹)', width: 110, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '600' }}>₹{Number(val || 0).toLocaleString()}</Text> },
               { key: 'due', title: 'Due (₹)', width: 110, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '700' }}>₹{Number(val || 0).toLocaleString()}</Text> },
               { key: 'paymentStatus', title: 'Status', width: 110, render: (val: string) => renderStatusBadge(val) },
@@ -609,6 +643,9 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
                 <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
                   <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>GST: ₹{Number(item.tax || 0).toLocaleString()}</Text>
                   <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                    {Number(item.returned || 0) > 0 ? (
+                      <Text style={{ fontSize: 11, color: '#F97316', fontWeight: '600' }}>Returned: ₹{Number(item.returned).toLocaleString()}</Text>
+                    ) : null}
                     <Text style={{ fontSize: 11, color: '#10B981', fontWeight: '600' }}>Paid: ₹{Number(item.paid || 0).toLocaleString()}</Text>
                     {Number(item.due || 0) > 0 ? (
                       <Text style={{ fontSize: 11, color: '#EF4444', fontWeight: '600' }}>Due: ₹{Number(item.due || 0).toLocaleString()}</Text>
@@ -630,7 +667,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
               { key: 'date', title: 'Date', width: 120, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
               { key: 'paymentMethod', title: 'Mode', width: 130, render: (val: string) => <Text style={{ color: theme.colors.text }}>{val}</Text> },
               { key: 'reference', title: 'Reference / Ref #', flex: 2, minWidth: 160, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
-              { key: 'amount', title: 'Amount Paid (₹)', width: 140, render: (val: number) => <Text style={{ fontWeight: '700', color: '#10B981' }}>+₹{Number(val || 0).toLocaleString()}</Text> },
+              { key: 'amount', title: 'Amount Paid (₹)', width: 140, render: (_: number, item: any) => <Text style={{ fontWeight: '700', color: signedAmount(item) < 0 ? '#EF4444' : '#10B981' }}>{signedAmount(item) < 0 ? '-' : '+'}₹{Number(item.amount || 0).toLocaleString()}</Text> },
             ]}
             data={filteredPayments}
             searchValue={transactionSearchQuery}
@@ -644,7 +681,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
                     <Text style={[styles.cardTitle, { color: theme.colors.text }]} numberOfLines={1}>{item.voucherNo}</Text>
                     <Text style={[styles.cardSubtitle, { color: theme.colors.textSecondary }]}>{item.date} • {item.paymentMethod || 'Cash'}</Text>
                   </View>
-                  <Text style={[styles.cardAmount, { color: '#10B981' }]}>+₹{Number(item.amount || 0).toLocaleString()}</Text>
+                  <Text style={[styles.cardAmount, { color: signedAmount(item) < 0 ? '#EF4444' : '#10B981' }]}>{signedAmount(item) < 0 ? '-' : '+'}₹{Number(item.amount || 0).toLocaleString()}</Text>
                 </View>
                 {item.reference ? (
                   <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
@@ -663,6 +700,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
   // "All Customers Overview" View
   const totalAllCount = overviewTotalItems || filteredAllCustomers.length;
   const totalAllBilled = totalAllCount === 0 ? 0 : (overviewSummary?.totalBilled ?? filteredAllCustomers.reduce((sum, c) => sum + Number(c.totalBilled || 0), 0));
+  const totalAllReturned = totalAllCount === 0 ? 0 : (overviewSummary?.totalReturned ?? filteredAllCustomers.reduce((sum, c) => sum + Number(c.totalReturned || 0), 0));
   const totalAllPaid = totalAllCount === 0 ? 0 : (overviewSummary?.totalPaid ?? filteredAllCustomers.reduce((sum, c) => sum + Number(c.totalPaid || 0), 0));
   const totalAllDue = totalAllCount === 0 ? 0 : (overviewSummary?.totalOutstanding ?? filteredAllCustomers.reduce((sum, c) => sum + Number(c.outstandingBalance || 0), 0));
 
@@ -687,13 +725,14 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
 
   const handleOverviewExport = async (action: 'pdf' | 'excel' | 'whatsapp' | 'print') => {
     const fullData = await fetchFullCustomerOverviewForExport();
-    const summ = overviewSummary || { totalBilled: totalAllBilled, totalPaid: totalAllPaid, totalOutstanding: totalAllDue };
+    const summ = overviewSummary || { totalBilled: totalAllBilled, totalReturned: totalAllReturned, totalPaid: totalAllPaid, totalOutstanding: totalAllDue };
     const cols = [
       { key: 'customerCode', title: 'Customer ID' },
       { key: 'customerName', title: 'Customer Name' },
       { key: 'phone', title: 'Phone' },
       { key: 'totalSalesCount', title: 'Orders' },
       { key: 'totalBilled', title: 'Billed (₹)' },
+      { key: 'totalReturned', title: 'Returned (₹)' },
       { key: 'totalPaid', title: 'Paid (₹)' },
       { key: 'outstandingBalance', title: 'Due (₹)' },
     ];
@@ -734,6 +773,16 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
           <View style={{ flexShrink: 1, minWidth: 0 }}>
             <Text style={[styles.kpiLabel, isMobile && styles.kpiLabelMobile, { color: theme.colors.textSecondary }]} numberOfLines={1}>Total Billed</Text>
             <Text style={[styles.kpiValue, isMobile && styles.kpiValueMobile, { color: theme.colors.text }]} numberOfLines={1}>₹{totalAllBilled.toLocaleString()}</Text>
+          </View>
+        </View>
+
+        <View style={[styles.kpiCard, isMobile && styles.kpiCardMobile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <View style={[styles.kpiIconBox, isMobile && styles.kpiIconBoxMobile, { backgroundColor: '#FFF7ED' }]}>
+            <RotateCcw size={isMobile ? 12 : 14} color="#F97316" />
+          </View>
+          <View style={{ flexShrink: 1, minWidth: 0 }}>
+            <Text style={[styles.kpiLabel, isMobile && styles.kpiLabelMobile, { color: theme.colors.textSecondary }]} numberOfLines={1}>Returned</Text>
+            <Text style={[styles.kpiValue, isMobile && styles.kpiValueMobile, { color: '#F97316' }]} numberOfLines={1}>₹{totalAllReturned.toLocaleString()}</Text>
           </View>
         </View>
 
@@ -861,18 +910,19 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
           </ScrollView>
         }
         columns={[
-          { key: 'customerCode', title: 'Customer ID', width: 120, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.textSecondary }}>{val}</Text> },
-          { key: 'customerName', title: 'Customer Name', flex: 2, minWidth: 200, render: (val: string, item: any) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>{(val && String(val).trim()) || (item.name && String(item.name).trim()) || 'Customer'}</Text> },
-          { key: 'phone', title: 'Phone', width: 140, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'N/A'}</Text> },
-          { key: 'totalSalesCount', title: 'Orders', width: 80, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
-          { key: 'totalBilled', title: 'Total Billed (₹)', width: 130, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'totalPaid', title: 'Total Paid (₹)', width: 130, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '500' }}>₹{Number(val || 0).toLocaleString()}</Text> },
-          { key: 'outstandingBalance', title: 'Balance Due (₹)', width: 130, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '700' }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'customerCode', title: 'Customer ID', width: 95, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.textSecondary }}>{val}</Text> },
+          { key: 'customerName', title: 'Customer Name', flex: 2, minWidth: 160, render: (val: string, item: any) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>{(val && String(val).trim()) || (item.name && String(item.name).trim()) || 'Customer'}</Text> },
+          { key: 'phone', title: 'Phone', width: 110, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'N/A'}</Text> },
+          { key: 'totalSalesCount', title: 'Orders', width: 70, render: (val: number) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
+          { key: 'totalBilled', title: 'Total Billed (₹)', width: 115, render: (val: number) => <Text style={{ color: theme.colors.text }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'totalReturned', title: 'Returned (₹)', width: 110, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#F97316' : theme.colors.textSecondary, fontWeight: '500' }}>{Number(val) > 0 ? `-₹${Number(val).toLocaleString()}` : '₹0'}</Text> },
+          { key: 'totalPaid', title: 'Total Paid (₹)', width: 110, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '500' }}>₹{Number(val || 0).toLocaleString()}</Text> },
+          { key: 'outstandingBalance', title: 'Balance Due (₹)', width: 125, render: (val: number) => <Text style={{ color: Number(val) > 0 ? '#EF4444' : theme.colors.textSecondary, fontWeight: '700' }}>₹{Number(val || 0).toLocaleString()}</Text> },
           { key: 'status', title: 'Status', width: 100, render: (val: string) => renderStatusBadge(val) },
           {
             key: 'actions',
             title: 'Action',
-            width: 140,
+            width: 125,
             render: (_: any, item: any) => (
               <Pressable
                 style={[styles.viewLedgerBtn, { borderColor: theme.colors.primary }]}
@@ -924,7 +974,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
             </View>
             <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
               <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>
-                Billed: ₹{Number(item.totalBilled || 0).toLocaleString()} • Paid: ₹{Number(item.totalPaid || 0).toLocaleString()}
+                Billed: ₹{Number(item.totalBilled || 0).toLocaleString()}{Number(item.totalReturned || 0) > 0 ? ` • Returned: ₹${Number(item.totalReturned).toLocaleString()}` : ''} • Paid: ₹{Number(item.totalPaid || 0).toLocaleString()}
               </Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 {renderStatusBadge(item.status)}

@@ -58,10 +58,9 @@ async function profitRows(from: string, to: string) {
       e.base += baseQuantity(i);
       perBase.set(Number(i.productId), e);
     }
-    const returned = (returnsOf.get(Number(sale.id)) || []).reduce(
-      (a, r) => a + Number(r.totalAmount || 0) - Number(r.taxTotal || 0),
-      0,
-    );
+    const saleReturns = returnsOf.get(Number(sale.id)) || [];
+    const returnedTotal = saleReturns.reduce((a, r) => a + Number(r.totalAmount || 0), 0);
+    const returned = returnedTotal - saleReturns.reduce((a, r) => a + Number(r.taxTotal || 0), 0);
     let returnedCost = 0;
     for (const ri of returnItemsOf.get(Number(sale.id)) || []) {
       const e = perBase.get(Number(ri.productId));
@@ -69,7 +68,7 @@ async function profitRows(from: string, to: string) {
     }
     const revenue = r2(Number(sale.total) - Number(sale.tax) - returned);
     const net = r2(cost - returnedCost);
-    return { day: String(sale.day), total: Number(sale.total), tax: Number(sale.tax), revenue, returns: r2(returned), cost: net, grossProfit: r2(revenue - net) };
+    return { day: String(sale.day), total: Number(sale.total), tax: Number(sale.tax), revenue, returns: r2(returned), returnedTotal, cost: net, grossProfit: r2(revenue - net) };
   });
   return { rows, estimatedLines };
 }
@@ -114,9 +113,16 @@ export async function offlineAnnualReport(year: number) {
   const to = `${year}-12-31`;
   const monthly = (table: string, column: string, where: string, day: string) =>
     query(`SELECT SUBSTR(${day}, 6, 2) as m, SUM(${column}) as v FROM ${table} WHERE ${where} AND ${day} BETWEEN ? AND ? GROUP BY m`, [from, to]);
-  const [{ rows, estimatedLines }, purchases, expenses, incomes, lastYear] = await Promise.all([
+  const [{ rows, estimatedLines }, purchases, purchaseReturns, expenses, incomes, lastYear] = await Promise.all([
     profitRows(from, to),
     monthly('purchases', 'total', POSTED, DAY),
+    // Returns count in the month of the bill, as in the net profit
+    query(
+      `SELECT SUBSTR(p.day, 6, 2) as m, SUM(r.totalAmount) as v FROM purchase_returns r
+       JOIN (SELECT id, ${DAY} as day FROM purchases WHERE ${POSTED}) p ON p.id = r.purchaseId
+       WHERE p.day BETWEEN ? AND ? GROUP BY m`,
+      [from, to],
+    ),
     monthly('expenses', 'amount', 'deletedAt IS NULL', 'SUBSTR(date, 1, 10)'),
     monthly('incomes', 'amount', 'deletedAt IS NULL', 'SUBSTR(date, 1, 10)'),
     query(`SELECT COALESCE(SUM(total), 0) as v FROM sales WHERE ${POSTED} AND ${DAY} BETWEEN ? AND ?`, [`${year - 1}-01-01`, `${year - 1}-12-31`]),
@@ -126,31 +132,37 @@ export async function offlineAnnualReport(year: number) {
     const of = (list: any[]) => r2(Number(list.find((x) => x.m === m)?.v || 0));
     const sold = rows.filter((r) => r.day.slice(5, 7) === m);
     const sales = r2(sold.reduce((a, r) => a + r.total, 0));
+    const salesReturned = r2(sold.reduce((a, r) => a + r.returnedTotal, 0));
     const grossProfit = r2(sold.reduce((a, r) => a + r.grossProfit, 0));
     const netProfit = r2(grossProfit + of(incomes) - of(expenses));
     return {
       month: `${name} ${year}`,
       sales,
+      salesReturned,
       purchases: of(purchases),
+      purchasesReturned: of(purchaseReturns),
       expenses: of(expenses),
       otherIncome: of(incomes),
       grossProfit,
       netProfit,
-      margin: percent(netProfit, sales, 1),
+      // The net profit is without returns, so the sales it is measured on are too
+      margin: percent(netProfit, sales - salesReturned, 1),
       orders: sold.length,
     };
   });
-  const add = (key: 'sales' | 'purchases' | 'expenses' | 'netProfit' | 'orders') => r2(months.reduce((a, m) => a + m[key], 0));
+  const add = (key: 'sales' | 'salesReturned' | 'purchases' | 'purchasesReturned' | 'expenses' | 'netProfit' | 'orders') => r2(months.reduce((a, m) => a + m[key], 0));
   const before = Number(lastYear[0]?.v || 0);
   return {
     summary: {
       year,
       totalTurnover: add('sales'),
+      totalSalesReturned: add('salesReturned'),
       totalPurchases: add('purchases'),
+      totalPurchasesReturned: add('purchasesReturned'),
       totalExpenses: add('expenses'),
       totalNetProfit: add('netProfit'),
       totalOrders: add('orders'),
-      avgNetMargin: percent(add('netProfit'), add('sales'), 1),
+      avgNetMargin: percent(add('netProfit'), add('sales') - add('salesReturned'), 1),
       growthRate: percent(add('sales') - before, before, 1),
       estimatedCostLines: estimatedLines,
     },
