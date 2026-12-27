@@ -6,7 +6,7 @@ import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { getLocalDateString } from '../../shared/utils/dateUtils';
 import { OutboxItem, tombstoneRepo } from '../sync/outbox';
-import { deletePlainDocument, queuePlainDocument, sendPlainDocument } from './plainDocument';
+import { deletePlainDocument, queuePlainDocument, saveServerItems, sendPlainDocument } from './plainDocument';
 
 const DOCUMENT = {
   table: 'purchase_orders',
@@ -21,15 +21,15 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
   protected tableName = 'purchase_orders';
 
   protected getInsertColumns(): string {
-    return 'id, orderNumber, supplierId, supplierName, orderDate, expectedDate, subtotal, discount, taxTotal, shipping, grandTotal, status, notes, createdAt, updatedAt, syncStatus';
+    return 'id, orderNumber, supplierId, supplierName, orderDate, expectedDate, subtotal, discount, taxTotal, shipping, grandTotal, status, purchaseId, notes, createdAt, updatedAt, syncStatus';
   }
 
   protected getInsertPlaceholders(): string {
-    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
   }
 
   protected getUpdateSet(): string {
-    return 'orderNumber = ?, supplierId = ?, supplierName = ?, orderDate = ?, expectedDate = ?, subtotal = ?, discount = ?, taxTotal = ?, shipping = ?, grandTotal = ?, status = ?, notes = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
+    return 'orderNumber = ?, supplierId = ?, supplierName = ?, orderDate = ?, expectedDate = ?, subtotal = ?, discount = ?, taxTotal = ?, shipping = ?, grandTotal = ?, status = ?, purchaseId = ?, notes = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
   }
 
   protected toRow(entity: PurchaseOrder): any[] {
@@ -46,6 +46,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
       entity.shipping || 0,
       entity.grandTotal || 0,
       entity.status || 'Ordered',
+      entity.purchaseId || null,
       entity.notes || null,
       entity.createdAt,
       entity.updatedAt,
@@ -67,6 +68,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
       shipping: Number(row.shipping || 0),
       grandTotal: Number(row.grandTotal || 0),
       status: (row.status as any) || 'Ordered',
+      purchaseId: Number(row.purchaseId) || undefined,
       notes: row.notes ? String(row.notes) : undefined,
       createdAt: String(row.createdAt || new Date().toISOString()),
       updatedAt: String(row.updatedAt || new Date().toISOString()),
@@ -185,6 +187,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
             shipping: Number(item.shipping ?? 0),
             grandTotal: Number(item.grandTotal ?? 0),
             status: item.status || 'Ordered',
+            purchaseId: Number(item.purchaseId) || undefined,
             notes: item.notes,
             createdAt: item.createdAt || new Date().toISOString(),
             updatedAt: item.updatedAt || new Date().toISOString(),
@@ -196,6 +199,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
           } else {
             await this.insert(order, false);
           }
+          await saveServerItems(DOCUMENT, order.id, item.items);
         }
 
         const serverIds = data.map((x: any) => Number(x.id)).filter(Boolean);

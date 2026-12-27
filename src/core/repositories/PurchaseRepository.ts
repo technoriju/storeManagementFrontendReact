@@ -1,5 +1,5 @@
 import { BaseRepository } from './BaseRepository';
-import { isLocalId, nextLocalId } from '../../shared/utils/localId';
+import { isLocalId, nextLocalId, serverIdOf } from '../../shared/utils/localId';
 import { Purchase, PurchaseItem } from '../../types/models';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
@@ -21,20 +21,22 @@ import {
   payOpenBills,
   setPartyBalanceFromServer,
 } from './partyLedger';
+import { changeWarehouseStock, warehouseRef } from './warehouseStock';
+import { isInterStateBill } from './interState';
 
 export class PurchaseRepository extends BaseRepository<Purchase> {
   protected tableName = 'purchases';
 
   protected getInsertColumns(): string {
-    return 'id, invoiceNumber, reference, supplierId, supplierName, date, subtotal, discount, orderTax, shipping, gst, total, paid, due, status, paymentStatus, notes, previousDue, advancePayment, showPreviousBalance, cashReceived, clientRequestId, createdAt, updatedAt, syncStatus';
+    return 'id, invoiceNumber, reference, supplierId, supplierName, date, subtotal, discount, orderTax, shipping, gst, total, paid, due, status, paymentStatus, notes, previousDue, advancePayment, showPreviousBalance, cashReceived, clientRequestId, isInterState, warehouseId, billAt, createdAt, updatedAt, syncStatus';
   }
 
   protected getInsertPlaceholders(): string {
-    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
   }
 
   protected getUpdateSet(): string {
-    return 'invoiceNumber = ?, reference = ?, supplierId = ?, supplierName = ?, date = ?, subtotal = ?, discount = ?, orderTax = ?, shipping = ?, gst = ?, total = ?, paid = ?, due = ?, status = ?, paymentStatus = ?, notes = ?, previousDue = ?, advancePayment = ?, showPreviousBalance = ?, cashReceived = ?, clientRequestId = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
+    return 'invoiceNumber = ?, reference = ?, supplierId = ?, supplierName = ?, date = ?, subtotal = ?, discount = ?, orderTax = ?, shipping = ?, gst = ?, total = ?, paid = ?, due = ?, status = ?, paymentStatus = ?, notes = ?, previousDue = ?, advancePayment = ?, showPreviousBalance = ?, cashReceived = ?, clientRequestId = ?, isInterState = ?, warehouseId = ?, billAt = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
   }
 
   protected toRow(entity: Purchase): any[] {
@@ -61,6 +63,9 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       entity.showPreviousBalance ? 1 : 0,
       entity.cashReceived ?? null,
       entity.clientRequestId || null,
+      entity.isInterState ? 1 : 0,
+      entity.warehouseId || null,
+      entity.billAt || null,
       entity.createdAt,
       entity.updatedAt,
       entity.syncStatus || 'synced'
@@ -91,6 +96,9 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       showPreviousBalance: Boolean(row.showPreviousBalance),
       cashReceived: row.cashReceived === null || row.cashReceived === undefined ? undefined : Number(row.cashReceived),
       clientRequestId: row.clientRequestId ? String(row.clientRequestId) : undefined,
+      isInterState: Boolean(row.isInterState),
+      warehouseId: Number(row.warehouseId) || undefined,
+      billAt: row.billAt || undefined,
       createdAt: String(row.createdAt || new Date().toISOString()),
       updatedAt: String(row.updatedAt || new Date().toISOString()),
       syncStatus: (row.syncStatus as any) || 'synced'
@@ -103,6 +111,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         `SELECT pi.*, 
                 p.name as fallbackProductName, 
                 p.sku as productSku,
+                p.hsn as productHsn,
                 p.unitId as productUnitId,
                 p.subunitId as productSubunitId,
                 COALESCE(NULLIF(pi.unit, ''), '') as rawUnit,
@@ -172,6 +181,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
 
         items.push({
           id: Number(row.id),
+          hsn: row.productHsn || undefined,
           purchaseId: Number(row.purchaseId),
           productId: pId,
           productName: row.productName ? String(row.productName) : (row.fallbackProductName ? String(row.fallbackProductName) : undefined),
@@ -294,11 +304,12 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         );
       }
 
-      const entityWarehouseId = Number((entity as any).warehouseId);
       const entityBranchId = Number((entity as any).branchId);
       const apiPayload: any = {
         branchId: entityBranchId > 0 ? entityBranchId : undefined,
-        warehouseId: entityWarehouseId > 0 ? entityWarehouseId : undefined,
+        warehouseId: warehouseRef(entity.warehouseId),
+        isInterState: Boolean(entity.isInterState),
+        purchaseOrderId: operation === 'update' ? undefined : serverIdOf(entity.purchaseOrderId, 'purchase order'),
         supplierId: supplierId || undefined,
         supplierName: entity.supplierName || undefined,
         invoiceNumber: entity.invoiceNumber || entity.reference || `PO-${entity.id}`,
@@ -589,6 +600,9 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       advancePayment: p.advancePayment !== undefined ? Number(p.advancePayment) : 0,
       showPreviousBalance: Boolean(p.showPreviousBalance),
       cashReceived: p.cashReceived !== undefined && p.cashReceived !== null ? Number(p.cashReceived) : undefined,
+      isInterState: Boolean(p.isInterState),
+      warehouseId: Number(p.warehouseId) || undefined,
+      billAt: p.purchaseDate ? String(p.purchaseDate) : undefined,
       createdAt: p.createdAt ? String(p.createdAt) : new Date().toISOString(),
       updatedAt: p.updatedAt ? String(p.updatedAt) : new Date().toISOString(),
       syncStatus: 'synced',
@@ -825,6 +839,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     const advance = advanceOnBill(purchaseData);
     const purchase: Purchase = {
       ...purchaseData,
+      isInterState: purchaseData.isInterState ?? (await isInterStateBill('supplier', purchaseData.supplierId)),
       ...billState(purchaseData.total, cash + advance),
       cashReceived: cash,
       id: purchaseId,
@@ -887,6 +902,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
             `UPDATE products SET stockQuantity = stockQuantity + ? WHERE id = ?`,
             [addedBaseQty, item.productId]
           );
+          await changeWarehouseStock(item.productId, addedBaseQty, purchase.warehouseId);
         } catch (stockErr) {
           console.error(`Failed to update stock for product ${item.productId}:`, stockErr);
         }
@@ -947,6 +963,13 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       }
     }
 
+    if (purchase.purchaseOrderId) {
+      await db.execute(`UPDATE purchase_orders SET purchaseId = ?, status = 'Received' WHERE id = ?`, [
+        purchaseId,
+        purchase.purchaseOrderId,
+      ]);
+    }
+
     // Queue in outbox as IN_FLIGHT so background SyncEngine does not process it concurrently with direct API sync
     const outboxItem = await outboxRepo.add(this.tableName, purchaseId, 'CREATE', { purchase, items: fullItems });
     await outboxRepo.updateStatus(outboxItem.id, 'IN_FLIGHT');
@@ -1001,6 +1024,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
             `UPDATE products SET stockQuantity = stockQuantity - ?, updatedAt = ? WHERE id = ?`,
             [baseQty, now, oldItem.productId]
           );
+          await changeWarehouseStock(oldItem.productId, -baseQty, existingPurchase?.warehouseId);
         } catch (e) {
           console.warn('Stock reverse err:', e);
         }
@@ -1022,6 +1046,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
             `UPDATE products SET stockQuantity = stockQuantity + ?, updatedAt = ? WHERE id = ?`,
             [baseQty, now, newItem.productId]
           );
+          await changeWarehouseStock(newItem.productId, baseQty, purchaseData.warehouseId ?? existingPurchase?.warehouseId);
         } catch (e) {
           console.warn('Stock add err:', e);
         }
@@ -1048,6 +1073,10 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
           ),
         )
       : 0;
+    // The GST of a bill stays as it was, unless the bill goes to another supplier
+    if (purchaseData.supplierId !== undefined && Number(purchaseData.supplierId || 0) !== Number(existingPurchase?.supplierId || 0)) {
+      merged.isInterState = await isInterStateBill('supplier', purchaseData.supplierId);
+    }
     const updatedPurchase: Purchase = {
       ...merged,
       ...billState(merged.total, cash + advanceOnBill(merged) + otherPayments),
@@ -1181,7 +1210,8 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     // Queue in outbox first so we never lose data if network fails
     const create = await outboxRepo.getCreate(this.tableName, purchaseId);
     if (create && isSurelyUnsent(create)) {
-      await outboxRepo.replaceCreate(create, { purchase: updatedPurchase, items: fullItems });
+      const { purchaseOrderId } = JSON.parse(create.payload || '{}').purchase || {};
+      await outboxRepo.replaceCreate(create, { purchase: { ...updatedPurchase, purchaseOrderId }, items: fullItems });
       this.requestSync();
       return { ...updatedPurchase, items: fullItems };
     }
@@ -1238,6 +1268,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
             `UPDATE products SET stockQuantity = stockQuantity - ? WHERE id = ?`,
             [baseQty, item.productId]
           );
+          await changeWarehouseStock(item.productId, -baseQty, purchase.warehouseId);
 
           // Record reversing transaction in stock_transactions
           const prodRes = await db.execute('SELECT stockQuantity, name, sku FROM products WHERE id = ?', [item.productId]);
@@ -1289,6 +1320,8 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
 
     await db.execute('DELETE FROM purchase_items WHERE purchaseId = ?', [id]);
     await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [id]);
+    // Its order is open again, as on the server
+    await db.execute(`UPDATE purchase_orders SET purchaseId = NULL, status = 'Ordered' WHERE purchaseId = ?`, [id]);
     if (purchase?.invoiceNumber || purchase?.reference) {
       try {
         await db.execute(`DELETE FROM payments WHERE reference = ? AND supplierId IS ?`, [

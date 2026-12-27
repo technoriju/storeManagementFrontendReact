@@ -36,6 +36,11 @@ import { attendanceRepository } from '../repositories/AttendanceRepository';
 import { leaveRepository, leaveTypeRepository } from '../repositories/LeaveRepository';
 import { holidayRepository } from '../repositories/HolidayRepository';
 import { payrollRepository } from '../repositories/PayrollRepository';
+import { branchRepository } from '../repositories/BranchRepository';
+import { warehouseRepository } from '../repositories/WarehouseRepository';
+import { taxRateRepository } from '../repositories/TaxRateRepository';
+import { stockTransferRepository } from '../repositories/StockTransferRepository';
+import { settingRepository } from '../repositories/SettingRepository';
 
 const OUTBOX_REPOSITORIES: Record<string, { syncOutboxItem: (item: OutboxItem) => Promise<void> }> = {
   departments: departmentRepository,
@@ -49,6 +54,11 @@ const OUTBOX_REPOSITORIES: Record<string, { syncOutboxItem: (item: OutboxItem) =
   payrolls: payrollRepository,
   quotations: quotationRepository,
   purchase_orders: purchaseOrderRepository,
+  branches: branchRepository,
+  warehouses: warehouseRepository,
+  tax_rates: taxRateRepository,
+  stock_transfers: stockTransferRepository,
+  settings: settingRepository,
 };
 
 const REPOSITORIES: Record<string, { delete: (id: number) => Promise<void>; fetchFromApi?: () => Promise<unknown> }> = {
@@ -345,6 +355,11 @@ class SyncEngine {
    */
   public async discard(item: OutboxItem) {
     const repository = REPOSITORIES[item.entityType];
+    if (item.entityType === 'settings') {
+      await outboxRepo.remove(item.id);
+      await settingRepository.fetchFromApi();
+      return;
+    }
     if (item.operation === 'CREATE') {
       await repository?.delete(item.entityId);
       await outboxRepo.removeForEntity(item.entityType, item.entityId);
@@ -356,6 +371,8 @@ class SyncEngine {
       }
     }
     await repository?.fetchFromApi?.();
+    // A transfer had already moved the balances on this device
+    if (item.entityType === 'money_transfers') await bankAccountRepository.fetchFromApi();
     await this.pullMasters();
   }
 
@@ -371,7 +388,10 @@ class SyncEngine {
       subUnitRepository.fetchFromApi(),
       customerRepository.fetchFromApi(),
       supplierRepository.fetchFromApi(),
-      productRepository.fetchFromApi(),
+      // Before the products: their stock is kept per warehouse
+      warehouseRepository.fetchFromApi().finally(() => productRepository.fetchFromApi()),
+      taxRateRepository.fetchFromApi(),
+      settingRepository.fetchFromApi(),
     ]);
   }
 
@@ -389,6 +409,8 @@ class SyncEngine {
         ...pull('sales:view', [saleRepository, saleReturnRepository, quotationRepository]),
         ...pull('purchases:view', [purchaseRepository, purchaseReturnRepository, purchaseOrderRepository]),
         ...pull('customers:manage', [paymentRepository]),
+        ...pull('stock:view', [stockTransferRepository]),
+        ...pull('settings:general', [branchRepository]),
         ...pull('finance:view', [
           expenseRepository,
           expenseCategoryRepository,

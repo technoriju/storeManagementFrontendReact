@@ -16,6 +16,7 @@ import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
+import { formatApiErrorMessage } from '../../../shared/utils/errorUtils';
 import { MoneyTransfer } from '../../../types/models';
 import {
   RefreshCw,
@@ -133,6 +134,13 @@ export const MoneyTransferListScreen = () => {
 
     const fromAcc = accounts.find((a) => a.id === fromAccountId);
     const toAcc = accounts.find((a) => a.id === toAccountId);
+    const available = Number(fromAcc?.currentBalance || 0);
+    if (numAmount > available + 0.004) {
+      setFormError(
+        `${fromAcc?.accountName} has only ₹${available.toFixed(2)}. If that is not what is really in it, set the real balance under Bank Accounts first.`,
+      );
+      return;
+    }
 
     try {
       await addTransferMutation.mutateAsync({
@@ -147,7 +155,7 @@ export const MoneyTransferListScreen = () => {
       });
       setIsModalVisible(false);
     } catch (e: any) {
-      setFormError(e?.message || 'Failed to execute transfer');
+      setFormError(formatApiErrorMessage(e, 'Failed to execute transfer'));
     }
   };
 

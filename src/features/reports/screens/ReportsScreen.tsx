@@ -1356,7 +1356,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       {/* Main Content Area */}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.scrollContent, isMobile && styles.scrollContentMobile]} showsVerticalScrollIndicator={false}>
         
-        <OfflineNote />
+        <OfflineNote estimatedLines={(activeReportId === 'profit_loss' || activeReportId === 'annual_report') ? Number((statementData?.summary as any)?.estimatedCostLines || 0) : 0} />
 
         {/* 2. Contextual KPI Cards Bar (Reduced height up to 50%) */}
         {reportKPIs.length > 0 &&

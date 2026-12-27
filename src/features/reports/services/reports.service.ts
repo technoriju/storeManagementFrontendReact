@@ -1,6 +1,7 @@
 import { db } from '../../../core/database/db';
 import { apiClient } from '../../../core/api/api-client';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { offlineAnnualReport, offlineProfitSummary } from './offlineProfit';
 
 export interface ReportFilters {
   startDate?: string;
@@ -33,8 +34,8 @@ export class ReportsService {
     return `COALESCE(NULLIF(${alias}.date, ''), ${alias}.createdAt)`;
   }
 
-  /** Local day of a payment. createdAt is UTC: cut to 10 characters it is the day before until 05:30 in India */
-  private static readonly PAY_DATE = "COALESCE(date(p.createdAt, 'localtime'), '')";
+  /** Local day of a payment. The time is UTC: cut to 10 characters it is the day before until 05:30 in India */
+  private static readonly PAY_DATE = "COALESCE(date(COALESCE(p.paidAt, p.createdAt), 'localtime'), '')";
 
   private static buildDateCondition(field: string, filters: ReportFilters) {
     let condition = '1=1';
@@ -681,6 +682,8 @@ export class ReportsService {
       // Like the server: loose pieces as part of a box, without tax, less returns
       const baseUnits = (a: string) =>
         `${a}.quantity / (CASE WHEN ${a}.unitType = 'sub' AND ${a}.conversionRate > 0 THEN ${a}.conversionRate ELSE 1 END)`;
+      // The cost stored with the bill; today's cost only for lines without one
+      const lineCost = (a: string, p: string) => `COALESCE(${a}.costAmount, ${baseUnits(a)} * ${p}.cost, 0)`;
       const query = `
         SELECT 
           p.id,
@@ -693,22 +696,25 @@ export class ReportsService {
           END as category,
           COALESCE(SUM(l.units), 0) as unitsSold,
           COALESCE(SUM(l.revenue), 0) as revenue,
-          COALESCE(SUM(l.units * p.cost), 0) as cost,
-          COALESCE(SUM(l.revenue - l.units * p.cost), 0) as profit,
+          ROUND(COALESCE(SUM(l.cost), 0), 2) as cost,
+          ROUND(COALESCE(SUM(l.revenue - l.cost), 0), 2) as profit,
           CASE 
-            WHEN SUM(l.revenue) > 0 THEN ROUND((SUM(l.revenue - l.units * p.cost) / SUM(l.revenue)) * 100, 1)
+            WHEN SUM(l.revenue) > 0 THEN ROUND((SUM(l.revenue - l.cost) / SUM(l.revenue)) * 100, 1)
             ELSE 0
           END as margin,
           p.stockQuantity as currentStock
         FROM products p
         LEFT JOIN categories c ON (p.categoryId = c.id OR (c.backendId IS NOT NULL AND p.categoryId = c.backendId))
         LEFT JOIN (
-          SELECT si.productId, ${baseUnits('si')} as units, si.total - COALESCE(si.taxAmount, 0) as revenue
-          FROM sale_items si JOIN sales s ON si.saleId = s.id
+          SELECT si.productId, ${baseUnits('si')} as units, si.total - COALESCE(si.taxAmount, 0) as revenue, ${lineCost('si', 'q')} as cost
+          FROM sale_items si JOIN sales s ON si.saleId = s.id LEFT JOIN products q ON q.id = si.productId
           WHERE ${salesDateCondition}
           UNION ALL
-          SELECT ri.productId, -${baseUnits('ri')}, -(ri.total - COALESCE(ri.taxAmount, 0))
-          FROM sale_return_items ri JOIN sale_returns r ON ri.saleReturnId = r.id JOIN sales s ON r.saleId = s.id
+          SELECT ri.productId, -${baseUnits('ri')}, -(ri.total - COALESCE(ri.taxAmount, 0)),
+            -${baseUnits('ri')} * COALESCE(
+              (SELECT SUM(${lineCost('b', 'q')}) / SUM(${baseUnits('b')}) FROM sale_items b WHERE b.saleId = r.saleId AND b.productId = ri.productId),
+              q.cost, 0)
+          FROM sale_return_items ri JOIN sale_returns r ON ri.saleReturnId = r.id JOIN sales s ON r.saleId = s.id LEFT JOIN products q ON q.id = ri.productId
           WHERE ${salesDateCondition}
         ) l ON l.productId = p.id
         WHERE ${whereClause}
@@ -850,16 +856,16 @@ export class ReportsService {
       let query = `
         SELECT 
           p.id, 
-          'PAY-' || SUBSTR('000' || p.id, -3) as voucherNo, 
+          'PAY-' || COALESCE(NULLIF(p.reference, ''), CASE WHEN p.id < 0 OR p.id > 1000000000000 THEN 'NEW' ELSE PRINTF('%03d', p.id) END) as voucherNo, 
           ${this.PAY_DATE} as date, 
           CASE WHEN LOWER(p.type) = 'pay' THEN 'Payment' ELSE 'Receipt' END as type, 
           CASE 
             WHEN c.name IS NOT NULL AND TRIM(c.name) != '' THEN c.name 
             WHEN s.name IS NOT NULL AND TRIM(s.name) != '' THEN s.name 
-            ELSE 'Direct Cash' 
+            ELSE 'Walk-in Customer' 
           END as partyName, 
           COALESCE(p.method, 'Cash') as paymentMethod, 
-          COALESCE(p.reference, 'REF-' || p.id) as reference, 
+          COALESCE(NULLIF(p.reference, ''), '-') as reference, 
           p.amount, 
           CASE WHEN LOWER(p.type) = 'receive' THEN p.amount ELSE 0 END as inflow, 
           CASE WHEN LOWER(p.type) = 'pay' THEN p.amount ELSE 0 END as outflow 
@@ -917,7 +923,7 @@ export class ReportsService {
       let query = `
         SELECT 
           id, 
-          'EXP-' || SUBSTR('000' || id, -3) as voucherNo, 
+          'EXP-' || CASE WHEN id < 0 OR id > 1000000000000 THEN 'NEW' ELSE PRINTF('%03d', id) END as voucherNo, 
           date, 
           CASE 
             WHEN category IS NOT NULL AND TRIM(category) != '' THEN category 
@@ -925,6 +931,7 @@ export class ReportsService {
           END as category, 
           description, 
           reference, 
+          COALESCE(userName, '') as userName, 
           amount 
         FROM expenses 
         WHERE ${this.buildDateCondition('date', filters)} 
@@ -981,7 +988,7 @@ export class ReportsService {
       let query = `
         SELECT 
           id, 
-          'INC-' || SUBSTR('000' || id, -3) as voucherNo, 
+          'INC-' || CASE WHEN id < 0 OR id > 1000000000000 THEN 'NEW' ELSE PRINTF('%03d', id) END as voucherNo, 
           date, 
           CASE 
             WHEN category IS NOT NULL AND TRIM(category) != '' THEN category 
@@ -989,6 +996,7 @@ export class ReportsService {
           END as category, 
           description, 
           reference, 
+          COALESCE(userName, '') as userName, 
           amount 
         FROM incomes 
         WHERE ${this.buildDateCondition('date', filters)} 
@@ -1052,9 +1060,14 @@ export class ReportsService {
       return parsed;
     } catch {}
 
+    // The GST of a bill is IGST, or CGST and SGST in equal halves
+    const gstSplit = (tax: string, inter: string) => {
+      const half = `CASE WHEN ${inter} THEN 0 ELSE ROUND((${tax}) / 2.0, 2) END`;
+      return `${half} as cgst, ${half} as sgst, CASE WHEN ${inter} THEN ROUND(${tax}, 2) ELSE 0 END as igst, ROUND(${tax}, 2) as totalGst`;
+    };
     try {
       let query = `
-        SELECT 
+        SELECT * FROM (SELECT 
           s.invoiceNumber, 
           COALESCE(s.date, SUBSTR(s.createdAt, 1, 10)) as date, 
           CASE 
@@ -1068,10 +1081,8 @@ export class ReportsService {
           END as gstin, 
           'SALE' as type, 
           COALESCE(s.subtotal, s.total) as taxableValue, 
-          ROUND(COALESCE(s.gst, 0) / 2, 2) as cgst, 
-          ROUND(COALESCE(s.gst, 0) / 2, 2) as sgst, 
-          0 as igst, 
-          COALESCE(s.gst, 0) as totalGst 
+          ${gstSplit('COALESCE(s.gst, 0) + COALESCE(s.orderTax, 0)', 's.isInterState')},
+          COALESCE(s.billAt, s.createdAt) as at 
         FROM sales s 
         LEFT JOIN customers c ON (s.customerId = c.id OR (c.backendId IS NOT NULL AND s.customerId = c.backendId)) 
         WHERE ${this.buildDateCondition(this.billDate('s'), filters)} AND LOWER(s.status) IN ('completed', 'received') 
@@ -1084,32 +1095,29 @@ export class ReportsService {
             WHEN sp.name IS NOT NULL AND TRIM(sp.name) != '' THEN sp.name 
             ELSE 'Supplier' 
           END as partyName, 
-          'Unregistered' as gstin, 
+          COALESCE(NULLIF(TRIM(sp.gstin), ''), 'Unregistered') as gstin, 
           'PURCHASE' as type, 
           COALESCE(p.subtotal, p.total) as taxableValue, 
-          ROUND(COALESCE(p.gst, 0) / 2, 2) as cgst, 
-          ROUND(COALESCE(p.gst, 0) / 2, 2) as sgst, 
-          0 as igst, 
-          COALESCE(p.gst, 0) as totalGst 
+          ${gstSplit('COALESCE(p.gst, 0) + COALESCE(p.orderTax, 0)', 'p.isInterState')}, COALESCE(p.date, p.createdAt) 
         FROM purchases p 
         LEFT JOIN suppliers sp ON (p.supplierId = sp.id OR (sp.backendId IS NOT NULL AND p.supplierId = sp.backendId)) 
         WHERE ${this.buildDateCondition(this.billDate('p'), filters)} AND LOWER(p.status) IN ('completed', 'received') 
         ${(
           [
-            ['sale_returns', 'customerName', 'SALE RETURN', 'customers', 'customerId', "COALESCE(NULLIF(TRIM(x.taxId), ''), 'Unregistered')"],
-            ['purchase_returns', 'supplierName', 'PURCHASE RETURN', 'suppliers', 'supplierId', "'Unregistered'"],
+            ['sale_returns', 'customerName', 'SALE RETURN', 'customers', 'customerId', "COALESCE(NULLIF(TRIM(x.taxId), ''), 'Unregistered')", 'sales', 'saleId'],
+            ['purchase_returns', 'supplierName', 'PURCHASE RETURN', 'suppliers', 'supplierId', "COALESCE(NULLIF(TRIM(x.gstin), ''), 'Unregistered')", 'purchases', 'purchaseId'],
           ] as const
         )
           .map(
-            ([table, party, type, parties, partyId, gstin]) => `UNION ALL
+            ([table, party, type, parties, partyId, gstin, bills, billId]) => `UNION ALL
         SELECT r.returnNumber, r.date, COALESCE(NULLIF(TRIM(r.${party}), ''), x.name, 'Walk-in'), ${gstin}, '${type}',
-          -COALESCE(r.subtotal, r.totalAmount), -ROUND(COALESCE(r.taxTotal, 0) / 2, 2), -ROUND(COALESCE(r.taxTotal, 0) / 2, 2), 0, -COALESCE(r.taxTotal, 0)
+          -COALESCE(r.subtotal, r.totalAmount), ${gstSplit('-COALESCE(r.taxTotal, 0)', `(SELECT b.isInterState FROM ${bills} b WHERE b.id = r.${billId})`)}, COALESCE(r.createdAt, r.date)
         FROM ${table} r
         LEFT JOIN ${parties} x ON (r.${partyId} = x.id OR (x.backendId IS NOT NULL AND r.${partyId} = x.backendId))
         WHERE ${this.buildDateCondition('r.date', filters)}`,
           )
-          .join('\n')}
-        ORDER BY date DESC
+          .join('\n')})
+        ORDER BY SUBSTR(date, 1, 10) DESC, at DESC
       `;
 
       const res = await db.execute(query);
@@ -1137,10 +1145,15 @@ export class ReportsService {
     return this.getTaxReport(filters);
   }
 
-  // 12. Profit & Loss Report. Needs the server: the device does not know the cost of the goods sold.
+  // 12. Profit & Loss Report
   static async getProfitAndLossReport(filters: ReportFilters = {}): Promise<any> {
-    const apiRes = await apiClient.get('/reports/profit', { params: filters });
-    const s = (apiRes.data?.data || apiRes.data).summary;
+    const s = await this.orOffline(
+      async () => {
+        const apiRes = await apiClient.get('/reports/profit', { params: filters });
+        return (apiRes.data?.data || apiRes.data).summary;
+      },
+      () => offlineProfitSummary(filters.startDate, filters.endDate),
+    );
     const netSales = Number(s.totalRevenue || 0);
     const returns = Number(s.totalReturns || 0);
     const cogs = Number(s.costOfGoodsSold || 0);
@@ -1150,7 +1163,7 @@ export class ReportsService {
     const netProfit = Number(s.netProfit || 0);
 
     return {
-      summary: { netSales, cogs, grossProfit, totalExpenses, netProfit },
+      summary: { netSales, cogs, grossProfit, totalExpenses, netProfit, estimatedCostLines: Number(s.estimatedCostLines || 0) },
       items: [
         { category: 'Operating Revenue', metric: 'Sales', amount: Number((netSales + returns).toFixed(2)), type: 'credit', notes: 'Without GST, after discounts' },
         { category: 'Operating Revenue', metric: 'Sales Returns', amount: returns, type: 'debit', notes: 'Without GST' },
@@ -1164,23 +1177,25 @@ export class ReportsService {
     };
   }
 
-  // 13. Annual Report. Needs the server, like Profit & Loss.
+  // 13. Annual Report
   static async getAnnualReport(filters: ReportFilters = {}): Promise<any> {
-    const apiRes = await apiClient.get('/reports/annual', { params: filters });
-    return apiRes.data?.data || apiRes.data;
+    return this.orOffline(
+      async () => {
+        const apiRes = await apiClient.get('/reports/annual', { params: filters });
+        return apiRes.data?.data || apiRes.data;
+      },
+      () => offlineAnnualReport(filters.year || new Date().getFullYear()),
+    );
   }
 
-  // Balance Sheet (helper)
-  static async getBalanceSheetReport(_filters: ReportFilters = {}): Promise<any[]> {
-    return [
-      { category: 'ASSETS', item: 'Inventory Valuation (Stock in Hand)', amount: 59705, type: 'Current Asset' },
-      { category: 'ASSETS', item: 'Cash & Liquid Bank Balance', amount: 84500, type: 'Current Asset' },
-      { category: 'ASSETS', item: 'Accounts Receivable (Customers Owe)', amount: 43792, type: 'Current Asset' },
-      { category: 'ASSETS', item: 'TOTAL CURRENT ASSETS', amount: 187997, type: 'Subtotal' },
-      { category: 'LIABILITIES', item: 'Accounts Payable (Owed to Suppliers)', amount: 51120, type: 'Current Liability' },
-      { category: 'LIABILITIES', item: 'TOTAL LIABILITIES', amount: 51120, type: 'Subtotal' },
-      { category: 'EQUITY', item: 'Net Working Capital (Assets - Liabilities)', amount: 136877, type: 'Equity / Net Worth' },
-    ];
+  /** The server's figures; the records of this device only when it cannot be reached, not when it refuses. */
+  private static async orOffline<T>(online: () => Promise<T>, offline: () => Promise<T>): Promise<T> {
+    try {
+      return await online();
+    } catch (e: any) {
+      if (e?.response) throw e;
+      return offline();
+    }
   }
 
   // Customer List for Dropdown Picker

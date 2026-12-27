@@ -6,7 +6,7 @@ import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { getLocalDateString } from '../../shared/utils/dateUtils';
 import { OutboxItem, tombstoneRepo } from '../sync/outbox';
-import { deletePlainDocument, queuePlainDocument, sendPlainDocument } from './plainDocument';
+import { deletePlainDocument, queuePlainDocument, saveServerItems, sendPlainDocument } from './plainDocument';
 
 const DOCUMENT = {
   table: 'quotations',
@@ -21,15 +21,15 @@ export class QuotationRepository extends BaseRepository<Quotation> {
   protected tableName = 'quotations';
 
   protected getInsertColumns(): string {
-    return 'id, quotationNumber, customerId, customerName, date, expiryDate, subtotal, discount, taxTotal, shipping, grandTotal, status, notes, createdAt, updatedAt, syncStatus';
+    return 'id, quotationNumber, customerId, customerName, date, expiryDate, subtotal, discount, taxTotal, shipping, grandTotal, status, saleId, notes, createdAt, updatedAt, syncStatus';
   }
 
   protected getInsertPlaceholders(): string {
-    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
   }
 
   protected getUpdateSet(): string {
-    return 'quotationNumber = ?, customerId = ?, customerName = ?, date = ?, expiryDate = ?, subtotal = ?, discount = ?, taxTotal = ?, shipping = ?, grandTotal = ?, status = ?, notes = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
+    return 'quotationNumber = ?, customerId = ?, customerName = ?, date = ?, expiryDate = ?, subtotal = ?, discount = ?, taxTotal = ?, shipping = ?, grandTotal = ?, status = ?, saleId = ?, notes = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
   }
 
   protected toRow(entity: Quotation): any[] {
@@ -46,6 +46,7 @@ export class QuotationRepository extends BaseRepository<Quotation> {
       entity.shipping || 0,
       entity.grandTotal || 0,
       entity.status || 'Sent',
+      entity.saleId || null,
       entity.notes || null,
       entity.createdAt,
       entity.updatedAt,
@@ -67,6 +68,7 @@ export class QuotationRepository extends BaseRepository<Quotation> {
       shipping: Number(row.shipping || 0),
       grandTotal: Number(row.grandTotal || 0),
       status: (row.status as any) || 'Sent',
+      saleId: Number(row.saleId) || undefined,
       notes: row.notes ? String(row.notes) : undefined,
       createdAt: String(row.createdAt || new Date().toISOString()),
       updatedAt: String(row.updatedAt || new Date().toISOString()),
@@ -185,6 +187,7 @@ export class QuotationRepository extends BaseRepository<Quotation> {
             shipping: Number(item.shipping ?? 0),
             grandTotal: Number(item.grandTotal ?? 0),
             status: item.status || 'Sent',
+            saleId: Number(item.saleId) || undefined,
             notes: item.notes,
             createdAt: item.createdAt || new Date().toISOString(),
             updatedAt: item.updatedAt || new Date().toISOString(),
@@ -196,6 +199,7 @@ export class QuotationRepository extends BaseRepository<Quotation> {
           } else {
             await this.insert(quotation, false);
           }
+          await saveServerItems(DOCUMENT, quotation.id, item.items);
         }
 
         const serverIds = data.map((x: any) => Number(x.id)).filter(Boolean);

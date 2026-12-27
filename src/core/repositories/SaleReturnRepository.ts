@@ -8,6 +8,7 @@ import { outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
 import { getLocalDateString } from '../../shared/utils/dateUtils';
 import { Returned, NOTHING_RETURNED, returnLineUnit, sumReturned } from '../../shared/utils/returnLines';
 import { billState, changePartyBalance } from './partyLedger';
+import { changeWarehouseStock, warehouseOfBill } from './warehouseStock';
 
 export class SaleReturnRepository extends BaseRepository<SaleReturn> {
   protected tableName = 'sale_returns';
@@ -583,6 +584,7 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
 
     await this.insert(saleReturn, false);
 
+    const warehouseId = await warehouseOfBill('sales', saleReturn.saleId);
     const fullItems: SaleReturnItem[] = [];
     for (const item of items) {
       const itemId = nextLocalId();
@@ -629,6 +631,7 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
           `UPDATE products SET stockQuantity = stockQuantity + ? WHERE id = ?`,
           [addedBaseQty, item.productId]
         );
+        await changeWarehouseStock(item.productId, addedBaseQty, warehouseId);
       } catch (stockErr) {
         console.error(`Failed to restock product ${item.productId}:`, stockErr);
       }
@@ -669,12 +672,14 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
   }
 
   private async revertLocally(ret: SaleReturn): Promise<void> {
+    const warehouseId = await warehouseOfBill('sales', ret.saleId);
     for (const item of ret.items || []) {
       const rate = item.unitType === 'sub' && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
       await db.execute(`UPDATE products SET stockQuantity = stockQuantity - ? WHERE id = ?`, [
         Number(item.quantity) / rate,
         item.productId,
       ]);
+      await changeWarehouseStock(item.productId, -Number(item.quantity) / rate, warehouseId);
     }
     await this.applyToLedger(ret, -Number(ret.totalAmount || 0), -(await this.cashRefunded(ret)));
   }

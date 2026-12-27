@@ -23,6 +23,34 @@ export const queuePlainDocument = async (doc: PlainDocument, id: number, body: a
   await syncNow();
 };
 
+/** Lines as the server has them, so the document can be shown and converted offline too. */
+export const saveServerItems = async (doc: PlainDocument, id: number, items: any[] = []) => {
+  await db.execute(`DELETE FROM ${doc.itemTable} WHERE ${doc.parentKey} = ?`, [id]);
+  for (const i of items) {
+    await db.execute(
+      `INSERT OR REPLACE INTO ${doc.itemTable} (
+        id, ${doc.parentKey}, productId, productName, quantity, unitPrice, discount, taxAmount, unit, unitType, conversionRate, total, createdAt, updatedAt, syncStatus
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+      [
+        Number(i.id),
+        id,
+        Number(i.productId),
+        i.product?.name || null,
+        Number(i.quantity),
+        Number(i.unitPrice),
+        Number(i.discount || 0),
+        Number(i.taxAmount || 0),
+        i.unit || null,
+        i.unitType || 'base',
+        Number(i.conversionRate || 1),
+        Number(i.total),
+        i.createdAt || new Date().toISOString(),
+        i.updatedAt || new Date().toISOString(),
+      ],
+    );
+  }
+};
+
 export const deletePlainDocument = async (doc: PlainDocument, id: number) => {
   const local = await db.execute(`SELECT id FROM ${doc.table} WHERE id = ?`, [id]);
   // It got its server id after the list was loaded

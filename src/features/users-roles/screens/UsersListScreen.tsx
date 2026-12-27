@@ -413,7 +413,7 @@ export const UsersListScreen: React.FC = () => {
       </View>
 
       {/* Main Table Card */}
-      <View style={[styles.tableCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+      <View>
         <AdvancedTable
           title="User Directory"
           subtitle="Manage system operators, assign access privileges and branches"
@@ -636,11 +636,6 @@ const styles = StyleSheet.create({
   kpiLabel: {
     fontSize: 12,
     marginTop: 2,
-  },
-  tableCard: {
-    borderRadius: 12,
-    borderWidth: 1,
-    overflow: 'hidden',
   },
   filtersRow: {
     flexDirection: 'row',

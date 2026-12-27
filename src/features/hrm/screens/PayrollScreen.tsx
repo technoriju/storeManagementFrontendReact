@@ -14,6 +14,8 @@ import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
+import { PaymentMethodSelect, methodLabel } from '../../../shared/components/forms/PaymentMethodSelect';
+import { RecordDialog } from '../../settings/components/RecordDialog';
 import { Payroll } from '../../../types/models';
 import {
   DollarSign,
@@ -64,6 +66,8 @@ export const PayrollScreen: React.FC<PayrollScreenProps> = ({ initialSubTab = 'p
   const [isGenerateModalVisible, setIsGenerateModalVisible] = useState(false);
   const [isSlipModalVisible, setIsSlipModalVisible] = useState(false);
   const [viewingPayroll, setViewingPayroll] = useState<Payroll | null>(null);
+  const [paying, setPaying] = useState<Payroll | null>(null);
+  const [payMethod, setPayMethod] = useState('BANK');
 
   // Auto-handle initialSubTab for Process Payroll
   React.useEffect(() => {
@@ -222,30 +226,6 @@ export const PayrollScreen: React.FC<PayrollScreenProps> = ({ initialSubTab = 'p
     }
   };
 
-  const handleMarkPaid = async (payroll: Payroll) => {
-    const doPay = async () => {
-      try {
-        await markPaidMutation.mutateAsync({ id: payroll.id, paymentMethod: 'BANK_TRANSFER' });
-      } catch (err: any) {
-        Alert.alert('Error', err?.message || 'Failed to mark as paid');
-      }
-    };
-
-    if (Platform.OS === 'web') {
-      if (window.confirm(`Disburse payroll of ₹${payroll.netSalary.toLocaleString()} to ${payroll.employeeName}?`)) {
-        doPay();
-      }
-    } else {
-      Alert.alert(
-        'Confirm Disbursal',
-        `Disburse salary of ₹${payroll.netSalary.toLocaleString()} to ${payroll.employeeName}?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Mark Paid', onPress: doPay },
-        ]
-      );
-    }
-  };
 
   const handleDelete = (payroll: Payroll) => {
     const doDelete = async () => {
@@ -474,7 +454,7 @@ export const PayrollScreen: React.FC<PayrollScreenProps> = ({ initialSubTab = 'p
 
               {item.status !== 'PAID' && (
                 <Pressable
-                  onPress={() => handleMarkPaid(item)}
+                  onPress={() => setPaying(item)}
                   style={[styles.actionBtn, { backgroundColor: '#ECFDF5' }]}
                 >
                   <CheckCircle size={15} color="#10B981" />
@@ -516,14 +496,14 @@ export const PayrollScreen: React.FC<PayrollScreenProps> = ({ initialSubTab = 'p
 
                 <View style={styles.mobileCardFooter}>
                   <Text style={[styles.cellTextSmall, { color: theme.colors.textSecondary }]}>
-                    {item.paymentMethod || 'Unpaid'}
+                    {methodLabel(item.paymentMethod) || 'Unpaid'}
                   </Text>
                   <View style={styles.actionsRow}>
                     <Pressable onPress={() => handleOpenSlip(item)} style={[styles.actionBtn, { backgroundColor: '#F1F5F9' }]}>
                       <Eye size={15} color="#475569" />
                     </Pressable>
                     {item.status !== 'PAID' && (
-                      <Pressable onPress={() => handleMarkPaid(item)} style={[styles.actionBtn, { backgroundColor: '#ECFDF5' }]}>
+                      <Pressable onPress={() => setPaying(item)} style={[styles.actionBtn, { backgroundColor: '#ECFDF5' }]}>
                         <CheckCircle size={15} color="#10B981" />
                       </Pressable>
                     )}
@@ -646,6 +626,21 @@ export const PayrollScreen: React.FC<PayrollScreenProps> = ({ initialSubTab = 'p
         </ScrollView>
       </AppDialog>
 
+      {paying && (
+        <RecordDialog
+          title="Pay salary"
+          saveLabel="Mark as paid"
+          onSave={() => markPaidMutation.mutateAsync({ id: paying.id, paymentMethod: payMethod })}
+          onClose={() => setPaying(null)}
+        >
+          <Text style={{ color: theme.colors.text, lineHeight: 20, marginBottom: 12 }}>
+            ₹{paying.netSalary.toLocaleString()} to {paying.employeeName} for {paying.month} {paying.year}. It is entered as the expense "Salaries & Wages" of today, so it
+            counts in Profit & Loss.
+          </Text>
+          <PaymentMethodSelect label="Paid by" value={payMethod} onSelect={setPayMethod} />
+        </RecordDialog>
+      )}
+
       {/* Pay Slip View Modal */}
       <AppDialog
         visible={isSlipModalVisible}
@@ -707,7 +702,7 @@ export const PayrollScreen: React.FC<PayrollScreenProps> = ({ initialSubTab = 'p
               {viewingPayroll.paymentDate ? (
                 <View style={styles.slipFooterInfo}>
                   <Text style={styles.slipSmallText}>
-                    Disbursed on: {viewingPayroll.paymentDate} via {viewingPayroll.paymentMethod || 'Direct Deposit'}
+                    Disbursed on: {viewingPayroll.paymentDate} via {methodLabel(viewingPayroll.paymentMethod) || 'Direct Deposit'}
                   </Text>
                 </View>
               ) : null}

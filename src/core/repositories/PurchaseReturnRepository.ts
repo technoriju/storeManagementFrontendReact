@@ -8,6 +8,7 @@ import { outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
 import { getLocalDateString } from '../../shared/utils/dateUtils';
 import { Returned, NOTHING_RETURNED, returnLineUnit, sumReturned } from '../../shared/utils/returnLines';
 import { billState, changePartyBalance } from './partyLedger';
+import { changeWarehouseStock, warehouseOfBill } from './warehouseStock';
 
 export class PurchaseReturnRepository extends BaseRepository<PurchaseReturn> {
   protected tableName = 'purchase_returns';
@@ -533,6 +534,7 @@ export class PurchaseReturnRepository extends BaseRepository<PurchaseReturn> {
 
     await this.insert(purchaseReturn, false);
 
+    const warehouseId = await warehouseOfBill('purchases', purchaseReturn.purchaseId);
     const fullItems: PurchaseReturnItem[] = [];
     for (const item of items) {
       const itemId = nextLocalId();
@@ -579,6 +581,7 @@ export class PurchaseReturnRepository extends BaseRepository<PurchaseReturn> {
           `UPDATE products SET stockQuantity = stockQuantity - ? WHERE id = ?`,
           [deductedBaseQty, item.productId]
         );
+        await changeWarehouseStock(item.productId, -deductedBaseQty, warehouseId);
       } catch (stockErr) {
         console.error(`Failed to deduct stock for product ${item.productId}:`, stockErr);
       }
@@ -619,12 +622,14 @@ export class PurchaseReturnRepository extends BaseRepository<PurchaseReturn> {
   }
 
   private async revertLocally(ret: PurchaseReturn): Promise<void> {
+    const warehouseId = await warehouseOfBill('purchases', ret.purchaseId);
     for (const item of ret.items || []) {
       const rate = item.unitType === 'sub' && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
       await db.execute(`UPDATE products SET stockQuantity = stockQuantity + ? WHERE id = ?`, [
         Number(item.quantity) / rate,
         item.productId,
       ]);
+      await changeWarehouseStock(item.productId, Number(item.quantity) / rate, warehouseId);
     }
     const res: any = await db.execute(
       `SELECT COALESCE(SUM(amount), 0) as refunded FROM payments WHERE reference = ? AND type = 'receive'`,

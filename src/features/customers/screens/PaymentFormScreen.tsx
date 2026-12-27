@@ -29,6 +29,8 @@ const PAYMENT_METHODS: { label: string; value: PaymentMethod }[] = [
   { label: 'Cash', value: 'cash' },
   { label: 'UPI / QR', value: 'upi' },
   { label: 'Card', value: 'card' },
+  { label: 'Bank', value: 'bank' },
+  { label: 'Cheque', value: 'cheque' },
   { label: 'Split', value: 'split' },
   { label: 'Other', value: 'other' },
 ];
@@ -40,6 +42,8 @@ export interface PaymentFormModalProps {
   initialEntityType?: 'customer' | 'supplier';
   initialPaymentType?: 'receive' | 'pay';
   entityId?: number | null;
+  /** Change this saved payment instead of adding one */
+  payment?: Payment | null;
 }
 
 export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
@@ -49,6 +53,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
   initialEntityType = 'customer',
   initialPaymentType,
   entityId,
+  payment,
 }) => {
   const theme = useTheme();
   const { isMobile } = useResponsive();
@@ -83,10 +88,19 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
       setMethod('cash');
       setReference('');
       setNotes('');
+      if (payment) {
+        setActiveEntityType(payment.supplierId ? 'supplier' : 'customer');
+        setActivePaymentType(payment.type);
+        setSelectedPartyId(Number(payment.supplierId || payment.customerId) || null);
+        setAmount(String(payment.amount));
+        setMethod(String(payment.method).toLowerCase() as PaymentMethod);
+        setReference(payment.reference || '');
+        setNotes(payment.notes || '');
+      }
 
       loadParties();
     }
-  }, [visible, initialEntityType, initialPaymentType, entityId]);
+  }, [visible, initialEntityType, initialPaymentType, entityId, payment]);
 
   const loadParties = async () => {
     try {
@@ -140,7 +154,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
   };
 
   const handleSave = async () => {
-    if (!selectedPartyId) {
+    if (!selectedPartyId && !payment) {
       Alert.alert('Validation Error', `Please select a ${activeEntityType}.`);
       return;
     }
@@ -162,21 +176,33 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
         type: activePaymentType,
         reference: reference.trim() || undefined,
         notes: notes.trim() || undefined,
-        customerId: activeEntityType === 'customer' ? selectedPartyId : undefined,
-        supplierId: activeEntityType === 'supplier' ? selectedPartyId : undefined,
+        customerId: activeEntityType === 'customer' ? selectedPartyId || undefined : undefined,
+        supplierId: activeEntityType === 'supplier' ? selectedPartyId || undefined : undefined,
         createdAt: now,
         updatedAt: now,
         syncStatus: 'pending_insert',
       };
 
-      // Changes the party balance and pays its oldest open bills
-      await paymentRepository.insert(newPayment);
+      // Both change the party balance and pay its oldest open bills
+      if (payment) {
+        await paymentRepository.update({
+          ...payment,
+          amount: parsedAmount,
+          method,
+          reference: reference.trim(),
+          notes: notes.trim(),
+        });
+      } else {
+        await paymentRepository.insert(newPayment);
+      }
 
       try {
         await syncEngine.syncNow();
       } catch {}
 
-      if (activeEntityType === 'customer') {
+      if (!selectedPartyId) {
+        // A walk-in bill: no party balance
+      } else if (activeEntityType === 'customer') {
         const customer = await customerRepository.getById(selectedPartyId);
         if (customer) updateCustomer(customer);
       } else {
@@ -191,9 +217,9 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
         onSuccess();
       }
       onClose();
-    } catch (e) {
+    } catch (e: any) {
       console.error('Failed to save payment', e);
-      Alert.alert('Error', 'Failed to save payment. Please try again.');
+      Alert.alert('Error', payment && e?.message ? e.message : 'Failed to save payment. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -213,7 +239,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
           <View style={[styles.modalHeader, isMobile && { padding: 14 }, { borderBottomColor: theme.colors.border }]}>
             <View style={{ flex: 1, marginRight: 8 }}>
               <Text style={[styles.modalTitle, isMobile && { fontSize: 16 }, { color: theme.colors.text }]}>
-                {activePaymentType === 'receive' ? 'Receive Payment (In)' : 'Add Payment (Out)'}
+                {payment ? 'Edit Payment' : activePaymentType === 'receive' ? 'Receive Payment (In)' : 'Add Payment (Out)'}
               </Text>
               <Text style={[styles.modalSubtitle, { color: theme.colors.textSecondary }]}>
                 {activeEntityType === 'customer' ? 'Customer transaction record' : 'Supplier payout record'}
@@ -226,7 +252,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
 
           <ScrollView style={[styles.modalBody, isMobile && { padding: 14 }]} showsVerticalScrollIndicator={false}>
             {/* Party Type Toggle */}
-            {!entityId && (
+            {!entityId && !payment && (
               <View style={styles.sectionBlock}>
                 <Text style={[styles.inputLabel, { color: theme.colors.text }]}>Transaction Party</Text>
                 <View style={styles.tabToggleRow}>
@@ -253,7 +279,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
             )}
 
             {/* Payment Direction Toggle */}
-            <View style={styles.sectionBlock}>
+            {!payment && <View style={styles.sectionBlock}>
               <Text style={[styles.inputLabel, { color: theme.colors.text }]}>Payment Direction</Text>
               <View style={styles.directionRow}>
                 <TouchableOpacity
@@ -282,7 +308,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
                   </Text>
                 </TouchableOpacity>
               </View>
-            </View>
+            </View>}
 
             {/* Select Party */}
             <View style={styles.sectionBlock}>
@@ -293,6 +319,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
                 value={selectedPartyId}
                 onSelect={setSelectedPartyId}
                 searchable
+                disabled={Boolean(payment)}
               />
 
               {/* Show party balance preview */}

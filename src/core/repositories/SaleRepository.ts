@@ -1,9 +1,10 @@
 import { BaseRepository } from './BaseRepository';
-import { isLocalId, nextLocalId } from '../../shared/utils/localId';
+import { isLocalId, nextLocalId, serverIdOf } from '../../shared/utils/localId';
 import { Sale, SaleItem } from '../../types/models';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
+import { Alert } from 'react-native';
 import { isSurelyUnsent, outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
 import { getLocalDateString } from '../../shared/utils/dateUtils';
 import { useProductStore } from '../../features/products/store/productStore';
@@ -19,20 +20,45 @@ import {
   payOpenBills,
   setPartyBalanceFromServer,
 } from './partyLedger';
+import { changeWarehouseStock, warehouseRef } from './warehouseStock';
+import { isInterStateBill } from './interState';
+
+/**
+ * Cost of a sold line for the profit reports of this device: the cost the server stored with the sale.
+ * Old lines have none; they get the same estimate as in the server's report.
+ */
+function costOfLine(it: any, quantity: number, unitPrice: number): Pick<SaleItem, 'costAmount' | 'costEstimated'> {
+  if (it.costAmount !== null && it.costAmount !== undefined) return { costAmount: Number(it.costAmount) };
+  if (!it.product) return {};
+  const known = Number(it.product.averageCost) || Number(it.product.purchasePrice);
+  const factor = Number(it.productUnit?.conversionFactor) || 1;
+  return { costAmount: quantity * (known || unitPrice * 0.7) * factor, costEstimated: true };
+}
+
+/** Both devices sold the last piece while offline: the server keeps both bills and names what is short. */
+function warnAboutShortages(sale: Sale, shortages?: Array<{ productName: string; quantity: number }>) {
+  if (!shortages?.length) return;
+  Alert.alert(
+    'Stock is below 0',
+    `Bill ${sale.invoiceNumber} is saved, but these products were already sold elsewhere:\n` +
+      shortages.map((s) => `${s.productName}: ${s.quantity}`).join('\n') +
+      '\n\nCheck the goods and correct the stock in Manage Stock.',
+  );
+}
 
 export class SaleRepository extends BaseRepository<Sale> {
   protected tableName = 'sales';
 
   protected getInsertColumns(): string {
-    return 'id, invoiceNumber, reference, customerId, customerName, supplierId, supplierName, date, subtotal, discount, orderTax, shipping, gst, total, paid, due, status, paymentStatus, biller, notes, previousDue, advancePayment, showPreviousBalance, cashReceived, createdAt, updatedAt, syncStatus';
+    return 'id, invoiceNumber, reference, customerId, customerName, supplierId, supplierName, date, subtotal, discount, orderTax, shipping, gst, total, paid, due, status, paymentStatus, biller, notes, previousDue, advancePayment, showPreviousBalance, cashReceived, isInterState, warehouseId, billAt, createdAt, updatedAt, syncStatus';
   }
 
   protected getInsertPlaceholders(): string {
-    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
   }
 
   protected getUpdateSet(): string {
-    return 'invoiceNumber = ?, reference = ?, customerId = ?, customerName = ?, supplierId = ?, supplierName = ?, date = ?, subtotal = ?, discount = ?, orderTax = ?, shipping = ?, gst = ?, total = ?, paid = ?, due = ?, status = ?, paymentStatus = ?, biller = ?, notes = ?, previousDue = ?, advancePayment = ?, showPreviousBalance = ?, cashReceived = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
+    return 'invoiceNumber = ?, reference = ?, customerId = ?, customerName = ?, supplierId = ?, supplierName = ?, date = ?, subtotal = ?, discount = ?, orderTax = ?, shipping = ?, gst = ?, total = ?, paid = ?, due = ?, status = ?, paymentStatus = ?, biller = ?, notes = ?, previousDue = ?, advancePayment = ?, showPreviousBalance = ?, cashReceived = ?, isInterState = ?, warehouseId = ?, billAt = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
   }
 
   protected toRow(entity: Sale): any[] {
@@ -61,6 +87,9 @@ export class SaleRepository extends BaseRepository<Sale> {
       entity.advancePayment || 0,
       entity.showPreviousBalance ? 1 : 0,
       entity.cashReceived ?? null,
+      entity.isInterState ? 1 : 0,
+      entity.warehouseId || null,
+      entity.billAt || null,
       entity.createdAt,
       entity.updatedAt,
       entity.syncStatus || 'synced'
@@ -101,6 +130,9 @@ export class SaleRepository extends BaseRepository<Sale> {
       advancePayment: Number(row.advancePayment || 0),
       showPreviousBalance: Boolean(row.showPreviousBalance),
       cashReceived: row.cashReceived === null || row.cashReceived === undefined ? undefined : Number(row.cashReceived),
+      isInterState: Boolean(row.isInterState),
+      warehouseId: Number(row.warehouseId) || undefined,
+      billAt: row.billAt || undefined,
       createdAt: String(row.createdAt || new Date().toISOString()),
       updatedAt: String(row.updatedAt || new Date().toISOString()),
       syncStatus: (row.syncStatus as any) || 'synced'
@@ -113,6 +145,7 @@ export class SaleRepository extends BaseRepository<Sale> {
         `SELECT si.*, 
                 p.name as fallbackProductName, 
                 p.sku as productSku,
+                p.hsn as productHsn,
                 COALESCE(NULLIF(si.brandName, ''), NULLIF(p.brandName, ''), b.name) as fallbackBrandName,
                 COALESCE(NULLIF(si.subUnitName, ''), su.name) as fallbackSubUnitName,
                 u.name as fallbackBaseUnitName
@@ -170,6 +203,7 @@ export class SaleRepository extends BaseRepository<Sale> {
           gst: Number(row.gst || 0),
           taxAmount: Number(row.taxAmount || 0),
           unitCost: Number(row.unitCost || 0),
+          hsn: row.productHsn || undefined,
           unit: (() => {
             const rUnit = row.unit ? String(row.unit).trim() : undefined;
             const rType = row.unitType;
@@ -461,11 +495,12 @@ export class SaleRepository extends BaseRepository<Sale> {
     const effDate = getLocalDateString(entity.date);
     // Use the warehouse/branch/payment method chosen for the sale when the entity carries them.
     // When unknown, omit the ids so the server applies its default instead of forcing id 1.
-    const entityWarehouseId = Number((entity as any).warehouseId);
     const entityBranchId = Number((entity as any).branchId);
     return {
       branchId: entityBranchId > 0 ? entityBranchId : undefined,
-      warehouseId: entityWarehouseId > 0 ? entityWarehouseId : undefined,
+      warehouseId: warehouseRef(entity.warehouseId),
+      isInterState: Boolean(entity.isInterState),
+      quotationId: serverIdOf(entity.quotationId, 'quotation'),
       // Stable idempotency key: a retried sync can never create the same sale twice
       clientRequestId: `sale:${entity.invoiceNumber || entity.reference || entity.id}:${entity.id}`,
       customerId,
@@ -554,6 +589,8 @@ export class SaleRepository extends BaseRepository<Sale> {
           await db.execute(`UPDATE sales SET syncStatus = 'synced' WHERE id = ?`, [entity.id]);
           await db.execute(`UPDATE sale_items SET syncStatus = 'synced' WHERE saleId = ?`, [entity.id]);
         }
+
+        warnAboutShortages(entity, body.stockShortages);
 
         if (body.customer) {
           await setPartyBalanceFromServer(
@@ -685,6 +722,9 @@ export class SaleRepository extends BaseRepository<Sale> {
       advancePayment: advPay,
       showPreviousBalance: showPrev,
       cashReceived: s.cashReceived !== undefined && s.cashReceived !== null ? Number(s.cashReceived) : undefined,
+      isInterState: Boolean(s.isInterState ?? existingSale?.isInterState),
+      warehouseId: Number(s.warehouseId) || undefined,
+      billAt: s.saleDate ? String(s.saleDate) : existingSale?.billAt,
       createdAt: s.createdAt ? String(s.createdAt) : (existingSale?.createdAt || new Date().toISOString()),
       updatedAt: s.updatedAt ? String(s.updatedAt) : new Date().toISOString(),
       syncStatus: 'synced',
@@ -777,6 +817,8 @@ export class SaleRepository extends BaseRepository<Sale> {
           ),
           taxAmount,
           unitCost: Number(it.unitCost || 0),
+          ...costOfLine(it, quantity, unitPrice),
+          hsn: it.product?.hsnCode || existingItem?.hsn || undefined,
           unit,
           unitType,
           baseUnitName,
@@ -857,8 +899,8 @@ export class SaleRepository extends BaseRepository<Sale> {
           for (const it of items) {
             await db.execute(
               `INSERT OR REPLACE INTO sale_items (
-                id, saleId, productId, productName, quantity, unitPrice, discount, gst, taxAmount, unitCost, unit, unitType, conversionRate, brandName, subUnitName, total, createdAt, updatedAt, syncStatus
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                id, saleId, productId, productName, quantity, unitPrice, discount, gst, taxAmount, unitCost, costAmount, costEstimated, unit, unitType, conversionRate, brandName, subUnitName, total, createdAt, updatedAt, syncStatus
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [
                 it.id,
                 it.saleId,
@@ -870,6 +912,8 @@ export class SaleRepository extends BaseRepository<Sale> {
                 it.gst,
                 it.taxAmount,
                 it.unitCost || 0,
+                it.costAmount ?? null,
+                it.costEstimated ? 1 : 0,
                 it.unit || null,
                 it.unitType || 'base',
                 it.conversionRate || 1,
@@ -937,8 +981,8 @@ export class SaleRepository extends BaseRepository<Sale> {
           for (const it of items) {
             await db.execute(
               `INSERT OR REPLACE INTO sale_items (
-                id, saleId, productId, productName, quantity, unitPrice, discount, gst, taxAmount, unitCost, unit, unitType, conversionRate, brandName, subUnitName, total, createdAt, updatedAt, syncStatus
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                id, saleId, productId, productName, quantity, unitPrice, discount, gst, taxAmount, unitCost, costAmount, costEstimated, unit, unitType, conversionRate, brandName, subUnitName, total, createdAt, updatedAt, syncStatus
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [
                 it.id,
                 it.saleId,
@@ -950,6 +994,8 @@ export class SaleRepository extends BaseRepository<Sale> {
                 it.gst,
                 it.taxAmount,
                 it.unitCost || 0,
+                it.costAmount ?? null,
+                it.costEstimated ? 1 : 0,
                 it.unit || null,
                 it.unitType || 'base',
                 it.conversionRate || 1,
@@ -984,6 +1030,7 @@ export class SaleRepository extends BaseRepository<Sale> {
     const advance = advanceOnBill(saleData);
     const sale: Sale = {
       ...saleData,
+      isInterState: saleData.isInterState ?? (await isInterStateBill('customer', saleData.customerId)),
       ...billState(saleData.total, cash + advance),
       cashReceived: cash,
       id: saleId,
@@ -1051,6 +1098,7 @@ export class SaleRepository extends BaseRepository<Sale> {
             `UPDATE products SET stockQuantity = stockQuantity - ? WHERE id = ?`,
             [deductedBaseQty, item.productId]
           );
+          await changeWarehouseStock(item.productId, -deductedBaseQty, sale.warehouseId);
         } catch (stockErr) {
           console.error(`Failed to deduct stock for product ${item.productId}:`, stockErr);
         }
@@ -1142,6 +1190,9 @@ export class SaleRepository extends BaseRepository<Sale> {
 
     // Always queue in outbox for reliable auto-sync
     await outboxRepo.add(this.tableName, saleId, 'CREATE', { sale, items: fullItems });
+    if (sale.quotationId) {
+      await db.execute(`UPDATE quotations SET saleId = ?, status = 'Accepted' WHERE id = ?`, [saleId, sale.quotationId]);
+    }
     this.requestSync();
 
     return { ...sale, items: fullItems };
@@ -1183,6 +1234,7 @@ export class SaleRepository extends BaseRepository<Sale> {
             `UPDATE products SET stockQuantity = stockQuantity + ?, updatedAt = ? WHERE id = ?`,
             [baseQty, now, oldItem.productId]
           );
+          await changeWarehouseStock(oldItem.productId, baseQty, existingSale?.warehouseId);
         } catch (e) {
           console.warn('Stock reverse err:', e);
         }
@@ -1204,6 +1256,7 @@ export class SaleRepository extends BaseRepository<Sale> {
             `UPDATE products SET stockQuantity = stockQuantity - ?, updatedAt = ? WHERE id = ?`,
             [baseQty, now, newItem.productId]
           );
+          await changeWarehouseStock(newItem.productId, -baseQty, saleData.warehouseId ?? existingSale?.warehouseId);
         } catch (e) {
           console.warn('Stock deduct err:', e);
         }
@@ -1227,6 +1280,12 @@ export class SaleRepository extends BaseRepository<Sale> {
           ),
         )
       : 0;
+    // The GST of a bill stays as it was printed, unless the bill goes to another customer
+    if (saleData.customerId !== undefined && Number(saleData.customerId || 0) !== Number(existingSale?.customerId || 0)) {
+      merged.isInterState = await isInterStateBill('customer', saleData.customerId);
+    }
+    // The time belongs to the old date
+    if (saleData.date && saleData.date !== existingSale?.date) merged.billAt = undefined;
     const updatedSale: Sale = {
       ...merged,
       ...billState(merged.total, cash + advanceOnBill(merged) + otherReceipts),
@@ -1414,7 +1473,8 @@ export class SaleRepository extends BaseRepository<Sale> {
     // SyncEngine does not send the same update at the same time (two concurrent PUTs took stock twice).
     const create = await outboxRepo.getCreate(this.tableName, saleId);
     if (create && isSurelyUnsent(create)) {
-      await outboxRepo.replaceCreate(create, { sale: updatedSale, items: fullItems });
+      const { quotationId } = JSON.parse(create.payload || '{}').sale || {};
+      await outboxRepo.replaceCreate(create, { sale: { ...updatedSale, quotationId }, items: fullItems });
       this.requestSync();
       return { ...updatedSale, items: fullItems };
     }
@@ -1646,6 +1706,7 @@ export class SaleRepository extends BaseRepository<Sale> {
             `UPDATE products SET stockQuantity = stockQuantity + ? WHERE id = ?`,
             [baseQty, item.productId]
           );
+          await changeWarehouseStock(item.productId, baseQty, sale.warehouseId);
 
           // Record reversing transaction in stock_transactions
           const prodRes = await db.execute('SELECT stockQuantity, name, sku FROM products WHERE id = ?', [item.productId]);
@@ -1697,6 +1758,7 @@ export class SaleRepository extends BaseRepository<Sale> {
 
     await db.execute('DELETE FROM sale_items WHERE saleId = ?', [id]);
     await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [id]);
+    await db.execute(`UPDATE quotations SET saleId = NULL, status = 'Sent' WHERE saleId = ?`, [id]);
     if (sale?.invoiceNumber || sale?.reference) {
       try {
         await db.execute(`DELETE FROM payments WHERE reference = ? AND customerId IS ?`, [

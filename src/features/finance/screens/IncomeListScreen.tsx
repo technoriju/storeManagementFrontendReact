@@ -16,6 +16,7 @@ import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
+import { PaymentMethodSelect, methodLabel } from '../../../shared/components/forms/PaymentMethodSelect';
 import { Income } from '../../../types/models';
 import {
   RefreshCw,
@@ -66,6 +67,7 @@ export const IncomeListScreen = () => {
   const [category, setCategory] = useState('');
   const [date, setDate] = useState('');
   const [reference, setReference] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('');
   const [description, setDescription] = useState('');
   const [formError, setFormError] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
@@ -129,6 +131,7 @@ export const IncomeListScreen = () => {
     setCategory(categories[0]?.name || 'Service Revenue');
     setDate(getLocalDateString());
     setReference('');
+    setPaymentMethod('CASH');
     setDescription('');
     setFormError('');
     setIsModalVisible(true);
@@ -140,6 +143,7 @@ export const IncomeListScreen = () => {
     setCategory(inc.category || (categories[0]?.name || 'General'));
     setDate(inc.date ? String(inc.date).slice(0, 10) : getLocalDateString());
     setReference(inc.reference || '');
+    setPaymentMethod(inc.paymentMethod || '');
     setDescription(inc.description || '');
     setFormError('');
     setIsModalVisible(true);
@@ -170,6 +174,7 @@ export const IncomeListScreen = () => {
             category: category.trim(),
             date: date || getLocalDateString(),
             reference: reference.trim() || undefined,
+            paymentMethod: paymentMethod || undefined,
             description: description.trim() || undefined,
           },
         });
@@ -179,6 +184,7 @@ export const IncomeListScreen = () => {
           category: category.trim(),
           date: date || getLocalDateString(),
           reference: reference.trim() || undefined,
+          paymentMethod: paymentMethod || undefined,
           description: description.trim() || undefined,
         });
       }
@@ -520,6 +526,8 @@ export const IncomeListScreen = () => {
             />
           </View>
 
+          <PaymentMethodSelect label="Received by" value={paymentMethod} onSelect={setPaymentMethod} />
+
           <AppInput
             label="Income Date (YYYY-MM-DD) *"
             placeholder="YYYY-MM-DD"
@@ -579,6 +587,10 @@ export const IncomeListScreen = () => {
               <Text style={[styles.detailVal, { color: theme.colors.text }]}>
                 {selectedIncome.date ? new Date(selectedIncome.date).toLocaleDateString('en-IN') : '-'}
               </Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Received by</Text>
+              <Text style={[styles.detailVal, { color: theme.colors.text }]}>{methodLabel(selectedIncome.paymentMethod) || 'Not given'}</Text>
             </View>
             <View style={styles.detailRow}>
               <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Reference / Txn</Text>

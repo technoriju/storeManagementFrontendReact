@@ -19,6 +19,9 @@ import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
+import { WarehouseSelect } from '../../../shared/components/forms/WarehouseSelect';
+import { documentAsBill } from '../../../shared/utils/convertDocument';
+import { useQueryClient } from '@tanstack/react-query';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { ProductSearchSelect } from '../../../shared/components/inputs/ProductSearchSelect';
 import {
@@ -34,7 +37,7 @@ import {
 } from 'lucide-react-native';
 import { useSuppliers, useAddSupplier } from '../../suppliers/api/useSupplier';
 import { useSupplierStore } from '../../suppliers/store/supplierStore';
-import { Supplier } from '../../../types/models';
+import { PurchaseOrder, Supplier } from '../../../types/models';
 import { useProductStore } from '../../products/store/productStore';
 import { useCreatePurchase, useUpdatePurchase } from '../api/usePurchases';
 import { purchaseRepository } from '../../../core/repositories/PurchaseRepository';
@@ -66,9 +69,11 @@ interface Props {
   visible: boolean;
   onClose: () => void;
   editPurchaseId?: number | string | null;
+  /** The new purchase starts with these lines; saving marks the order as received */
+  fromOrder?: PurchaseOrder | null;
 }
 
-export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurchaseId }) => {
+export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurchaseId, fromOrder }) => {
   // Changing a party's previous balance needs 'suppliers:adjust_balance'; the server rejects it otherwise (audit SAL-02)
   const { can } = usePermissions();
   const canAdjustBalance = can('suppliers:adjust_balance');
@@ -85,7 +90,9 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
   const addSupplierMutation = useAddSupplier();
 
   // Form State
+  const queryClient = useQueryClient();
   const [supplierId, setSupplierId] = useState<string>('');
+  const [warehouseId, setWarehouseId] = useState<number | undefined>(undefined);
   const [date, setDate] = useState<string>(() => getLocalDateString());
   const [reference, setReference] = useState<string>(() => generateDocumentNumber('PO'));
   const [status, setStatus] = useState<'Received' | 'Pending' | 'Ordered'>('Received');
@@ -110,7 +117,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
   const [newProductRetailPrice, setNewProductRetailPrice] = useState<string>('');
   const [newProductWholesalePrice, setNewProductWholesalePrice] = useState<string>('');
   const [newProductUnitId, setNewProductUnitId] = useState<string>('');
-  const [newProductStock, setNewProductStock] = useState<string>('10');
+  const [newProductStock, setNewProductStock] = useState<string>('0');
   const [productModalError, setProductModalError] = useState<string | null>(null);
   const [isSavingProduct, setIsSavingProduct] = useState<boolean>(false);
 
@@ -186,19 +193,24 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
       setNewProductRetailPrice('');
       setNewProductWholesalePrice('');
       setNewProductUnitId('');
-      setNewProductStock('10');
+      setNewProductStock('0');
       setProductModalError(null);
 
       loadedEditRef.current = null;
       setOtherPayments(0);
       setBalanceChangePrompt(null);
 
-      if (editPurchaseId) {
+      if (editPurchaseId || fromOrder) {
         const numericId = Number(editPurchaseId);
         (async () => {
           try {
             let existingPurchase: any = null;
             let existingItems: any[] = [];
+            if (fromOrder) {
+              const filled = documentAsBill(fromOrder, useProductStore.getState().products);
+              existingPurchase = filled.bill;
+              existingItems = filled.items;
+            }
             if (/^\d+$/.test(String(editPurchaseId)) && numericId > 0 && numericId < 1000000000000) {
               try {
                 existingPurchase = await purchaseRepository.fetchByIdFromApi(numericId);
@@ -212,17 +224,18 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
             if (!existingPurchase) {
               existingPurchase = await purchaseRepository.getById(numericId);
             }
-            if (!existingItems || existingItems.length === 0) {
+            if (!fromOrder && (!existingItems || existingItems.length === 0)) {
               existingItems = await purchaseRepository.getItemsForPurchase(numericId);
             }
 
             if (existingPurchase) {
               setSupplierId(existingPurchase.supplierId ? String(existingPurchase.supplierId) : '');
-              setDate(getLocalDateString(existingPurchase.date));
-              setReference(existingPurchase.reference || existingPurchase.invoiceNumber || `PO-${numericId}`);
+              setWarehouseId(existingPurchase.warehouseId);
+              setDate(fromOrder ? getLocalDateString() : getLocalDateString(existingPurchase.date));
+              setReference(fromOrder ? generateDocumentNumber('PO') : existingPurchase.reference || existingPurchase.invoiceNumber || `PO-${numericId}`);
 
               // Populate Status
-              const rawStatus = String(existingPurchase.status || 'Received');
+              const rawStatus = fromOrder ? 'Received' : String(existingPurchase.status || 'Received');
               const mappedStatus = (rawStatus.toUpperCase() === 'COMPLETED' || rawStatus === 'Received')
                 ? 'Received'
                 : (rawStatus === 'Ordered' ? 'Ordered' : 'Pending');
@@ -371,6 +384,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
         setReference(generateDocumentNumber('PO'));
         setItems([]);
         setSupplierId('');
+        setWarehouseId(undefined);
         setOrderTax('0');
         setOrderDiscount('0');
         setShipping('0');
@@ -383,7 +397,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
         setUnpaidPurchasesCount(0);
       }
     }
-  }, [visible, editPurchaseId, fetchProducts]);
+  }, [visible, editPurchaseId, fromOrder, fetchProducts]);
 
   // Quick Add Supplier Handler
   const handleQuickAddSupplier = async () => {
@@ -495,7 +509,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
       setNewProductRetailPrice('');
       setNewProductWholesalePrice('');
       setNewProductUnitId('');
-      setNewProductStock('10');
+      setNewProductStock('0');
       setProductModalError(null);
       setShowAddProductModal(false);
     } catch (err: any) {
@@ -876,6 +890,8 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
         clientRequestId,
         supplierId: effectiveSupplierId,
         supplierName: suppName || 'Unknown Supplier',
+        warehouseId,
+        purchaseOrderId: editPurchaseId ? undefined : fromOrder?.id,
         date: date || getLocalDateString(),
         subtotal: itemsSubtotal,
         discount: totalDiscount,
@@ -925,6 +941,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
           purchase: purchasePayload,
           items: itemsPayload,
         });
+        if (fromOrder) void queryClient.invalidateQueries({ queryKey: ['purchase_orders'] });
       }
 
       // Reset & Close
@@ -968,7 +985,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <PackageCheck size={20} color="#F97316" />
               <Text style={{ color: theme.colors.text, fontSize: 18, fontWeight: '700' }}>
-                {editPurchaseId ? 'Edit Purchase' : 'Add Purchase'}
+                {editPurchaseId ? 'Edit Purchase' : fromOrder ? `Purchase from ${fromOrder.orderNumber}` : 'Add Purchase'}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -1031,6 +1048,8 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
                     <Calendar size={18} color={theme.colors.textSecondary} />
                   </View>
                 </View>
+
+                <WarehouseSelect value={warehouseId} onSelect={setWarehouseId} containerStyle={{ flex: 1 }} />
 
                 {/* Reference */}
                 <View style={{ flex: 1 }}>
@@ -1216,7 +1235,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
                     setNewProductRetailPrice('');
                     setNewProductWholesalePrice('');
                     setNewProductUnitId(unitList.length > 0 ? String(unitList[0].id) : '');
-                    setNewProductStock('10');
+                    setNewProductStock('0');
                     setProductModalError(null);
                     setShowAddProductModal(true);
                   }}

@@ -233,7 +233,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
     recentSales: [],
     hourlySalesData: [],
     weeklySalesData: [],
-    monthlySalesData: [],
+    dailySalesData: [],
+    yearlySalesData: [],
     customerDistribution: { firstTime: 0, returnCount: 0 },
   };
 
@@ -425,7 +426,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
         <DashboardBarChart
           hourlyData={m.hourlySalesData}
           weeklyData={m.weeklySalesData}
-          monthlyData={m.monthlySalesData}
+          dailyData={m.dailySalesData}
+          yearlyData={m.yearlySalesData}
           isMobile={true}
         />
 
@@ -702,7 +704,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
           <DashboardBarChart
             hourlyData={m.hourlySalesData}
             weeklyData={m.weeklySalesData}
-            monthlyData={m.monthlySalesData}
+            dailyData={m.dailySalesData}
+            yearlyData={m.yearlySalesData}
             isMobile={false}
           />
 

@@ -499,6 +499,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
         gst: taxTotal,
         total: returnTotal,
         docTitle: 'SALES RETURN',
+        isInterState: Boolean(selectedSale?.isInterState),
         paid: refund,
         due: 0,
         notes: `Sales Return against Invoice #${selectedSale?.invoiceNumber || saleId}.${reason ? ` Reason: ${reason}` : ''}`,

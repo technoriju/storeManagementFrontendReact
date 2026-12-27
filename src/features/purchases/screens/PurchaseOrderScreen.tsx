@@ -4,6 +4,10 @@ import { useTheme } from '../../../shared/theme/theme';
 import { PurchaseScreenType } from '../PurchasesModule';
 import { AdvancedTable } from '../../../shared/components/data-display/AdvancedTable';
 import { AddPurchaseOrderModal } from '../components/AddPurchaseOrderModal';
+import { AddPurchaseModal } from '../components/AddPurchaseModal';
+import { usePermissions } from '../../../core/auth/usePermissions';
+import { purchaseOrderRepository } from '../../../core/repositories/PurchaseOrderRepository';
+import { PurchaseOrder } from '../../../types/models';
 import { usePurchaseOrders, useDeletePurchaseOrder } from '../api/usePurchaseOrders';
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
@@ -13,6 +17,7 @@ import {
   PlusCircle,
   Trash2,
   Eye,
+  PackageCheck,
   X,
   Truck,
 } from 'lucide-react-native';
@@ -27,6 +32,8 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [viewItem, setViewItem] = useState<any | null>(null);
+  const [converting, setConverting] = useState<PurchaseOrder | null>(null);
+  const { can } = usePermissions();
 
   const { data: dbOrders = [], isLoading, refetch } = usePurchaseOrders();
   const deletePOMutation = useDeletePurchaseOrder();
@@ -51,6 +58,7 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
         grandTotal: Number(o.grandTotal || 0),
         status: o.status || 'Ordered',
         syncStatus: (o as any).syncStatus || 'synced',
+        purchaseId: o.purchaseId,
         notes: o.notes,
         items: o.items || [],
       }));
@@ -108,6 +116,21 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
     }
   };
 
+  // The list holds no lines
+  const openDetails = async (item: any) => setViewItem({ ...item, items: await purchaseOrderRepository.getItemsForPurchaseOrder(Number(item.id)) });
+
+  const convertButton = (item: any, style: any) =>
+    can('purchases:create') && !item.purchaseId && !['Received', 'Cancelled'].includes(item.status) ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Make a purchase from ${item.orderNumber}`}
+        onPress={() => void purchaseOrderRepository.getById(Number(item.id)).then(setConverting)}
+        style={style}
+      >
+        <PackageCheck size={16} color={theme.colors.primary} />
+      </Pressable>
+    ) : null;
+
   const columns = [
     { 
       key: 'orderNumber', 
@@ -163,10 +186,11 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
     {
       key: 'actions',
       title: 'Actions',
-      width: 80,
+      width: 110,
       render: (_: any, item: any) => (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-          <Pressable onPress={() => setViewItem(item)} style={{ padding: 4 }}>
+          {convertButton(item, { padding: 4 })}
+          <Pressable onPress={() => void openDetails(item)} style={{ padding: 4 }}>
             <Eye size={16} color={theme.colors.textSecondary} />
           </Pressable>
           <Pressable onPress={() => handleDelete(item)} style={{ padding: 4 }}>
@@ -250,7 +274,8 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
             <Text style={[styles.cardPrice, { color: '#F59E0B' }]}>₹{item.grandTotal?.toFixed(2) || '0.00'}</Text>
           </View>
           <View style={styles.cardActions}>
-            <Pressable onPress={() => setViewItem(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
+            {convertButton(item, [styles.actionBtn, { borderColor: theme.colors.border }])}
+            <Pressable onPress={() => void openDetails(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
               <Eye size={15} color={theme.colors.textSecondary} />
             </Pressable>
             <Pressable onPress={() => handleDelete(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
@@ -282,6 +307,8 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
         visible={showAddModal}
         onClose={() => setShowAddModal(false)}
       />
+
+      <AddPurchaseModal visible={!!converting} fromOrder={converting} onClose={() => setConverting(null)} />
 
       {/* View PO Details Modal */}
       {viewItem && (

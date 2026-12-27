@@ -91,6 +91,22 @@ export const API_ENDPOINTS = {
     ADJUST_STOCK: '/inventory/adjust-stock',
     TRANSACTIONS: '/inventory/transactions',
   },
+  BRANCHES: {
+    BASE: '/branches',
+    BY_ID: (id: string | number) => `/branches/${id}`,
+  },
+  WAREHOUSES: {
+    BASE: '/warehouses',
+    BY_ID: (id: string | number) => `/warehouses/${id}`,
+  },
+  STOCK_TRANSFERS: {
+    BASE: '/stock-transfers',
+    BY_ID: (id: string | number) => `/stock-transfers/${id}`,
+  },
+  TAX_RATES: {
+    BASE: '/tax-rates',
+    BY_ID: (id: string | number) => `/tax-rates/${id}`,
+  },
   DASHBOARD: {
     METRICS: '/dashboard/metrics',
   },

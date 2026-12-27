@@ -5,6 +5,10 @@ import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { PosScreenType } from '../POSModule';
 import { AdvancedTable } from '../../../shared/components/data-display/AdvancedTable';
 import { AddQuotationModal } from '../components/AddQuotationModal';
+import { AddSalesModal } from '../components/AddSalesModal';
+import { usePermissions } from '../../../core/auth/usePermissions';
+import { quotationRepository } from '../../../core/repositories/QuotationRepository';
+import { Quotation } from '../../../types/models';
 import { useQuotations, useDeleteQuotation } from '../api/useQuotations';
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
@@ -13,6 +17,7 @@ import {
   PlusCircle,
   Trash2,
   Eye,
+  ReceiptText,
   X,
   User,
 } from 'lucide-react-native';
@@ -27,6 +32,8 @@ export const QuotationScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [viewItem, setViewItem] = useState<any | null>(null);
+  const [converting, setConverting] = useState<Quotation | null>(null);
+  const { can } = usePermissions();
 
   const { data: dbQuotations = [], isLoading, refetch } = useQuotations();
   const deleteQuotationMutation = useDeleteQuotation();
@@ -51,6 +58,7 @@ export const QuotationScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
         grandTotal: Number(q.grandTotal || 0),
         status: q.status || 'Sent',
         syncStatus: (q as any).syncStatus || 'synced',
+        saleId: q.saleId,
         notes: q.notes,
         items: q.items || [],
       }));
@@ -108,6 +116,21 @@ export const QuotationScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
     }
   };
 
+  // The list holds no lines
+  const openDetails = async (item: any) => setViewItem({ ...item, items: await quotationRepository.getItemsForQuotation(Number(item.id)) });
+
+  const convertButton = (item: any, style: any) =>
+    can('sales:create') && !item.saleId ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Make a bill from ${item.quotationNumber}`}
+        onPress={() => void quotationRepository.getById(Number(item.id)).then(setConverting)}
+        style={style}
+      >
+        <ReceiptText size={16} color={theme.colors.primary} />
+      </Pressable>
+    ) : null;
+
   const columns = [
     { 
       key: 'quotationNumber', 
@@ -163,10 +186,11 @@ export const QuotationScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
     {
       key: 'actions',
       title: 'Actions',
-      width: 80,
+      width: 110,
       render: (_: any, item: any) => (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-          <Pressable onPress={() => setViewItem(item)} style={{ padding: 4 }}>
+          {convertButton(item, { padding: 4 })}
+          <Pressable onPress={() => void openDetails(item)} style={{ padding: 4 }}>
             <Eye size={16} color={theme.colors.textSecondary} />
           </Pressable>
           <Pressable onPress={() => handleDelete(item)} style={{ padding: 4 }}>
@@ -250,7 +274,8 @@ export const QuotationScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
             <Text style={[styles.cardPrice, { color: theme.colors.primary }]}>₹{item.grandTotal?.toFixed(2) || '0.00'}</Text>
           </View>
           <View style={styles.cardActions}>
-            <Pressable onPress={() => setViewItem(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
+            {convertButton(item, [styles.actionBtn, { borderColor: theme.colors.border }])}
+            <Pressable onPress={() => void openDetails(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
               <Eye size={15} color={theme.colors.textSecondary} />
             </Pressable>
             <Pressable onPress={() => handleDelete(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
@@ -282,6 +307,8 @@ export const QuotationScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
         visible={showAddModal}
         onClose={() => setShowAddModal(false)}
       />
+
+      <AddSalesModal visible={!!converting} fromQuotation={converting} onClose={() => setConverting(null)} />
 
       {/* View Quotation Details Modal */}
       {viewItem && (

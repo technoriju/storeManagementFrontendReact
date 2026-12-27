@@ -50,13 +50,14 @@ const CATEGORIES = [
 ];
 
 const KeyBadge: React.FC<{ keys: string }> = ({ keys }) => {
+  const theme = useTheme();
   const parts = keys.split(' + ');
   return (
     <View style={styles.badgeRow}>
       {parts.map((part, idx) => (
         <React.Fragment key={idx}>
           <View style={styles.keyCap}>
-            <Text style={styles.keyCapText}>{part}</Text>
+            <Text style={[styles.keyCapText, { color: theme.colors.text }]}>{part}</Text>
           </View>
           {idx < parts.length - 1 && <Text style={styles.keyCapPlus}>+</Text>}
         </React.Fragment>
@@ -65,9 +66,14 @@ const KeyBadge: React.FC<{ keys: string }> = ({ keys }) => {
   );
 };
 
+/** On the web an active switch has a green thumb of its own unless this is set */
+const WHITE_THUMB = { activeThumbColor: '#FFFFFF' } as any;
+
 export const ShortcutSettingsScreen: React.FC = () => {
   const theme = useTheme();
-  const { isMobile } = useResponsive();
+  const { windowWidth: width } = useResponsive();
+  // The table needs about 1100 px next to the menu; below that every shortcut is a card.
+  const isMobile = width < 1100;
   const {
     shortcuts,
     showShortcutBadges,
@@ -383,8 +389,9 @@ export const ShortcutSettingsScreen: React.FC = () => {
             <Switch
               value={showShortcutBadges}
               onValueChange={setShowShortcutBadges}
-              trackColor={{ false: '#CBD5E1', true: theme.colors.primary + '80' }}
-              thumbColor={showShortcutBadges ? theme.colors.primary : '#FFFFFF'}
+              trackColor={{ false: theme.colors.textDisabled, true: theme.colors.primary }}
+              thumbColor="#FFFFFF"
+              {...WHITE_THUMB}
             />
           </View>
         </View>
@@ -510,8 +517,9 @@ export const ShortcutSettingsScreen: React.FC = () => {
                       <Switch
                         value={sc.enabled}
                         onValueChange={(val) => toggleShortcut(sc.id, val)}
-                        trackColor={{ false: '#CBD5E1', true: theme.colors.primary + '80' }}
-                        thumbColor={sc.enabled ? theme.colors.primary : '#FFFFFF'}
+                        trackColor={{ false: theme.colors.textDisabled, true: theme.colors.primary }}
+                        thumbColor="#FFFFFF"
+                        {...WHITE_THUMB}
                       />
                     </View>
 
@@ -582,8 +590,9 @@ export const ShortcutSettingsScreen: React.FC = () => {
                     <Switch
                       value={sc.enabled}
                       onValueChange={(val) => toggleShortcut(sc.id, val)}
-                      trackColor={{ false: '#CBD5E1', true: theme.colors.primary + '80' }}
-                      thumbColor={sc.enabled ? theme.colors.primary : '#FFFFFF'}
+                      trackColor={{ false: theme.colors.textDisabled, true: theme.colors.primary }}
+                      thumbColor="#FFFFFF"
+                      {...WHITE_THUMB}
                     />
                   </View>
 
@@ -596,7 +605,7 @@ export const ShortcutSettingsScreen: React.FC = () => {
                       <Edit2 size={15} color={theme.colors.primary} />
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.actionIconBtn, { backgroundColor: '#FEE2E2', marginLeft: 8 }]}
+                      style={[styles.actionIconBtn, { backgroundColor: 'rgba(239, 68, 68, 0.12)', marginLeft: 8 }]}
                       onPress={() => setDeleteConfirmId(sc.id)}
                       accessibilityLabel="Delete Shortcut"
                     >
@@ -610,13 +619,13 @@ export const ShortcutSettingsScreen: React.FC = () => {
         </View>
 
         {/* Quick Reference Tip Card */}
-        <View style={[styles.tipCard, { backgroundColor: '#F0F9FF', borderColor: '#BAE6FD' }]}>
+        <View style={[styles.tipCard, { backgroundColor: theme.colors.primary + '14', borderColor: theme.colors.primary + '55' }]}>
           <Zap size={20} color="#0284C7" style={{ marginTop: 2 }} />
           <View style={{ flex: 1, marginLeft: 12 }}>
-            <Text style={{ color: '#0369A1', fontWeight: '700', fontSize: 14 }}>
+            <Text style={{ color: theme.colors.text, fontWeight: '700', fontSize: 14 }}>
               Pro Tips for Faster Navigation
             </Text>
-            <Text style={{ color: '#0C4A6E', fontSize: 13, marginTop: 4, lineHeight: 18 }}>
+            <Text style={{ color: theme.colors.textSecondary, fontSize: 13, marginTop: 4, lineHeight: 18 }}>
               • All hotkeys can be triggered anywhere within the billing app on desktop or web.
               {'\n'}• Press <Text style={{ fontWeight: '600' }}>Alt + /</Text> at any time to open this Keyboard Shortcuts settings.
               {'\n'}• Shortcuts are saved offline to your local storage and sync across your sessions.
@@ -962,7 +971,6 @@ const styles = StyleSheet.create({
   },
   resetBtn: {
     borderWidth: 1,
-    backgroundColor: '#FFFFFF',
   },
   primaryBtn: {
     elevation: 1,
@@ -1005,7 +1013,7 @@ const styles = StyleSheet.create({
   statDivider: {
     width: 1,
     height: 32,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: 'rgba(100, 116, 139, 0.25)',
   },
   badgeToggleRow: {
     flexDirection: 'row',
@@ -1088,7 +1096,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   customBadge: {
-    backgroundColor: '#EEF2FF',
+    backgroundColor: 'rgba(99, 102, 241, 0.14)',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
@@ -1097,7 +1105,7 @@ const styles = StyleSheet.create({
   customBadgeText: {
     fontSize: 10,
     fontWeight: '600',
-    color: '#4F46E5',
+    color: '#6366F1',
   },
   categoryPill: {
     alignSelf: 'flex-start',
@@ -1116,9 +1124,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   keyCap: {
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(100, 116, 139, 0.12)',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: 'rgba(100, 116, 139, 0.25)',
     borderBottomWidth: 2,
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -1209,7 +1217,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderBottomColor: 'rgba(100, 116, 139, 0.12)',
   },
   modulePickerItemLabel: {
     fontSize: 13,
@@ -1293,7 +1301,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: 'rgba(100, 116, 139, 0.12)',
   },
   modalCancelBtn: {
     paddingVertical: 9,

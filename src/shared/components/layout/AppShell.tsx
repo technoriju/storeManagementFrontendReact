@@ -6,6 +6,7 @@ import { DesktopHeader } from './DesktopHeader';
 import { MobileHeader } from './MobileHeader';
 import { Sidebar } from './Sidebar';
 import { AppDrawer } from '../feedback/AppDrawer';
+import { usePermissions } from '../../../core/auth/usePermissions';
 import { SyncStatusIndicator } from '../../../core/sync/SyncStatusIndicator';
 import { Icon, IconName } from '../Icon';
 
@@ -13,10 +14,12 @@ type TabItem = {
   id: string;
   label: string;
   icon: IconName;
+  /** Without it the tab is hidden, as in the menu */
+  permission?: string;
 };
 
 const TABS: TabItem[] = [
-  { id: 'dashboard', label: 'Home', icon: 'home' },
+  { id: 'dashboard', label: 'Home', icon: 'home', permission: 'dashboard:view' },
   { id: 'pos', label: 'POS', icon: 'cart' },
   { id: 'purchases', label: 'Purchase', icon: 'shopping-bag' },
   { id: 'products', label: 'Products', icon: 'box' },
@@ -54,6 +57,7 @@ const isTabActive = (tabId: string, currentTab: string) => {
   if (tabId === 'pos' && (
     currentTab === 'pos' || 
     currentTab === 'sales' || 
+    currentTab === 'fast_billing' || 
     currentTab === 'invoices' || 
     currentTab === 'quotation' || 
     currentTab === 'sales_return'
@@ -82,6 +86,9 @@ const isTabActive = (tabId: string, currentTab: string) => {
     currentTab === 'invoice' || 
     currentTab === 'business' || 
     currentTab === 'printers' ||
+    currentTab === 'gst' ||
+    currentTab === 'warehouses' ||
+    currentTab === 'payment_accounts' ||
     currentTab === 'shortcuts'
   )) return true;
   return false;
@@ -90,18 +97,21 @@ const isTabActive = (tabId: string, currentTab: string) => {
 export const BottomNav = ({ activeTab, onTabChange }: { activeTab: string; onTabChange: (id: string) => void }) => {
   const theme = useTheme();
   const { width } = useWindowDimensions();
+  const { can } = usePermissions();
+  const tabs = TABS.filter((t) => !t.permission || can(t.permission));
   const scrollViewRef = useRef<any>(null);
   const TAB_WIDTH = 70;
-  const isScrollable = width < TABS.length * TAB_WIDTH;
+  const isScrollable = width < tabs.length * TAB_WIDTH;
 
   useEffect(() => {
     if (isScrollable && scrollViewRef.current) {
-      const activeIndex = TABS.findIndex(t => isTabActive(t.id, activeTab));
+      const activeIndex = tabs.findIndex(t => isTabActive(t.id, activeTab));
       if (activeIndex !== -1) {
         const targetX = Math.max(0, activeIndex * TAB_WIDTH - width / 2 + TAB_WIDTH / 2);
         scrollViewRef.current.scrollTo({ x: targetX, animated: true });
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, width, isScrollable]);
 
   return (
@@ -115,7 +125,7 @@ export const BottomNav = ({ activeTab, onTabChange }: { activeTab: string; onTab
           !isScrollable && { flex: 1, justifyContent: 'space-around' }
         ]}
       >
-        {TABS.map(tab => {
+        {tabs.map(tab => {
           const isActive = isTabActive(tab.id, activeTab);
           const activeColor = theme.colors.primary;
           const inactiveColor = theme.colors.textSecondary;
@@ -173,10 +183,16 @@ export const AppShell = ({ children, activeTab = 'dashboard', onTabChange = () =
   const handleMenuPress = () => setDrawerOpen(true);
   const handleToggleSidebar = () => setSidebarCollapsed(prev => !prev);
 
-  const formatTabTitle = (tab: string) => {
+  const formatTabTitle = (tab: string): string => {
     const found = TABS.find(t => t.id === tab);
     if (found) return found.label;
     if (tab === 'shortcuts') return 'Keyboard Shortcuts';
+    if (tab === 'gst') return 'GST';
+    if (tab === 'business') return 'Business Profile';
+    if (tab === 'invoice_preview') return 'Invoice';
+    if (tab === 'warehouses' || tab === 'branches') return 'Branches & Warehouses';
+    if (tab === 'settings_sync') return 'Sync Queue';
+    if (tab.startsWith('settings_')) return formatTabTitle(tab.slice(9));
     if (tab === 'profit_loss') return 'Profit & Loss';
     if (tab === 'add_product' || tab === 'create_product') return 'Add Product';
     if (tab === 'customer_payment' || tab === 'payment') return 'Customer Payments';

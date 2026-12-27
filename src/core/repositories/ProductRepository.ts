@@ -5,6 +5,7 @@ import { API_ENDPOINTS } from '../api/api-urls';
 import { db } from '../database/db';
 import { isSurelyUnsent, outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
 import { isLocalId, nextLocalId } from '../../shared/utils/localId';
+import { saveWarehouseStock } from './warehouseStock';
 
 export class ProductRepository extends BaseRepository<Product> {
   protected tableName = 'products';
@@ -112,10 +113,8 @@ export class ProductRepository extends BaseRepository<Product> {
 
     if (entity.barcode) payload.barcode = entity.barcode;
     if (entity.description) payload.description = entity.description;
-    if (entity.hsn) {
-      payload.hsn = entity.hsn;
-      payload.hsnCode = entity.hsn;
-    }
+    // Also when it was emptied
+    if (entity.hsn !== undefined && entity.hsn !== null) payload.hsnCode = entity.hsn;
     if (entity.gst !== undefined && entity.gst !== null) {
       payload.gst = Number(entity.gst);
       payload.isPriceInclusive = Boolean(entity.isPriceInclusive);
@@ -289,6 +288,8 @@ export class ProductRepository extends BaseRepository<Product> {
       }
       normalizedProducts.push(product);
     }
+
+    if (!keepStock) await saveWarehouseStock(rawProducts);
 
     // Cleanup local records deleted from server
     const serverIds = rawProducts.map((x: any) => Number(x.id)).filter((id: number) => !isNaN(id) && id > 0);
@@ -534,6 +535,7 @@ export class ProductRepository extends BaseRepository<Product> {
     };
 
     if (data.barcode) payload.barcode = data.barcode;
+    if (data.hsn) payload.hsnCode = data.hsn;
     if (data.description) payload.description = data.description;
     if (data.categoryId) payload.categoryId = Number(data.categoryId);
     if (data.subCategoryId) payload.subCategoryId = Number(data.subCategoryId);

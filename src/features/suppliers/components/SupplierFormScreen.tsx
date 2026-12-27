@@ -7,6 +7,7 @@ import { SUPPLIER_QUERY_KEY } from '../api/useSupplier';
 import { useSupplierStore } from '../store/supplierStore';
 import { Supplier } from '../../../types/models';
 import { X } from 'lucide-react-native';
+import { gstStateCode } from '../../settings/store/invoiceSettings.store';
 
 interface SupplierFormScreenProps {
   supplierId?: number | string | null;
@@ -26,6 +27,8 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
   const [state, setState] = useState('');
   const [country, setCountry] = useState('');
   const [postalCode, setPostalCode] = useState('');
+  const [gstin, setGstin] = useState('');
+  const [savedGstin, setSavedGstin] = useState('');
   const [isActive, setIsActive] = useState(true);
 
   const resetForm = () => {
@@ -38,6 +41,8 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
     setState('');
     setCountry('');
     setPostalCode('');
+    setGstin('');
+    setSavedGstin('');
     setIsActive(true);
   };
 
@@ -59,6 +64,8 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
         setEmail(supplier.email || '');
         setPhone(supplier.phone || '');
         setAddress(supplier.address || '');
+        setGstin(supplier.gstin || '');
+        setSavedGstin(supplier.gstin || '');
         setIsActive(String(supplier.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
         // In a real app we'd parse city/state from address if not in DB
       }
@@ -77,6 +84,11 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
       Alert.alert('First Name is required');
       return;
     }
+    // It decides between IGST and CGST + SGST on new bills
+    if (gstin.trim() && gstin !== savedGstin && !gstStateCode(gstin)) {
+      Alert.alert('GSTIN is not correct', 'A GSTIN has 15 characters and starts with the state code, e.g. 19ABCDE1234F1Z5');
+      return;
+    }
 
     const fullName = lastName.trim() ? `${firstName} ${lastName}` : firstName;
     const status = isActive ? 'ACTIVE' : 'INACTIVE';
@@ -93,6 +105,7 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
             email,
             phone,
             address: fullAddress,
+            gstin: gstin.trim().toUpperCase(),
             status,
             updatedAt: now,
             syncStatus: 'pending_update'
@@ -106,6 +119,7 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
           email,
           phone,
           address: fullAddress,
+          gstin: gstin.trim().toUpperCase() || undefined,
           status,
           outstandingBalance: 0,
         });
@@ -180,6 +194,11 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
                 <Text style={styles.label}>Postal Code</Text>
                 <TextInput style={styles.input} value={postalCode} onChangeText={setPostalCode} />
               </View>
+            </View>
+
+            <View style={styles.fullCol}>
+              <Text style={styles.label}>GSTIN</Text>
+              <TextInput style={styles.input} value={gstin} onChangeText={setGstin} autoCapitalize="characters" />
             </View>
 
             {/* Status Toggle */}

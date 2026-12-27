@@ -2,16 +2,17 @@ import { Payment } from '../../types/models';
 import { CrudConfig, OfflineCrudRepository, endpointFor, idOf, now } from './OfflineCrudRepository';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
-import { tombstoneRepo } from '../sync/outbox';
+import { isSurelyUnsent, outboxRepo, tombstoneRepo } from '../sync/outbox';
+import { isLocalId } from '../../shared/utils/localId';
 import { PartyKind, changePartyBalance, payOpenBills, paymentImpact } from './partyLedger';
 
 const config: CrudConfig<Payment> = {
   tableName: 'payments',
   entityType: 'payments',
   endpoint: endpointFor('PAYMENTS'),
-  columns: 'id, backendId, amount, method, type, reference, notes, customerId, supplierId, createdAt, updatedAt, syncStatus',
-  placeholders: '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?',
-  updateSet: 'backendId = ?, amount = ?, method = ?, type = ?, reference = ?, notes = ?, customerId = ?, supplierId = ?, createdAt = ?, updatedAt = ?, syncStatus = ?',
+  columns: 'id, backendId, amount, method, type, reference, notes, customerId, supplierId, paidAt, createdAt, updatedAt, syncStatus',
+  placeholders: '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?',
+  updateSet: 'backendId = ?, amount = ?, method = ?, type = ?, reference = ?, notes = ?, customerId = ?, supplierId = ?, paidAt = ?, createdAt = ?, updatedAt = ?, syncStatus = ?',
   toRow: (e) => [
     e.id,
     e.backendId || null,
@@ -22,6 +23,7 @@ const config: CrudConfig<Payment> = {
     e.notes || null,
     e.customerId || null,
     e.supplierId || null,
+    e.paidAt || null,
     e.createdAt || now(),
     e.updatedAt || now(),
     e.syncStatus || 'synced',
@@ -36,6 +38,7 @@ const config: CrudConfig<Payment> = {
     notes: r.notes || undefined,
     customerId: r.customerId || undefined,
     supplierId: r.supplierId || undefined,
+    paidAt: r.paidAt || undefined,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     syncStatus: r.syncStatus,
@@ -50,6 +53,7 @@ const config: CrudConfig<Payment> = {
     notes: r.notes || undefined,
     customerId: r.customerId ? Number(r.customerId) : undefined,
     supplierId: r.supplierId ? Number(r.supplierId) : undefined,
+    paidAt: r.paymentDate || undefined,
     createdAt: r.createdAt || r.paymentDate || now(),
     updatedAt: r.updatedAt || now(),
     syncStatus: 'synced',
@@ -90,6 +94,32 @@ export class PaymentRepository extends OfflineCrudRepository<Payment> {
     // Before the payment is queued: once it is sent, the balance from the server includes it
     if (shouldSync) await this.applyToLedger(entity, 1);
     await super.insert(entity, shouldSync);
+  }
+
+  /** Amount, method, reference or notes of a saved payment. The party and the direction stay. */
+  public override async update(entity: Payment, shouldSync = true) {
+    if (!shouldSync) return super.update(entity, false);
+    const stored = await this.getById(entity.id);
+    if (!stored) throw new Error('This list is out of date. Refresh it and try again.');
+    const create = await outboxRepo.getCreate(config.entityType, entity.id);
+    if (create && !isSurelyUnsent(create)) {
+      throw new Error('This payment is still being sent to the server. Change it after it is synced.');
+    }
+    if (!create && isLocalId(entity.id)) {
+      throw new Error('This payment belongs to a bill that is not on the server yet. Change it on the bill.');
+    }
+
+    const changed: Payment = { ...stored, ...entity, updatedAt: now() };
+    for (const [kind, partyId] of [['customer', stored.customerId], ['supplier', stored.supplierId]] as Array<[PartyKind, any]>) {
+      if (!partyId) continue;
+      const more = paymentImpact(kind, changed) - paymentImpact(kind, stored);
+      await changePartyBalance(kind, partyId, more);
+      // A smaller payment leaves a bill open again: the server knows which one, the next refresh shows it
+      if (more < 0) await payOpenBills(kind, partyId, -more);
+    }
+    if (!create) return super.update(changed, true);
+    await super.update({ ...changed, syncStatus: 'pending_insert' }, false);
+    await outboxRepo.replaceCreate(create, changed);
   }
 
   public override async delete(entityOrId: number | string | Payment, shouldSync = true) {
@@ -203,6 +233,9 @@ export class PaymentRepository extends OfflineCrudRepository<Payment> {
       const rawList = extractList(response.data);
       if (!Array.isArray(rawList)) return await this.getAll();
 
+      const waiting = new Set(
+        (await outboxRepo.getAll()).filter((i) => i.entityType === config.entityType).map((i) => Number(i.entityId)),
+      );
       const serverIds: number[] = [];
       for (const raw of rawList) {
         if (!raw.id) continue;
@@ -217,7 +250,8 @@ export class PaymentRepository extends OfflineCrudRepository<Payment> {
         const existing = await super.getById(serverId);
 
         if (existing) {
-          await super.update(item, false);
+          // Changed here, the server does not know yet
+          if (!waiting.has(serverId)) await super.update(item, false);
         } else {
           await super.insert(item, false);
         }

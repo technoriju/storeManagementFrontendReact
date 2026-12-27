@@ -29,7 +29,7 @@ type MenuSection = {
 };
 
 // Data based on the screenshot
-const menuSections: MenuSection[] = [
+export const menuSections: MenuSection[] = [
   {
     title: 'Main',
     items: [
@@ -56,12 +56,14 @@ const menuSections: MenuSection[] = [
     items: [
       { id: 'manage_stock', label: 'Manage Stock', icon: 'layers', permission: 'stock:manage' },
       { id: 'stock_adjustment', label: 'Stock Adjustment', icon: 'git-merge', permission: 'stock:adjustment' },
+      { id: 'stock_transfer', label: 'Stock Transfer', icon: 'shuffle', permission: 'stock:transfer' },
     ]
   },
   {
     title: 'Sales',
     items: [
       { id: 'pos', label: 'Sales', icon: 'monitor', permission: 'pos:create' },     
+      { id: 'fast_billing', label: 'Fast Billing', icon: 'maximize', permission: 'pos:create' },
       { id: 'invoices', label: 'Invoices', icon: 'file-text', permission: 'invoices:view' },
       { id: 'sales_return', label: 'Sales Return', icon: 'corner-down-left', permission: 'sales:return' },
       { id: 'quotation', label: 'Quotation', icon: 'file', permission: 'quotations:view' }      
@@ -200,10 +202,12 @@ const menuSections: MenuSection[] = [
         hasChevron: true,
         permission: 'settings:general',
         subItems: [
-          { id: 'invoice_preview', label: 'Invoice Preview', permission: 'settings:general' },
-          { id: 'invoice', label: 'Invoice Format', permission: 'settings:general' },
-          { id: 'business', label: 'Business Profile', permission: 'settings:general' },
+          { id: 'invoice', label: 'Invoice', permission: 'settings:general' },
           { id: 'printers', label: 'Printers', permission: 'printers:manage' },
+          { id: 'gst', label: 'GST', permission: 'settings:general' },
+          { id: 'business', label: 'Business Profile', permission: 'settings:general' },
+          { id: 'warehouses', label: 'Branches & Warehouses', permission: 'warehouses:manage' },
+          { id: 'payment_accounts', label: 'Payment Accounts', permission: 'settings:general' },
           { id: 'shortcuts', label: 'Shortcuts', permission: 'settings:general' },
         ]
       }
@@ -212,7 +216,7 @@ const menuSections: MenuSection[] = [
 ];
 
 const CUSTOM_COLORS = {
-  activeBg: '#FFF4EC',
+  activeBg: 'rgba(248, 147, 68, 0.13)',
   activeText: '#F89344',
   headerText: '#1A2F5C',
   iconInactive: '#7B809A',
@@ -379,7 +383,7 @@ const MenuItemComponent = ({
           {shortcutBadge && (
             <View style={[
               styles.sidebarShortcutBadge,
-              isActiveGroup && { backgroundColor: '#FFE4CC', borderColor: '#FDBA74' }
+              isActiveGroup && { backgroundColor: 'rgba(248, 147, 68, 0.22)', borderColor: '#FDBA74' }
             ]}>
               <Text style={[
                 styles.sidebarShortcutBadgeText,
@@ -394,7 +398,7 @@ const MenuItemComponent = ({
             <Animated.View style={{ transform: [{ rotate: hasSubItems ? spin : '0deg' }] }}>
               <View style={[
                 styles.chevronContainer,
-                isActiveGroup && { backgroundColor: '#FFE4CC' }
+                isActiveGroup && { backgroundColor: 'rgba(248, 147, 68, 0.22)' }
               ]}>
                 <Icon 
                   name="chevron-right" 
@@ -434,7 +438,7 @@ const MenuItemComponent = ({
                 {subShortcutBadge && (
                   <View style={[
                     styles.sidebarShortcutBadge,
-                    isSubItemActive && { backgroundColor: '#FFE4CC', borderColor: '#FDBA74' }
+                    isSubItemActive && { backgroundColor: 'rgba(248, 147, 68, 0.22)', borderColor: '#FDBA74' }
                   ]}>
                     <Text style={[
                       styles.sidebarShortcutBadgeText,
@@ -509,7 +513,7 @@ export const Sidebar = ({ activeItem, onItemPress, isDrawer, collapsed = false, 
               {isCollapsed ? (
                 index > 0 ? <View style={styles.collapsedSectionDivider} /> : null
               ) : (
-                <Text style={styles.sectionTitle}>
+                <Text style={[styles.sectionTitle, theme.isDark && { color: theme.colors.text }]}>
                   {section.title}
                 </Text>
               )}
@@ -630,7 +634,7 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(100, 116, 139, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -656,13 +660,13 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   sidebarShortcutBadge: {
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(100, 116, 139, 0.12)',
     borderRadius: 4,
     paddingHorizontal: 5,
     paddingVertical: 2,
     marginRight: 6,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: 'rgba(100, 116, 139, 0.25)',
   },
   sidebarShortcutBadgeText: {
     fontSize: 10,
@@ -672,20 +676,20 @@ const styles = StyleSheet.create({
   },
   collapsedSectionDivider: {
     height: 1,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: 'rgba(100, 116, 139, 0.25)',
     width: 32,
     alignSelf: 'center',
     marginVertical: 8,
   },
   divider: {
     height: 1,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(100, 116, 139, 0.12)',
     marginTop: 2,
     marginHorizontal: 20,
   },
   footer: {
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: 'rgba(100, 116, 139, 0.12)',
     paddingVertical: 16,
     paddingHorizontal: 20,
   },

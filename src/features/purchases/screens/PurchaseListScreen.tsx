@@ -255,7 +255,7 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
             unitName: displayUnit,
             product: i.product,
             productUnit: i.productUnit,
-            hsn: i.hsn || '',
+            hsn: i.hsn || i.product?.hsnCode || '',
           };
         })
       : [
@@ -293,6 +293,7 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
       showPreviousBalance: purchase.showPreviousBalance !== undefined ? Boolean(purchase.showPreviousBalance) : (Number(purchase.previousDue || 0) > 0 || Number(purchase.advancePayment || 0) > 0),
       docTitle: 'PURCHASE BILL',
       partyTitle: 'SUPPLIER DETAILS',
+      isInterState: Boolean(purchase.isInterState),
       items: itemsForPrint,
     };
 
@@ -370,6 +371,8 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
     paymentStatus: p.paymentStatus || 'Unpaid',
     paymentMethod: p.paymentMethod || 'Cash',
     items: p.items || [],
+    isInterState: Boolean(p.isInterState),
+    warehouseId: p.warehouseId,
     previousDue: p.previousDue !== undefined ? Number(p.previousDue) : 0,
     advancePayment: p.advancePayment !== undefined ? Number(p.advancePayment) : 0,
     showPreviousBalance: p.showPreviousBalance !== undefined ? Boolean(p.showPreviousBalance) : false,

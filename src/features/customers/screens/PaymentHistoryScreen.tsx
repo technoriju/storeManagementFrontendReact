@@ -27,6 +27,7 @@ import {
   CreditCard,
   Eye,
   Trash2,
+  Pencil,
   ChevronDown,
   Check,
   Building2,
@@ -71,6 +72,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
   const [paymentModalVisible, setPaymentModalVisible] = useState(false);
   const [modalInitialEntityType, setModalInitialEntityType] = useState<'customer' | 'supplier'>('customer');
   const [modalInitialPaymentType, setModalInitialPaymentType] = useState<'receive' | 'pay'>('receive');
+  const [editedPayment, setEditedPayment] = useState<Payment | null>(null);
   const [viewedPayment, setViewedPayment] = useState<Payment | null>(null);
 
   const lastSyncedAt = useSyncStore((s) => s.lastSyncedAt);
@@ -375,7 +377,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
 
         {showMethodDropdown && (
           <View style={[styles.dropdownMenu, { borderColor: theme.colors.border }]}>
-            {['all', 'cash', 'upi', 'card', 'split', 'other'].map((m) => (
+            {['all', 'cash', 'upi', 'card', 'bank', 'cheque', 'split', 'other'].map((m) => (
               <TouchableOpacity
                 key={m}
                 style={[styles.dropdownMenuItem, methodFilter === m && { backgroundColor: '#F1F5F9' }]}
@@ -523,6 +525,15 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
       >
         <Eye size={15} color={theme.colors.textSecondary} />
       </Pressable>
+      {item.method !== ('adjustment' as string) && (
+        <Pressable
+          style={[styles.rowActionBtn, { borderColor: theme.colors.border }]}
+          onPress={() => setEditedPayment(item)}
+          accessibilityLabel="Edit payment"
+        >
+          <Pencil size={15} color={theme.colors.primary} />
+        </Pressable>
+      )}
       <Pressable
         style={[styles.rowActionBtn, { borderColor: theme.colors.border }]}
         onPress={() => handleDeletePayment(item)}
@@ -598,6 +609,15 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
             >
               <Eye size={isMobile ? 13 : 15} color={theme.colors.textSecondary} />
             </Pressable>
+            {item.method !== ('adjustment' as string) && (
+              <Pressable
+                style={[styles.rowActionBtn, isMobile && styles.rowActionBtnMobile, { borderColor: theme.colors.border }]}
+                onPress={() => setEditedPayment(item)}
+                accessibilityLabel="Edit payment"
+              >
+                <Pencil size={isMobile ? 13 : 15} color={theme.colors.primary} />
+              </Pressable>
+            )}
             <Pressable
               style={[styles.rowActionBtn, isMobile && styles.rowActionBtnMobile, { borderColor: theme.colors.border }]}
               onPress={() => handleDeletePayment(item)}
@@ -786,8 +806,12 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
 
       {/* Add / Receive Payment Popup Modal */}
       <PaymentFormModal
-        visible={paymentModalVisible}
-        onClose={() => setPaymentModalVisible(false)}
+        visible={paymentModalVisible || !!editedPayment}
+        payment={editedPayment}
+        onClose={() => {
+          setPaymentModalVisible(false);
+          setEditedPayment(null);
+        }}
         onSuccess={loadData}
         initialEntityType={modalInitialEntityType}
         initialPaymentType={modalInitialPaymentType}

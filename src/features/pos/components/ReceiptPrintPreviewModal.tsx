@@ -21,7 +21,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react-native';
-import { taxIdsOf, useInvoiceSettingsStore } from '../../settings/store/invoiceSettings.store';
+import { gstStateCode, taxIdsOf, useInvoiceSettingsStore } from '../../settings/store/invoiceSettings.store';
+import { GST_STATES } from '../../../shared/utils/gstStates';
 import { UpiQr, upiQrUri } from '../../../shared/components/data-display/UpiQr';
 import { ShareSaleModal } from './ShareSaleModal';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
@@ -209,9 +210,59 @@ export interface ReceiptPrintData {
   showPreviousBalance?: boolean;
   docTitle?: string;
   partyTitle?: string;
+  /** The buyer is in another state: IGST instead of CGST and SGST */
+  isInterState?: boolean;
 }
 
 export type ReceiptPaperFormat = '80mm' | '140x210mm' | 'halfA4Landscape';
+
+/** The GST of a bill as it is printed: IGST, or CGST and SGST in equal halves */
+export function gstLines(gst: number, isInterState?: boolean): { label: string; amount: number }[] {
+  const half = Number((gst / 2).toFixed(2));
+  return isInterState
+    ? [{ label: 'IGST', amount: gst }]
+    : [
+        { label: 'CGST', amount: half },
+        { label: 'SGST', amount: half },
+      ];
+}
+
+/** State of the buyer, by GSTIN; without one it is the state of the shop. */
+function supplyStateOf(data: ReceiptPrintData, buyerGstin: string, business: any): { code: string; label: string } {
+  const code = data.isInterState && !data.docTitle?.includes('PURCHASE') ? gstStateCode(buyerGstin) : null;
+  const own = taxIdsOf(business).stateCode;
+  return code
+    ? { code, label: `${GST_STATES[code] || ''} (${code})` }
+    : { code: own, label: `${business.state || ''} (${own})` };
+}
+
+const STANDARD_TERMS: Record<ReceiptPaperFormat, string[]> = {
+  '80mm': ['* Goods once sold will not be exchanged after 7 days.', '* Subject to local jurisdiction.'],
+  '140x210mm': ['1. Goods once sold will not be exchanged.', '2. Subject to local jurisdiction.'],
+  halfA4Landscape: [
+    '1. Payment due upon receipt of invoice.',
+    '2. Goods once sold will not be returned or exchanged without original invoice.',
+    '3. All disputes subject to local court jurisdiction.',
+  ],
+};
+
+/** The terms printed on a bill: the text of Settings > Invoice, or the standard one of the paper size */
+export function termsOf(settings: any, paperFormat: ReceiptPaperFormat): string[] {
+  const own = String(settings?.termsText || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return own.length > 0 ? own : STANDARD_TERMS[paperFormat];
+}
+
+/** Height that own terms need above the standard ones, so that the last page never overflows */
+export function extraTermsMm(settings: any, paperFormat: ReceiptPaperFormat): number {
+  const rowsOf = (lines: string[]) => lines.reduce((rows, line) => rows + Math.max(1, Math.ceil(line.length / 60)), 0);
+  return Math.max(0, rowsOf(termsOf(settings, paperFormat)) - rowsOf(STANDARD_TERMS[paperFormat])) * 3;
+}
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export interface ReceiptPrintPreviewModalProps {
   visible: boolean;
@@ -337,6 +388,7 @@ export function paginateInvoiceItems({
   showSignatures = true,
   discount = 0,
   gst = 0,
+  extraTerms = 0,
 }: {
   items: ReceiptItem[];
   paperFormat: ReceiptPaperFormat;
@@ -350,6 +402,7 @@ export function paginateInvoiceItems({
   showSignatures?: boolean;
   discount?: number;
   gst?: number;
+  extraTerms?: number;
 }): { pages: InvoicePageLayout[]; totalPages: number } {
   if (items.length === 0) {
     return {
@@ -381,6 +434,7 @@ export function paginateInvoiceItems({
   if (isBalanceActive && (previousDue > 0 || advancePayment > 0)) footerHeight += 5;
   if (isWholesale && showBankDetails) footerHeight += 4;
   if (showSignatures) footerHeight += 11;
+  footerHeight += extraTerms;
 
   // Space available on Page 1:
   const page1AvailWithFooter = pageUsableHeight - page1HeaderHeight - footerHeight;
@@ -508,8 +562,8 @@ export function generateReceiptHtml({
   const paymentMethod = paid > 0 ? data.paymentMethod || 'Cash' : 'Credit';
   const isReturn = Boolean(data.docTitle?.includes('RETURN'));
   const items = data.items || [];
-  const cgstAmount = Number((gst / 2).toFixed(2));
-  const sgstAmount = Number((gst / 2).toFixed(2));
+  const taxLines = gstLines(gst, data.isInterState);
+  const supply = supplyStateOf(data, custGstin, business);
 
   // Previous Due / Advance calculations
   const previousDue = Number(data.previousDue || 0);
@@ -687,14 +741,10 @@ export function generateReceiptHtml({
     </div>
   ` : ''}
   ${showTaxBreakdown && gst > 0 ? `
-    <div class="summary-row">
-      <span>CGST:</span>
-      <span>₹${cgstAmount.toFixed(2)}</span>
-    </div>
-    <div class="summary-row">
-      <span>SGST:</span>
-      <span>₹${sgstAmount.toFixed(2)}</span>
-    </div>
+    ${taxLines.map((line) => `<div class="summary-row">
+      <span>${line.label}:</span>
+      <span>₹${line.amount.toFixed(2)}</span>
+    </div>`).join('')}
   ` : ''}
   ${shipping > 0 ? `
     <div class="summary-row">
@@ -778,10 +828,9 @@ export function generateReceiptHtml({
   ` : ''}
 
   ${showTerms ? `
-    <div class="footer-msg">${settings.footerMessage || 'Thank you for your business! Visit Again.'}</div>
+    <div class="footer-msg">${escapeHtml(settings.footerMessage || 'Thank you for your business! Visit Again.')}</div>
     <div class="terms">
-      * Goods once sold will not be exchanged after 7 days.<br/>
-      * Subject to local jurisdiction.
+      ${termsOf(settings, paperFormat).map(escapeHtml).join('<br/>')}
     </div>
   ` : ''}
 
@@ -806,6 +855,7 @@ export function generateReceiptHtml({
       showSignatures,
       discount,
       gst,
+      extraTerms: showTerms ? extraTermsMm(settings, '140x210mm') : 0,
     });
 
     return `<!DOCTYPE html>
@@ -1076,7 +1126,7 @@ ${pages.map((page, pageIdx) => {
       </div>
       <div class="status-col">
         <div><strong>Status:</strong> <span style="font-weight: bold; color: ${due === 0 ? '#059669' : '#dc2626'};">${isReturn ? 'RETURNED' : due === 0 ? 'FULLY PAID' : 'DUE'}</span></div>
-        <div style="font-size: 8.5px; color: #64748b;">Supply: ${business.state || ''} (${taxIdsOf(business).stateCode})</div>
+        <div style="font-size: 8.5px; color: #64748b;">Supply: ${supply.label}</div>
       </div>
     </div>
     ` : `
@@ -1133,7 +1183,7 @@ ${pages.map((page, pageIdx) => {
                 <div>${item.productName || 'Item'}</div>
                 ${metaLine}
               </td>
-              ${isWholesale ? `<td style="text-align: center;">${item.hsn || '9983'}</td>` : ''}
+              ${isWholesale ? `<td style="text-align: center;">${item.hsn || '-'}</td>` : ''}
               <td style="text-align: center;">
                 ${item.quantity} ${getItemDisplayUnit(item)}
               </td>
@@ -1172,7 +1222,7 @@ ${pages.map((page, pageIdx) => {
 
           ${showTerms ? `
             <div class="terms-box">
-              <strong>Terms:</strong> 1. Goods once sold will not be exchanged. 2. Subject to local jurisdiction.
+              <strong>Terms:</strong> ${termsOf(settings, paperFormat).map(escapeHtml).join(settings.termsText?.trim() ? '<br/>' : ' ')}
             </div>
           ` : ''}
         </div>
@@ -1191,7 +1241,7 @@ ${pages.map((page, pageIdx) => {
             ` : ''}
             ${showTaxBreakdown && gst > 0 ? `
               <tr>
-                <td style="color: #64748b;">CGST + SGST:</td>
+                <td style="color: #64748b;">${data.isInterState ? 'IGST' : 'CGST + SGST'}:</td>
                 <td style="text-align: right;">₹${gst.toFixed(2)}</td>
               </tr>
             ` : ''}
@@ -1306,6 +1356,7 @@ ${pages.map((page, pageIdx) => {
     showSignatures,
     discount,
     gst,
+    extraTerms: showTerms ? extraTermsMm(settings, 'halfA4Landscape') : 0,
   });
 
   return `<!DOCTYPE html>
@@ -1529,13 +1580,13 @@ ${pagesLs.map((page, pageIdx) => {
         ${custAddress ? `<div class="party-sub">Address: ${custAddress}</div>` : ''}
         ${isWholesale ? `
           <div class="party-sub" style="margin-top: 2px;">
-            <strong>Buyer GSTIN:</strong> ${custGstin || 'Unregistered / B2C'} | <strong>State Code:</strong> ${taxIdsOf(business).stateCode}
+            <strong>Buyer GSTIN:</strong> ${custGstin || 'Unregistered / B2C'} | <strong>State Code:</strong> ${supply.code}
           </div>
         ` : ''}
       </div>
       <div class="status-col">
         <div><strong>Status:</strong> <span class="${due === 0 ? 'status-paid' : 'status-due'}" style="font-weight: bold; color: ${colorMode === 'bw' ? '#000000' : (due === 0 ? '#059669' : '#dc2626')};">${isReturn ? 'RETURNED' : due === 0 ? 'FULLY PAID' : paid > 0 ? 'PARTIAL DUE' : 'UNPAID'}</span></div>
-        <div style="font-size: 8.5px; color: #64748b; margin-top: 2px;">Place of Supply: ${business.state || ''} (${taxIdsOf(business).stateCode})</div>
+        <div style="font-size: 8.5px; color: #64748b; margin-top: 2px;">Place of Supply: ${supply.label}</div>
       </div>
     </div>
     ` : `
@@ -1593,7 +1644,7 @@ ${pagesLs.map((page, pageIdx) => {
                 <div>${item.productName || 'Item'}</div>
                 ${metaLine}
               </td>
-              ${isWholesale ? `<td style="text-align: center;">${item.hsn || '9983'}</td>` : ''}
+              ${isWholesale ? `<td style="text-align: center;">${item.hsn || '-'}</td>` : ''}
               <td style="text-align: center;">${item.quantity}</td>
               <td style="text-align: center;">
                 ${getItemDisplayUnit(item)}
@@ -1635,9 +1686,7 @@ ${pagesLs.map((page, pageIdx) => {
           ${showTerms ? `
             <div class="terms-box">
               <strong>Terms & Conditions:</strong><br/>
-              1. Payment due upon receipt of invoice.<br/>
-              2. Goods once sold will not be returned or exchanged without original invoice.<br/>
-              3. All disputes subject to local court jurisdiction.
+              ${termsOf(settings, paperFormat).map(escapeHtml).join('<br/>')}
             </div>
           ` : ''}
         </div>
@@ -1655,14 +1704,10 @@ ${pagesLs.map((page, pageIdx) => {
               </tr>
             ` : ''}
             ${showTaxBreakdown && gst > 0 ? `
-              <tr>
-                <td style="color: #64748b;">CGST:</td>
-                <td style="text-align: right;">₹${cgstAmount.toFixed(2)}</td>
-              </tr>
-              <tr>
-                <td style="color: #64748b;">SGST:</td>
-                <td style="text-align: right;">₹${sgstAmount.toFixed(2)}</td>
-              </tr>
+              ${taxLines.map((line) => `<tr>
+                <td style="color: #64748b;">${line.label}:</td>
+                <td style="text-align: right;">₹${line.amount.toFixed(2)}</td>
+              </tr>`).join('')}
             ` : ''}
             ${shipping > 0 ? `
               <tr>
@@ -1957,8 +2002,8 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
   const words = amountToWords(activePayableAmount);
 
   // Tax calculations for GST
-  const cgstAmount = Number((gst / 2).toFixed(2));
-  const sgstAmount = Number((gst / 2).toFixed(2));
+  const taxLines = gstLines(gst, data.isInterState);
+  const supply = supplyStateOf(data, custGstin, business);
 
   // Multi-page layout pagination for preview
   const p140Pagination = paginateInvoiceItems({
@@ -1974,6 +2019,7 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
     showSignatures,
     discount,
     gst,
+    extraTerms: showTerms ? extraTermsMm(settings, '140x210mm') : 0,
   });
 
   const lsPagination = paginateInvoiceItems({
@@ -1989,6 +2035,7 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
     showSignatures,
     discount,
     gst,
+    extraTerms: showTerms ? extraTermsMm(settings, 'halfA4Landscape') : 0,
   });
 
   const renderControlsContent = () => (
@@ -2206,7 +2253,7 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
                   <Text style={[styles.p140StatusPaid, { color: due === 0 ? '#059669' : paid > 0 ? '#D97706' : '#DC2626' }]}>
                     STATUS: {isReturn ? 'RETURNED' : due === 0 ? 'FULLY PAID' : paid > 0 ? 'PARTIAL DUE' : 'UNPAID'}
                   </Text>
-                  <Text style={styles.p140PartySub}>Place of Supply: {business.state} ({taxIdsOf(business).stateCode})</Text>
+                  <Text style={styles.p140PartySub}>Place of Supply: {supply.label}</Text>
                 </View>
               </View>
             </>
@@ -2320,8 +2367,9 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
                   {showTerms && (
                     <View style={styles.p140TermsBox}>
                       <Text style={styles.p140TermsHead}>Terms & Conditions:</Text>
-                      <Text style={styles.p140TermsText}>1. Goods once sold will not be exchanged after 7 days.</Text>
-                      <Text style={styles.p140TermsText}>2. Subject to local jurisdiction.</Text>
+                      {termsOf(settings, paperFormat).map((line, i) => (
+                        <Text key={i} style={styles.p140TermsText}>{line}</Text>
+                      ))}
                     </View>
                   )}
                 </View>
@@ -2340,16 +2388,12 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
                       </View>
                     )}
                     {showTaxBreakdown && gst > 0 && (
-                      <>
-                        <View style={styles.p140TotalRow}>
-                          <Text style={styles.p140TotalKey}>CGST:</Text>
-                          <Text style={styles.p140TotalVal}>₹{cgstAmount.toFixed(2)}</Text>
+                      taxLines.map((line) => (
+                        <View key={line.label} style={styles.p140TotalRow}>
+                          <Text style={styles.p140TotalKey}>{line.label}:</Text>
+                          <Text style={styles.p140TotalVal}>₹{line.amount.toFixed(2)}</Text>
                         </View>
-                        <View style={styles.p140TotalRow}>
-                          <Text style={styles.p140TotalKey}>SGST:</Text>
-                          <Text style={styles.p140TotalVal}>₹{sgstAmount.toFixed(2)}</Text>
-                        </View>
-                      </>
+                      ))
                     )}
                     {shipping > 0 && (
                       <View style={styles.p140TotalRow}>
@@ -2547,7 +2591,7 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
                       <Text style={styles.lsPartyGstin}>
                         Buyer GSTIN: <Text style={{ fontWeight: '700' }}>{custGstin || 'Unregistered / B2C'}</Text>
                       </Text>
-                      <Text style={styles.lsPartyText}>State Code: {taxIdsOf(business).stateCode}</Text>
+                      <Text style={styles.lsPartyText}>State Code: {supply.code}</Text>
                     </View>
                   )}
                 </View>
@@ -2569,7 +2613,7 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
                     </Text>
                   </View>
                   <Text style={styles.lsPlaceOfSupply}>
-                    Place of Supply: {business.state} ({taxIdsOf(business).stateCode})
+                    Place of Supply: {supply.label}
                   </Text>
                 </View>
               </View>
@@ -2632,7 +2676,7 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
                     })()}
                   </View>
                   {isWholesale && (
-                    <Text style={[styles.lsTd, { width: 60 }]}>{item.hsn || '9983'}</Text>
+                    <Text style={[styles.lsTd, { width: 60 }]}>{item.hsn || '-'}</Text>
                   )}
                   <Text style={[styles.lsTd, { width: 45, textAlign: 'center' }]}>
                     {item.quantity}
@@ -2715,15 +2759,9 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
                   {showTerms && (
                     <View style={styles.lsTermsBox}>
                       <Text style={styles.lsTermsTitle}>Terms & Conditions:</Text>
-                      <Text style={styles.lsTermsLine}>
-                        1. Payment due upon receipt of invoice.
-                      </Text>
-                      <Text style={styles.lsTermsLine}>
-                        2. Goods once sold will not be returned or exchanged without original invoice.
-                      </Text>
-                      <Text style={styles.lsTermsLine}>
-                        3. All disputes subject to local court jurisdiction.
-                      </Text>
+                      {termsOf(settings, paperFormat).map((line, i) => (
+                        <Text key={i} style={styles.lsTermsLine}>{line}</Text>
+                      ))}
                     </View>
                   )}
                 </View>
@@ -2742,16 +2780,12 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
                       </View>
                     )}
                     {showTaxBreakdown && gst > 0 && (
-                      <>
-                        <View style={styles.lsSumRow}>
-                          <Text style={styles.lsSumKey}>CGST ({(gst > 0 ? 'Tax' : '')}):</Text>
-                          <Text style={styles.lsSumVal}>₹{cgstAmount.toFixed(2)}</Text>
+                      taxLines.map((line) => (
+                        <View key={line.label} style={styles.lsSumRow}>
+                          <Text style={styles.lsSumKey}>{line.label}:</Text>
+                          <Text style={styles.lsSumVal}>₹{line.amount.toFixed(2)}</Text>
                         </View>
-                        <View style={styles.lsSumRow}>
-                          <Text style={styles.lsSumKey}>SGST:</Text>
-                          <Text style={styles.lsSumVal}>₹{sgstAmount.toFixed(2)}</Text>
-                        </View>
-                      </>
+                      ))
                     )}
                     {shipping > 0 && (
                       <View style={styles.lsSumRow}>
@@ -3160,16 +3194,12 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
                         </View>
                       )}
                       {showTaxBreakdown && gst > 0 && (
-                        <>
-                          <View style={styles.thermalSummaryRow}>
-                            <Text style={styles.thermalMono}>CGST ({(gst > 0 ? 'Tax' : '')}):</Text>
-                            <Text style={styles.thermalMono}>₹{cgstAmount.toFixed(2)}</Text>
+                        taxLines.map((line) => (
+                          <View key={line.label} style={styles.thermalSummaryRow}>
+                            <Text style={styles.thermalMono}>{line.label}:</Text>
+                            <Text style={styles.thermalMono}>₹{line.amount.toFixed(2)}</Text>
                           </View>
-                          <View style={styles.thermalSummaryRow}>
-                            <Text style={styles.thermalMono}>SGST:</Text>
-                            <Text style={styles.thermalMono}>₹{sgstAmount.toFixed(2)}</Text>
-                          </View>
-                        </>
+                        ))
                       )}
                       {shipping > 0 && (
                         <View style={styles.thermalSummaryRow}>
@@ -3267,12 +3297,9 @@ export const ReceiptPrintPreviewModal: React.FC<ReceiptPrintPreviewModalProps> =
                     {showTerms && (
                       <View style={styles.thermalFooterSection}>
                         <Text style={styles.thermalFooterMsg}>{settings.footerMessage}</Text>
-                        <Text style={styles.thermalTermsText}>
-                          * Goods once sold will not be exchanged after 7 days.
-                        </Text>
-                        <Text style={styles.thermalTermsText}>
-                          * Subject to local jurisdiction.
-                        </Text>
+                        {termsOf(settings, paperFormat).map((line, i) => (
+                          <Text key={i} style={styles.thermalTermsText}>{line}</Text>
+                        ))}
                       </View>
                     )}
 

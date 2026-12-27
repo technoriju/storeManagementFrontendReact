@@ -74,7 +74,7 @@ export const PurchaseDetailsScreen = ({ onNavigate, entityId }: any) => {
         total: Number(it.total || 0),
         product: it.product,
         productUnit: it.productUnit,
-        hsn: it.hsn || '',
+        hsn: it.hsn || it.product?.hsnCode || '',
       };
     });
 
@@ -102,6 +102,7 @@ export const PurchaseDetailsScreen = ({ onNavigate, entityId }: any) => {
       showPreviousBalance: purchase.showPreviousBalance !== undefined ? Boolean(purchase.showPreviousBalance) : false,
       docTitle: 'PURCHASE BILL',
       partyTitle: 'SUPPLIER DETAILS',
+      isInterState: Boolean(purchase.isInterState),
       items: itemsForPrint.length > 0 ? itemsForPrint : [{
         productName: 'General Goods / Services',
         quantity: 1,

@@ -46,6 +46,7 @@ import {
   generateReceiptHtml,
   printHtmlViaIframe,
   amountToWords,
+  gstLines,
 } from './ReceiptPrintPreviewModal';
 import { receivedOnBill } from '../../../core/repositories/partyLedger';
 
@@ -123,6 +124,7 @@ function toReceiptPrintData(sale: any): ReceiptPrintData {
     showPreviousBalance: Boolean(sale.showPreviousBalance),
     docTitle: sale.docTitle || (isPurchase ? 'PURCHASE BILL' : undefined),
     partyTitle: sale.partyTitle || (isPurchase ? 'SUPPLIER DETAILS' : undefined),
+    isInterState: Boolean(sale.isInterState),
     items,
   };
 }
@@ -655,16 +657,12 @@ export const ShareSaleModal: React.FC<ShareSaleModalProps> = ({
                   </View>
 
                   {(receiptData.gst ?? 0) > 0 && (
-                    <>
-                      <View style={styles.sumRow}>
-                        <Text style={styles.sumLabel}>CGST:</Text>
-                        <Text style={styles.sumVal}>₹{((receiptData.gst ?? 0) / 2).toFixed(2)}</Text>
+                    gstLines(receiptData.gst ?? 0, receiptData.isInterState).map((line) => (
+                      <View key={line.label} style={styles.sumRow}>
+                        <Text style={styles.sumLabel}>{line.label}:</Text>
+                        <Text style={styles.sumVal}>₹{line.amount.toFixed(2)}</Text>
                       </View>
-                      <View style={styles.sumRow}>
-                        <Text style={styles.sumLabel}>SGST:</Text>
-                        <Text style={styles.sumVal}>₹{((receiptData.gst ?? 0) / 2).toFixed(2)}</Text>
-                      </View>
-                    </>
+                    ))
                   )}
 
                   {!!receiptData.discount && receiptData.discount > 0 && (

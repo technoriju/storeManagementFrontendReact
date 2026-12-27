@@ -179,9 +179,7 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
       }
     } catch (error: any) {
       const responseStatus = error?.response?.status ?? error?.statusCode;
-      if (operation === 'delete' && responseStatus >= 400 && responseStatus < 500) {
-        return;
-      }
+      if (operation === 'delete' && responseStatus === 404) return;
       console.error(`Failed to sync transfer ${entity.id}:`, error);
       throw error;
     }

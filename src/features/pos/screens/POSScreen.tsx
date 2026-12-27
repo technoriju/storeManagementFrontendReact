@@ -30,10 +30,18 @@ import { describeShortages, findOversold, OVERSELL_PERMISSION } from '../utils/o
 import { OversellPrompt, OversellPromptState } from '../components/OversellPrompt';
 import { AddSalesReturnModal } from '../components/AddSalesReturnModal';
 import { billPayment } from '../../../shared/utils/editPaymentState';
+import { useUnits } from '../../units/api/useUnit';
+import { useSubUnits } from '../../sub_units/api/useSubUnit';
+import { WarehouseSelect } from '../../../shared/components/forms/WarehouseSelect';
+import { useWarehouses } from '../../settings/api/useMasters';
+import { getWarehouseStock } from '../../../core/repositories/warehouseStock';
+import { useTheme } from '../../../shared/theme/theme';
 
 const PAYMENT_METHODS = ['CASH', 'UPI', 'CARD'] as const;
 
 export const POSScreen = () => {
+  const { colors: c } = useTheme();
+  const styles = useMemo(() => makeStyles(c), [c]);
   const {
     cart,
     customer,
@@ -54,7 +62,19 @@ export const POSScreen = () => {
     setCustomer,
   } = usePOSStore();
 
-  const { products, fetchProducts } = useProductStore();
+  const { products: storedProducts, fetchProducts } = useProductStore();
+  const { data: units = [] } = useUnits();
+  const { data: subUnits = [] } = useSubUnits();
+  // A product read from this device carries only the ids of its units
+  const products = useMemo(
+    () =>
+      storedProducts.map((p) => ({
+        ...p,
+        baseUnitName: p.baseUnitName || p.baseUnit?.name || units.find((u) => Number(u.id) === Number(p.unitId || p.baseUnitId))?.name,
+        subUnitName: p.subUnitName || p.subUnit?.name || subUnits.find((u) => Number(u.id) === Number(p.subUnitId || p.subunitId))?.name,
+      })),
+    [storedProducts, units, subUnits],
+  );
   const { data: customerList = [] } = useCustomers();
   const createSaleMutation = useCreateSale();
   const { can } = usePermissions();
@@ -81,6 +101,8 @@ export const POSScreen = () => {
   const [printReceiptData, setPrintReceiptData] = useState<ReceiptPrintData | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [warehouseId, setWarehouseId] = useState<number | undefined>(undefined);
+  const { rows: warehouses } = useWarehouses();
   const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const discountInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const receivedInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -123,10 +145,17 @@ export const POSScreen = () => {
     }
   }, [searchQuery, products]);
 
-  // Barcode scanner behavior: when scanning, it often presses Enter rapidly
+  useEffect(() => {
+    fetchProducts().catch(() => {});
+  }, [fetchProducts]);
+
+  // A scanner types the code and presses Enter, faster than the list is filtered
   const handleSearchSubmit = () => {
-    if (filteredProducts.length === 1) {
-      addToCart(filteredProducts[0], 1);
+    const code = searchQuery.trim().toLowerCase();
+    const scanned = code && products.find((p) => p.barcode?.toLowerCase() === code || p.sku?.toLowerCase() === code);
+    const found = scanned || (filteredProducts.length === 1 ? filteredProducts[0] : undefined);
+    if (found) {
+      addToCart(found, 1);
       setSearchQuery(''); // clear after scan
       searchInputRef.current?.focus();
     }
@@ -185,6 +214,8 @@ export const POSScreen = () => {
 
     // More than the local stock (SAL-09): users with sales:oversell confirm, others are stopped
     if (opts?.confirmedOversell !== true) {
+      const warehouse = warehouses.find((w) => w.id === warehouseId) || warehouses.find((w) => w.isDefault) || warehouses[0];
+      const inWarehouse = warehouses.length > 1 ? await getWarehouseStock(warehouse.id) : null;
       const shortages = findOversold(
         cart.map((item) => ({
           productId: item.product.id,
@@ -194,7 +225,7 @@ export const POSScreen = () => {
           conversionRate: item.conversionRate ?? (item.product as any).conversionRate,
           baseUnitName: item.baseUnitName || (item.product as any).baseUnitName,
         })),
-        (id) => products.find((p) => Number(p.id) === id)?.stockQuantity,
+        (id) => (inWarehouse ? inWarehouse[id] || 0 : products.find((p) => Number(p.id) === id)?.stockQuantity),
       );
       if (shortages.length > 0) {
         setOversellPrompt({ lines: describeShortages(shortages), allowed: can(OVERSELL_PERMISSION) });
@@ -242,7 +273,7 @@ export const POSScreen = () => {
           brandName: validBrand,
           subUnit: validSubUnit,
           subUnitName: validSubUnit,
-          hsn: (prod as any).hsn || (prod as any).sku || '',
+          hsn: prod.hsn || '',
         };
       });
 
@@ -260,7 +291,7 @@ export const POSScreen = () => {
       const billPaid = Number((gTotal - leftDue).toFixed(2));
       const billStatus: 'Paid' | 'Partial' | 'Unpaid' = leftDue < 0.005 ? 'Paid' : billPaid > 0 ? 'Partial' : 'Unpaid';
 
-      await createSaleMutation.mutateAsync({
+      const savedSale = await createSaleMutation.mutateAsync({
         sale: {
           invoiceNumber: invNum,
           reference: invNum,
@@ -277,6 +308,7 @@ export const POSScreen = () => {
           status: 'Completed',
           paymentStatus: billStatus,
           paymentMethod,
+          warehouseId,
           orderTax: 0,
           shipping: 0,
           biller: 'POS Cashier',
@@ -295,7 +327,9 @@ export const POSScreen = () => {
         date: getLocalDateString(),
         customerName: customer?.name || 'Walk-in Customer',
         customerPhone: customer?.phone || '',
+        customerGstin: customerList.find((c) => Number(c.id) === Number(customer?.id))?.gstin || '',
         customerType: priceType,
+        isInterState: savedSale.isInterState,
         biller: 'POS Cashier',
         subtotal: sub,
         discount: disc,
@@ -450,7 +484,7 @@ export const POSScreen = () => {
           ₹{activePrice.toFixed(2)} / {baseUnitName}
         </Text>
         {hasSubUnit && (
-          <Text style={{ fontSize: isMobile ? 10 : 11, color: '#0284C7', marginBottom: 2 }}>
+          <Text style={{ fontSize: isMobile ? 10 : 11, color: c.primary, marginBottom: 2 }}>
             ₹{subPrice} / {subUnitName}
           </Text>
         )}
@@ -485,7 +519,7 @@ export const POSScreen = () => {
           </TouchableOpacity>
         </View>
         {item.conversionRate && item.conversionRate > 1 ? (
-          <Text style={{ color: '#888', fontSize: 9, marginTop: 2 }}>
+          <Text style={{ color: c.textSecondary, fontSize: 9, marginTop: 2 }}>
             1 {item.baseUnitName || 'Box'} = {item.conversionRate} {item.subUnitName || 'Pcs'}
           </Text>
         ) : null}
@@ -508,16 +542,16 @@ export const POSScreen = () => {
           style={[
             styles.qtyText,
             {
-              minWidth: 36,
+              width: 52,
               height: 28,
               textAlign: 'center',
               borderWidth: 1,
-              borderColor: '#CBD5E1',
+              borderColor: c.border,
               borderRadius: 4,
               paddingVertical: 0,
               paddingHorizontal: 2,
-              color: '#1E293B',
-              backgroundColor: '#FFFFFF',
+              color: c.text,
+              backgroundColor: c.surface,
               fontSize: 13,
               fontWeight: '600',
               marginHorizontal: 4,
@@ -588,7 +622,7 @@ export const POSScreen = () => {
         <View style={[styles.productsSection, { padding: isMobile ? 8 : 16 }]}>
           {/* Wholesale vs Retailer Mode Switcher */}
           <View style={styles.priceTypeSelectorRow}>
-            <Text style={styles.priceTypeLabel}>Pricing Mode:</Text>
+            <Text style={styles.priceTypeLabel}>Prices</Text>
             <View style={styles.priceTypeGroup}>
               <TouchableOpacity
                 style={[
@@ -603,7 +637,7 @@ export const POSScreen = () => {
                     priceType === 'wholesale' && styles.priceTypeBtnTextActive,
                   ]}
                 >
-                  Wholesale (Default)
+                  Wholesale
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -619,11 +653,13 @@ export const POSScreen = () => {
                     priceType === 'retail' && styles.priceTypeBtnTextActive,
                   ]}
                 >
-                  Retailer
+                  Retail
                 </Text>
               </TouchableOpacity>
             </View>
           </View>
+
+          <WarehouseSelect label="Sell from" value={warehouseId} onSelect={setWarehouseId} />
 
           <View style={[styles.searchContainer, isMobile && { marginBottom: 8 }]}>
             <TextInput
@@ -819,10 +855,10 @@ export const POSScreen = () => {
                 {PAYMENT_METHODS.map((m) => (
                   <TouchableOpacity
                     key={m}
-                    style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4, backgroundColor: paymentMethod === m ? '#2563EB' : '#E2E8F0' }}
+                    style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4, backgroundColor: paymentMethod === m ? '#2563EB' : c.border }}
                     onPress={() => setPaymentMethod(m)}
                   >
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: paymentMethod === m ? '#fff' : '#475569' }}>{m}</Text>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: paymentMethod === m ? '#fff' : c.text }}>{m}</Text>
                   </TouchableOpacity>
                 ))}
                 <Text style={styles.totalLabel}>Received ₹</Text>
@@ -1016,11 +1052,11 @@ export const POSScreen = () => {
                   onChangeText={setCustomerSearchFilter}
                 />
 
-                <View style={{ maxHeight: 220, borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 8 }}>
+                <View style={{ maxHeight: 220, borderWidth: 1, borderColor: c.border, borderRadius: 8 }}>
                   <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled">
                     {filteredCustomerList.length === 0 ? (
                       <View style={{ padding: 16, alignItems: 'center' }}>
-                        <Text style={{ color: '#94A3B8', fontSize: 13 }}>No customers found</Text>
+                        <Text style={{ color: c.textSecondary, fontSize: 13 }}>No customers found</Text>
                       </View>
                     ) : (
                       filteredCustomerList.map((c) => {
@@ -1061,10 +1097,10 @@ export const POSScreen = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (c: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: c.background,
   },
   productsSection: {
     flex: 1,
@@ -1074,18 +1110,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: c.border,
     marginBottom: 12,
   },
   priceTypeLabel: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#334155',
+    color: c.text,
   },
   priceTypeGroup: {
     flexDirection: 'row',
@@ -1096,8 +1132,8 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#cbd5e1',
-    backgroundColor: '#f8fafc',
+    borderColor: c.border,
+    backgroundColor: c.background,
   },
   priceTypeBtnActiveWholesale: {
     backgroundColor: '#10b981',
@@ -1110,7 +1146,7 @@ const styles = StyleSheet.create({
   priceTypeBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#475569',
+    color: c.textSecondary,
   },
   priceTypeBtnTextActive: {
     color: '#ffffff',
@@ -1120,44 +1156,46 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   searchInput: {
-    backgroundColor: '#fff',
+    color: c.text,
+    backgroundColor: c.surface,
     padding: 16,
     borderRadius: 8,
     fontSize: 16,
     borderWidth: 1,
-    borderColor: '#ddd',
+    borderColor: c.border,
   },
   productList: {
     paddingBottom: 20,
   },
   productCard: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     padding: 16,
     margin: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#eee',
+    borderColor: c.border,
     elevation: 2,
     minWidth: 120,
   },
   productName: {
+    color: c.text,
     fontSize: 16,
     fontWeight: 'bold',
     marginBottom: 8,
   },
   productPrice: {
     fontSize: 14,
-    color: '#2e7d32',
+    color: c.success,
     marginBottom: 4,
   },
   productStock: {
     fontSize: 12,
-    color: '#666',
+    color: c.textSecondary,
   },
   cartSection: {
-    backgroundColor: '#fff',
-    borderColor: '#ddd',
+    backgroundColor: c.surface,
+    borderColor: c.border,
     flexDirection: 'column',
   },
   cartHeader: {
@@ -1166,9 +1204,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 16,
     borderBottomWidth: 1,
-    borderColor: '#ddd',
+    borderColor: c.border,
   },
   cartTitle: {
+    color: c.text,
     fontSize: 18,
     fontWeight: 'bold',
   },
@@ -1178,12 +1217,12 @@ const styles = StyleSheet.create({
   actionBtn: {
     marginLeft: 8,
     padding: 8,
-    backgroundColor: '#eee',
+    backgroundColor: c.border,
     borderRadius: 4,
   },
   actionBtnText: {
     fontSize: 14,
-    color: '#333',
+    color: c.text,
   },
   cartList: {
     flex: 1,
@@ -1192,19 +1231,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     padding: 16,
     borderBottomWidth: 1,
-    borderColor: '#eee',
+    borderColor: c.border,
     alignItems: 'center',
   },
   cartItemInfo: {
     flex: 1,
   },
   cartItemName: {
+    color: c.text,
     fontSize: 16,
     fontWeight: '500',
   },
   cartItemPrice: {
     fontSize: 12,
-    color: '#666',
+    color: c.textSecondary,
     marginTop: 4,
   },
   cartItemControls: {
@@ -1213,7 +1253,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
   },
   qtyBtn: {
-    backgroundColor: '#eee',
+    backgroundColor: c.border,
     width: 32,
     height: 32,
     justifyContent: 'center',
@@ -1221,14 +1261,17 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   qtyBtnText: {
+    color: c.text,
     fontSize: 18,
     fontWeight: 'bold',
   },
   qtyText: {
+    color: c.text,
     marginHorizontal: 12,
     fontSize: 16,
   },
   cartItemTotal: {
+    color: c.text,
     fontSize: 16,
     fontWeight: 'bold',
     width: 80,
@@ -1237,8 +1280,8 @@ const styles = StyleSheet.create({
   totalsContainer: {
     padding: 16,
     borderTopWidth: 1,
-    borderColor: '#ddd',
-    backgroundColor: '#fafafa',
+    borderColor: c.border,
+    backgroundColor: c.background,
   },
   totalRow: {
     flexDirection: 'row',
@@ -1251,39 +1294,40 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
     paddingHorizontal: 6,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: c.border,
     borderRadius: 4,
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     textAlign: 'right',
     fontSize: 14,
-    color: '#333',
+    color: c.text,
   },
   totalLabel: {
     fontSize: 14,
-    color: '#666',
+    color: c.textSecondary,
   },
   totalValue: {
     fontSize: 14,
-    color: '#333',
+    color: c.text,
   },
   grandTotalRow: {
     marginTop: 8,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderColor: '#ddd',
+    borderColor: c.border,
   },
   grandTotalLabel: {
+    color: c.text,
     fontSize: 18,
     fontWeight: 'bold',
   },
   grandTotalValue: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#2e7d32',
+    color: c.success,
   },
   shortcutsContainer: {
     padding: 16,
-    backgroundColor: '#eee',
+    backgroundColor: c.border,
   },
   shortcutRow: {
     flexDirection: 'row',
@@ -1292,8 +1336,8 @@ const styles = StyleSheet.create({
   },
   shortcutText: {
     fontSize: 12,
-    color: '#555',
-    backgroundColor: '#ddd',
+    color: c.textSecondary,
+    backgroundColor: c.border,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 4,
@@ -1313,9 +1357,9 @@ const styles = StyleSheet.create({
   },
   mobileTabBar: {
     flexDirection: 'row',
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderBottomWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: c.border,
   },
   mobileTabBtn: {
     flex: 1,
@@ -1332,7 +1376,7 @@ const styles = StyleSheet.create({
   mobileTabBtnText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#64748B',
+    color: c.textSecondary,
   },
   mobileTabBtnTextActive: {
     color: '#2563EB',
@@ -1354,7 +1398,7 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   cartCountPill: {
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     borderRadius: 12,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -1377,24 +1421,24 @@ const styles = StyleSheet.create({
   backToProductsBtn: {
     paddingHorizontal: 10,
     paddingVertical: 4,
-    backgroundColor: '#EEF2F6',
+    backgroundColor: c.background,
     borderRadius: 6,
     marginRight: 4,
   },
   backToProductsBtnText: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#334155',
+    color: c.text,
   },
   posCustomerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: c.background,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: c.border,
     gap: 8,
   },
   posCustomerBarLeft: {
@@ -1407,7 +1451,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: c.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1417,16 +1461,16 @@ const styles = StyleSheet.create({
   posCustomerName: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1E293B',
+    color: c.text,
   },
   posCustomerSubText: {
     fontSize: 11,
-    color: '#64748B',
+    color: c.textSecondary,
   },
   posCustomerResetBtn: {
     padding: 6,
     borderRadius: 6,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: c.background,
   },
   posCustomerChangeBtn: {
     paddingHorizontal: 10,
@@ -1448,7 +1492,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   customerModalCard: {
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     borderRadius: 12,
     width: 480,
     maxHeight: '85%',
@@ -1461,12 +1505,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: c.border,
   },
   customerModalTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#0F172A',
+    color: c.text,
   },
   customerModalCloseBtn: {
     padding: 6,
@@ -1504,9 +1548,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   mobileSectionCard: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: c.background,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: c.border,
     borderRadius: 8,
     padding: 12,
     marginBottom: 14,
@@ -1514,22 +1558,22 @@ const styles = StyleSheet.create({
   sectionHeading: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#0F172A',
+    color: c.text,
   },
   sectionSubtitle: {
     fontSize: 11,
-    color: '#64748B',
+    color: c.textSecondary,
     marginBottom: 4,
   },
   modalInput: {
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: c.border,
     borderRadius: 6,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 13,
-    color: '#0F172A',
+    color: c.text,
   },
   modalErrorBanner: {
     flexDirection: 'row',
@@ -1560,9 +1604,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   existingSectionCard: {
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: c.border,
     borderRadius: 8,
     padding: 12,
     marginBottom: 14,
@@ -1574,16 +1618,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderColor: '#F1F5F9',
+    borderColor: c.border,
   },
   customerListItemName: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#1E293B',
+    color: c.text,
   },
   customerListItemPhone: {
     fontSize: 11,
-    color: '#64748B',
+    color: c.textSecondary,
     marginTop: 1,
   },
 });

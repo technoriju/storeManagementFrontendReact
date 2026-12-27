@@ -276,6 +276,7 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
       previousDue: order.previousDue !== undefined ? Number(order.previousDue) : undefined,
       advancePayment: order.advancePayment !== undefined ? Number(order.advancePayment) : undefined,
       showPreviousBalance: order.showPreviousBalance !== undefined ? Boolean(order.showPreviousBalance) : (Number(order.previousDue || 0) > 0 || Number(order.advancePayment || 0) > 0),
+      isInterState: Boolean(order.isInterState),
       items: itemsForPrint,
     };
 
@@ -331,6 +332,8 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
             paymentStatus: s.paymentStatus || 'Unpaid',
             biller: s.biller || 'Admin',
             items: s.items || [],
+            isInterState: s.isInterState,
+            warehouseId: s.warehouseId,
             previousDue: s.previousDue !== undefined ? Number(s.previousDue) : 0,
             advancePayment: s.advancePayment !== undefined ? Number(s.advancePayment) : 0,
             showPreviousBalance: s.showPreviousBalance !== undefined ? Boolean(s.showPreviousBalance) : (Number(s.previousDue || 0) > 0 || Number(s.advancePayment || 0) > 0),

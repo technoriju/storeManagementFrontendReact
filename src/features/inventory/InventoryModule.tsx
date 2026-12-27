@@ -19,9 +19,10 @@ export type InventoryScreenType =
 
 interface Props {
   initialScreen?: string;
+  onNavigateTab?: (tab: string) => void;
 }
 
-export const InventoryModule: React.FC<Props> = ({ initialScreen = 'manage_stock' }) => {
+export const InventoryModule: React.FC<Props> = ({ initialScreen = 'manage_stock', onNavigateTab }) => {
   const getResolvedScreen = (scr?: string): InventoryScreenType => {
     if (!scr) return 'manage_stock';
     if (scr === 'manage_stock' || scr === 'inventory' || scr === 'list') return 'manage_stock';
@@ -62,7 +63,7 @@ export const InventoryModule: React.FC<Props> = ({ initialScreen = 'manage_stock
         return <ManageStockScreen onNavigate={navigateTo} />;
       case 'transfer':
       case 'stock_transfer':
-        return <StockTransferScreen onNavigate={navigateTo} />;
+        return <StockTransferScreen onOpenWarehouses={() => onNavigateTab?.('settings_warehouses')} />;
       case 'low_stock':
       case 'low_stocks':
         return <ManageStockScreen key="low_stock" initialStatus="LOW_STOCK" onNavigate={navigateTo} />;

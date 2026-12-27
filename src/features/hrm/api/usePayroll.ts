@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { payrollRepository } from '../../../core/repositories/PayrollRepository';
 import { Payroll } from '../../../types/models';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { EXPENSES_QUERY_KEY } from '../../finance/api/useExpenses';
 
 export const PAYROLL_QUERY_KEY = ['hrm_payroll'];
 
@@ -77,6 +78,8 @@ export const useMarkPayrollPaid = () => {
       queryClient.setQueryData(PAYROLL_QUERY_KEY, (old: Payroll[] = []) =>
         old.map((p) => (p.id === updated.id ? updated : p))
       );
+      // The server enters the salary as an expense
+      queryClient.invalidateQueries({ queryKey: EXPENSES_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: PAYROLL_QUERY_KEY });
     },
   });
@@ -93,6 +96,7 @@ export const useDeletePayroll = () => {
       queryClient.setQueryData(PAYROLL_QUERY_KEY, (old: Payroll[] = []) =>
         old.filter((p) => p.id !== deletedId)
       );
+      queryClient.invalidateQueries({ queryKey: EXPENSES_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: PAYROLL_QUERY_KEY });
     },
   });

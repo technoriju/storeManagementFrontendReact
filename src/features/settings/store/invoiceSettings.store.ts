@@ -30,6 +30,8 @@ export interface InvoiceSettings {
   paperSize: PaperSize;
   taxDisplay: TaxDisplay;
   footerMessage: string;
+  /** Empty = the standard text of each paper size */
+  termsText: string;
   showSignature: boolean;
   showTerms: boolean;
   showBankDetails: boolean;
@@ -38,12 +40,51 @@ export interface InvoiceSettings {
   businessProfile: BusinessProfile;
 }
 
+/** GST rules of the shop */
+export interface GstSettings {
+  /** IGST on new bills for a party in another state */
+  igstEnabled: boolean;
+  /** Suggested for new products */
+  defaultRate: number;
+  pricesIncludeGst: boolean;
+  defaultHsn: string;
+}
+
+/** What the server keeps for every device */
+export interface SharedSettings {
+  business_profile: BusinessProfile;
+  invoice_settings: Pick<InvoiceSettings, (typeof BILL_FIELDS)[number]>;
+  gst_settings: GstSettings;
+  payment_accounts: Record<string, number>;
+}
+
 interface InvoiceSettingsState {
   settings: InvoiceSettings;
-  updateSetting: <K extends keyof InvoiceSettings>(key: K, value: InvoiceSettings[K]) => void;
-  updateBusinessProfile: (updates: Partial<BusinessProfile>) => void;
+  gst: GstSettings;
+  /** Bank or cash account of each payment method, e.g. {"CASH": 1} */
+  paymentAccounts: Record<string, number>;
+  /** Shared settings that were saved once, here or on another device */
+  savedKeys: string[];
+  /** Paper and colour: only this device, because printers differ */
+  updateSetting: (key: 'paperSize' | 'printColorMode' | 'defaultPreviewType', value: any) => void;
   setDefaultPreviewType: (type: DefaultPreviewType) => void;
+  /** "Save" on a settings page: this device and, through the sync queue, all others */
+  saveShared: <K extends keyof SharedSettings>(key: K, value: SharedSettings[K]) => Promise<void>;
+  applyShared: (key: keyof SharedSettings, value: any) => void;
 }
+
+const BILL_FIELDS = [
+  'taxDisplay',
+  'footerMessage',
+  'termsText',
+  'showSignature',
+  'showTerms',
+  'showBankDetails',
+  'showQrCode',
+] as const;
+
+export const billSettingsOf = (s: InvoiceSettings): SharedSettings['invoice_settings'] =>
+  Object.fromEntries(BILL_FIELDS.map((k) => [k, s[k]])) as any;
 
 const defaultBusinessProfile: BusinessProfile = {
   businessName: 'Tarama Enterprise',
@@ -73,6 +114,7 @@ const defaultSettings: InvoiceSettings = {
   paperSize: '140x210mm',
   taxDisplay: 'exclusive',
   footerMessage: 'Thank you for your business! Visit Again.',
+  termsText: '',
   showSignature: true,
   showTerms: true,
   showBankDetails: true,
@@ -81,10 +123,27 @@ const defaultSettings: InvoiceSettings = {
   businessProfile: defaultBusinessProfile,
 };
 
+const defaultGst: GstSettings = { igstEnabled: true, defaultRate: 0, pricesIncludeGst: false, defaultHsn: '' };
+
 export const useInvoiceSettingsStore = create<InvoiceSettingsState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       settings: defaultSettings,
+      gst: defaultGst,
+      paymentAccounts: {},
+      savedKeys: [],
+      saveShared: async (key, value) => {
+        get().applyShared(key, value);
+        await settingRepository.saveShared(key, value);
+      },
+      applyShared: (key, value) =>
+        set((state) => ({
+          savedKeys: [...new Set([...state.savedKeys, key])],
+          ...(key === 'business_profile' ? { settings: { ...state.settings, businessProfile: value } } : {}),
+          ...(key === 'invoice_settings' ? { settings: { ...state.settings, ...value } } : {}),
+          ...(key === 'gst_settings' ? { gst: { ...defaultGst, ...value } } : {}),
+          ...(key === 'payment_accounts' ? { paymentAccounts: value || {} } : {}),
+        })),
       updateSetting: (key, value) =>
         set((state) => {
           const newSettings: InvoiceSettings = {
@@ -118,16 +177,6 @@ export const useInvoiceSettingsStore = create<InvoiceSettingsState>()(
           }
           return { settings: newSettings };
         }),
-      updateBusinessProfile: (updates) =>
-        set((state) => ({
-          settings: {
-            ...state.settings,
-            businessProfile: {
-              ...state.settings.businessProfile,
-              ...updates,
-            },
-          },
-        })),
       setDefaultPreviewType: (type: DefaultPreviewType) => {
         let paperSize: PaperSize = '80mm';
         if (type === '140x210mm') {
@@ -152,9 +201,32 @@ export const useInvoiceSettingsStore = create<InvoiceSettingsState>()(
     {
       name: 'billing_invoice_settings',
       storage: createJSONStorage(() => AsyncStorage),
+      // Settings added in a newer version start with their default
+      merge: (saved: any, current) => ({
+        ...current,
+        ...saved,
+        settings: { ...current.settings, ...saved?.settings },
+        gst: { ...current.gst, ...saved?.gst },
+      }),
     }
   )
 );
+
+settingRepository.onShared = (key, value) => useInvoiceSettingsStore.getState().applyShared(key, value);
+
+/** State code of a GSTIN (its first two digits); null when it is not a GSTIN. Same rule as on the server. */
+export const gstStateCode = (gstin?: string | null): string | null => {
+  const g = String(gstin || '').trim().toUpperCase();
+  return /^\d{2}[A-Z]{5}\d{4}[A-Z][0-9A-Z]{3}$/.test(g) ? g.slice(0, 2) : null;
+};
+
+/** A new bill to this party carries IGST. Without a valid GSTIN the party counts as inside the state. */
+export const isInterStateParty = (partyGstin?: string | null): boolean => {
+  const { gst, settings } = useInvoiceSettingsStore.getState();
+  const own = gstStateCode(settings.businessProfile.gstin);
+  const party = gstStateCode(partyGstin);
+  return Boolean(gst.igstEnabled && own && party && own !== party);
+};
 
 export const initSettingsFromDb = async () => {
   try {

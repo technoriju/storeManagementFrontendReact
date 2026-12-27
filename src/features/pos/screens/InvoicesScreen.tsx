@@ -104,6 +104,8 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
             biller: s.biller || 'Admin',
             notes: s.notes,
             items: s.items || [],
+            isInterState: s.isInterState,
+            warehouseId: s.warehouseId,
             previousDue: Number(s.previousDue ?? (s as any).previous_due ?? (s as any).previousBalance ?? 0),
             advancePayment: Number(s.advancePayment ?? (s as any).advance_payment ?? 0),
             showPreviousBalance: s.showPreviousBalance !== undefined
@@ -270,6 +272,7 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
       advancePayment: invoice.advancePayment !== undefined ? Number(invoice.advancePayment) : undefined,
       showPreviousBalance: invoice.showPreviousBalance !== undefined ? Boolean(invoice.showPreviousBalance) : (Number(invoice.previousDue || 0) > 0 || Number(invoice.advancePayment || 0) > 0),
       paymentMethod: invoice.paymentMethod || 'Cash',
+      isInterState: Boolean(invoice.isInterState),
       items: itemsForPrint,
     };
 

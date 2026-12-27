@@ -7,6 +7,8 @@ import { useStockList } from '../api/useStock';
 import { AddStockModal } from '../components/AddStockModal';
 import { AdjustStockModal } from '../components/AdjustStockModal';
 import { StockHistoryModal } from '../components/StockHistoryModal';
+import { useWarehouses } from '../../settings/api/useMasters';
+import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { StockItem } from '../../../core/repositories/StockRepository';
 import { categoryRepository } from '../../../core/repositories/CategoryRepository';
 import { brandRepository } from '../../../core/repositories/BrandRepository';
@@ -18,6 +20,7 @@ import {
   Box,
   Layers,
   AlertTriangle,
+  Scale,
   TrendingDown,
   CircleDollarSign,
   Plus,
@@ -40,6 +43,9 @@ export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: 
   const [selectedBrand] = useState<number | undefined>(undefined);
   const [selectedStatus, setSelectedStatus] = useState<string | undefined>(initialStatus);
 
+  const [warehouseId, setWarehouseId] = useState<number | undefined>(undefined);
+  const { rows: warehouses } = useWarehouses();
+
   // Lookups
   const [, setCategories] = useState<{ id: number; name: string }[]>([]);
   const [, setBrands] = useState<{ id: number; name: string }[]>([]);
@@ -57,6 +63,7 @@ export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: 
     categoryId: selectedCategory,
     brandId: selectedBrand,
     status: selectedStatus,
+    warehouseId,
   });
 
   const stockItems = data?.items || [];
@@ -67,6 +74,7 @@ export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: 
     lowStockCount: 0,
     outOfStockCount: 0,
     inStockCount: 0,
+    belowZeroCount: 0,
   };
 
   useEffect(() => {
@@ -200,7 +208,7 @@ export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: 
     {
       key: 'currentStock',
       title: 'Stock Qty',
-      width: 110,
+      width: warehouses.length > 1 ? 170 : 110,
       render: (value: number, item: StockItem) => {
         const qty = Number(value || 0);
         const isOut = qty <= 0;
@@ -220,6 +228,9 @@ export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: 
             <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>
               {item.unit || 'pcs'}
             </Text>
+            {warehouses.length > 1 && !!item.belowZeroIn && (
+              <Text style={{ flex: 1, fontSize: 11, color: '#EF4444' }}>{item.belowZeroIn}</Text>
+            )}
           </View>
         );
       },
@@ -304,6 +315,14 @@ export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: 
   const filters = (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ maxWidth: '100%' }}>
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        {warehouses.length > 1 && (
+          <AppSelect
+            value={warehouseId || 0}
+            options={[{ label: 'All warehouses', value: 0 }, ...warehouses.map((w) => ({ label: w.name, value: w.id }))]}
+            onSelect={(id) => setWarehouseId(id || undefined)}
+            containerStyle={{ marginBottom: 0, width: 170 }}
+          />
+        )}
         {/* Status Pills */}
         <Pressable
           style={[
@@ -360,6 +379,22 @@ export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: 
             Out of Stock ({summary.outOfStockCount})
           </Text>
         </Pressable>
+
+        {summary.belowZeroCount > 0 && (
+          <Pressable
+            style={[
+              styles.filterPill,
+              selectedStatus === 'BELOW_ZERO'
+                ? { backgroundColor: '#EF4444', borderColor: '#EF4444' }
+                : { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }
+            ]}
+            onPress={() => setSelectedStatus(selectedStatus === 'BELOW_ZERO' ? undefined : 'BELOW_ZERO')}
+          >
+            <Text style={[styles.filterPillText, selectedStatus === 'BELOW_ZERO' ? { color: '#FFF' } : { color: '#EF4444' }]}>
+              Below 0 ({summary.belowZeroCount})
+            </Text>
+          </Pressable>
+        )}
       </View>
     </ScrollView>
   );
@@ -526,6 +561,25 @@ export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: 
           </View>
         </View>
 
+        {summary.belowZeroCount > 0 && (
+          // Sold more than was there, e.g. on two devices without internet
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Show products below 0"
+            onPress={() => setSelectedStatus(selectedStatus === 'BELOW_ZERO' ? undefined : 'BELOW_ZERO')}
+            style={[styles.kpiCard, isMobile && styles.kpiCardMobile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+            <View style={[styles.kpiIconBox, { backgroundColor: '#FEF2F2' }]}>
+              <Scale size={20} color="#EF4444" />
+            </View>
+            <View>
+              <Text style={styles.kpiLabel}>Below 0, please count</Text>
+              <Text style={[styles.kpiValue, { color: '#EF4444' }]}>
+                {summary.belowZeroCount}
+              </Text>
+            </View>
+          </Pressable>
+        )}
+
         {/* Total Valuation */}
         <View style={[styles.kpiCard, isMobile && styles.kpiCardMobile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
           <View style={[styles.kpiIconBox, { backgroundColor: '#F5F3FF' }]}>
@@ -561,6 +615,7 @@ export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: 
         visible={isAddStockVisible}
         onClose={() => setIsAddStockVisible(false)}
         preselectedProductId={activeProductId}
+        preselectedWarehouseId={warehouseId}
         onSuccess={() => refetch()}
       />
 
@@ -568,6 +623,7 @@ export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: 
         visible={isAdjustStockVisible}
         onClose={() => setIsAdjustStockVisible(false)}
         preselectedProductId={activeProductId}
+        preselectedWarehouseId={warehouseId}
         onSuccess={() => refetch()}
       />
 

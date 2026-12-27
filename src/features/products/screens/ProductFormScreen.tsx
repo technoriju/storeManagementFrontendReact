@@ -32,6 +32,9 @@ import { unitRepository } from '../../../core/repositories/UnitRepository';
 import { subUnitRepository } from '../../../core/repositories/SubUnitRepository';
 import { useSubCategoryStore } from '../../sub_category/store/subCategoryStore';
 import { useBrandStore } from '../../brands/store/brandStore';
+import { useInvoiceSettingsStore } from '../../settings/store/invoiceSettings.store';
+import { useTaxRates } from '../../settings/api/useMasters';
+import { isHsn } from '../../settings/screens/GstSettingsScreen';
 
 interface Props {
   productId?: string | number | null;
@@ -189,8 +192,15 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
   // Stock & Inventory
   const [quantity, setQuantity] = useState('0');
   const [quantityAlert, setQuantityAlert] = useState('5');
-  const [taxType, setTaxType] = useState('Inclusive');
-  const [tax, setTax] = useState('');
+  // A new product starts with the choices of Settings > GST
+  const gstDefaults = useInvoiceSettingsStore((s) => s.gst);
+  const { rows: taxRates } = useTaxRates();
+  const [taxType, setTaxType] = useState(productId || gstDefaults.pricesIncludeGst ? 'Inclusive' : 'Exclusive');
+  const [tax, setTax] = useState(productId ? '0' : String(Number(gstDefaults.defaultRate) || 0));
+  const [hsn, setHsn] = useState(productId ? '' : gstDefaults.defaultHsn);
+  const rateOptions = [...new Set([0, Number(tax) || 0, ...taxRates.filter((r) => r.status === 'ACTIVE').map((r) => Number(r.rate))])]
+    .sort((a, b) => a - b)
+    .map((rate) => ({ label: rate ? `${rate}%` : 'No GST (0%)', value: String(rate) }));
 
   const [isCategoryModalVisible, setCategoryModalVisible] = useState(false);
   const [isBrandModalVisible, setBrandModalVisible] = useState(false);
@@ -259,7 +269,8 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
       setDescription(prod.description || '');
 
       setTaxType(prod.isPriceInclusive || !Number(prod.gst) ? 'Inclusive' : 'Exclusive');
-      setTax(Number(prod.gst) ? String(Number(prod.gst)) : '');
+      setTax(String(Number(prod.gst) || 0));
+      setHsn(prod.hsn || prod.hsnCode || '');
       hasPopulatedRef.current = productId;
     };
 
@@ -687,6 +698,12 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
       return;
     }
 
+    if (hsn.trim() && !isHsn(hsn.trim())) {
+      setFormError('An HSN code has 4, 6 or 8 digits');
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
+
     setIsSaving(true);
     setFormError(null);
     try {
@@ -730,6 +747,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
         stockQuantity: stockQty,
         lowStockThreshold: quantityAlert.trim() === '' ? 5 : parseFloat(quantityAlert) || 0,
         gst: parseFloat(tax) || 0,
+        hsn: hsn.trim(),
         isPriceInclusive: taxType === 'Inclusive',
         createdAt: existingProduct?.createdAt || now,
         updatedAt: now,
@@ -1032,11 +1050,11 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
                   />
                 </FormGroup>
 
-                <FormGroup width={col3} label="Tax Type">
+                <FormGroup width={col3} label="Prices and GST">
                   <AppSelect 
                     options={[
-                      {label: 'Exclusive', value: 'Exclusive'}, 
-                      {label: 'Inclusive', value: 'Inclusive'}
+                      {label: 'GST is added to the price', value: 'Exclusive'}, 
+                      {label: 'Price includes GST', value: 'Inclusive'}
                     ]} 
                     placeholder="Select" 
                     value={taxType}
@@ -1046,12 +1064,22 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
                   />
                 </FormGroup>
                 
-                <FormGroup width={col3} label="Tax (%)">
-                  <AppInput 
-                    placeholder="e.g. 18" 
-                    keyboardType="numeric"
+                <FormGroup width={col3} label="GST rate">
+                  <AppSelect 
+                    options={rateOptions}
+                    placeholder="Select" 
                     value={tax}
-                    onChangeText={setTax}
+                    onSelect={setTax}
+                    containerStyle={{ marginBottom: 0 }} 
+                  />
+                </FormGroup>
+
+                <FormGroup width={col3} label="HSN code">
+                  <AppInput 
+                    placeholder="4, 6 or 8 digits" 
+                    keyboardType="number-pad"
+                    value={hsn}
+                    onChangeText={setHsn}
                     containerStyle={{ marginBottom: 0 }} 
                   />
                 </FormGroup>

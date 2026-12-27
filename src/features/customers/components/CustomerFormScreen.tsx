@@ -6,6 +6,7 @@ import { customerRepository } from '../../../core/repositories/CustomerRepositor
 import { useCustomerStore } from '../store/customerStore';
 import { CUSTOMER_QUERY_KEY } from '../api/useCustomer';
 import { Customer } from '../../../types/models';
+import { gstStateCode } from '../../settings/store/invoiceSettings.store';
 import { X } from 'lucide-react-native';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 
@@ -29,6 +30,7 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
   const [country, setCountry] = useState('');
   const [postalCode, setPostalCode] = useState('');
   const [gstin, setGstin] = useState('');
+  const [savedGstin, setSavedGstin] = useState('');
   const [isActive, setIsActive] = useState(true);
 
   const resetForm = () => {
@@ -42,6 +44,7 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
     setCountry('');
     setPostalCode('');
     setGstin('');
+    setSavedGstin('');
     setIsActive(true);
   };
 
@@ -64,6 +67,7 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
         setPhone(customer.phone || '');
         setAddress(customer.address || '');
         setGstin(customer.gstin || '');
+        setSavedGstin(customer.gstin || '');
         setIsActive(customer.status ? customer.status.toUpperCase() === 'ACTIVE' : true);
       }
     } catch (e) {
@@ -79,6 +83,11 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
   const handleSave = async () => {
     if (!firstName.trim()) {
       Alert.alert('First Name is required');
+      return;
+    }
+    // It decides between IGST and CGST + SGST on new bills
+    if (gstin.trim() && gstin !== savedGstin && !gstStateCode(gstin)) {
+      Alert.alert('GSTIN is not correct', 'A GSTIN has 15 characters and starts with the state code, e.g. 19ABCDE1234F1Z5');
       return;
     }
 
@@ -97,7 +106,7 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
             email,
             phone,
             address: fullAddress,
-            gstin,
+            gstin: gstin.trim().toUpperCase(),
             status: customerStatus,
             updatedAt: now,
             syncStatus: 'pending_update'
@@ -112,7 +121,7 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
           email,
           phone,
           address: fullAddress,
-          gstin,
+          gstin: gstin.trim().toUpperCase(),
           status: customerStatus,
           createdAt: now,
           updatedAt: now,

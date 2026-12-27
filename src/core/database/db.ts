@@ -846,6 +846,74 @@ export const initializeDatabase = () => {
       );
     `);
 
+    // Branches, warehouses and what each warehouse holds (as sent with the product list)
+    db.execute(`
+      CREATE TABLE IF NOT EXISTS branches (
+        id INTEGER PRIMARY KEY,
+        backendId INTEGER,
+        name TEXT NOT NULL,
+        code TEXT,
+        address TEXT,
+        phone TEXT,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL,
+        syncStatus TEXT DEFAULT 'synced'
+      );
+    `);
+    db.execute(`
+      CREATE TABLE IF NOT EXISTS warehouses (
+        id INTEGER PRIMARY KEY,
+        backendId INTEGER,
+        name TEXT NOT NULL,
+        code TEXT,
+        address TEXT,
+        branchId INTEGER,
+        branchName TEXT,
+        isDefault INTEGER DEFAULT 0,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL,
+        syncStatus TEXT DEFAULT 'synced'
+      );
+    `);
+    db.execute(`
+      CREATE TABLE IF NOT EXISTS warehouse_stock (
+        productId INTEGER NOT NULL,
+        warehouseId INTEGER NOT NULL,
+        quantity REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY (productId, warehouseId)
+      );
+    `);
+    // The lines of a transfer are only shown, so they are kept as JSON
+    db.execute(`
+      CREATE TABLE IF NOT EXISTS stock_transfers (
+        id INTEGER PRIMARY KEY,
+        backendId INTEGER,
+        fromWarehouseId INTEGER NOT NULL,
+        toWarehouseId INTEGER NOT NULL,
+        fromWarehouseName TEXT,
+        toWarehouseName TEXT,
+        transferDate TEXT NOT NULL,
+        notes TEXT,
+        items TEXT NOT NULL,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL,
+        syncStatus TEXT DEFAULT 'synced'
+      );
+    `);
+    db.execute(`
+      CREATE TABLE IF NOT EXISTS tax_rates (
+        id INTEGER PRIMARY KEY,
+        backendId INTEGER,
+        name TEXT NOT NULL,
+        rate REAL NOT NULL,
+        status TEXT DEFAULT 'ACTIVE',
+        productCount INTEGER DEFAULT 0,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL,
+        syncStatus TEXT DEFAULT 'synced'
+      );
+    `);
+
     // Columns added after the first release. Must run after the tables above exist, otherwise a new
     // installation misses them until its second start.
     for (const statement of [
@@ -944,6 +1012,25 @@ export const initializeDatabase = () => {
       'ALTER TABLE sub_categories ADD COLUMN status TEXT DEFAULT \'active\'',
       'ALTER TABLE sales ADD COLUMN cashReceived REAL',
       'ALTER TABLE purchases ADD COLUMN cashReceived REAL',
+      'ALTER TABLE sales ADD COLUMN isInterState INTEGER DEFAULT 0',
+      'ALTER TABLE sales ADD COLUMN warehouseId INTEGER',
+      'ALTER TABLE sales ADD COLUMN billAt TEXT',
+      'ALTER TABLE purchases ADD COLUMN isInterState INTEGER DEFAULT 0',
+      'ALTER TABLE purchases ADD COLUMN warehouseId INTEGER',
+      'ALTER TABLE purchases ADD COLUMN billAt TEXT',
+      'ALTER TABLE sale_items ADD COLUMN costAmount REAL',
+      'ALTER TABLE sale_items ADD COLUMN costEstimated INTEGER DEFAULT 0',
+      'ALTER TABLE payments ADD COLUMN paidAt TEXT',
+      'ALTER TABLE expenses ADD COLUMN paymentMethod TEXT',
+      'ALTER TABLE expenses ADD COLUMN userName TEXT',
+      'ALTER TABLE expenses ADD COLUMN payrollId INTEGER',
+      'ALTER TABLE incomes ADD COLUMN paymentMethod TEXT',
+      'ALTER TABLE incomes ADD COLUMN userName TEXT',
+      'ALTER TABLE quotations ADD COLUMN saleId INTEGER',
+      'ALTER TABLE purchase_orders ADD COLUMN purchaseId INTEGER',
+      'ALTER TABLE suppliers ADD COLUMN gstin TEXT',
+      'ALTER TABLE bank_accounts ADD COLUMN linkStartAt TEXT',
+      'ALTER TABLE bank_accounts ADD COLUMN linkStartBalance REAL',
     ]) {
       // Fails when the column is already there
       db.execute(statement).catch(() => undefined);

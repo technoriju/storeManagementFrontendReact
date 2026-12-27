@@ -20,6 +20,7 @@ export interface AppSelectProps {
   searchable?: boolean;
   clearable?: boolean;
   fullWidthDropdown?: boolean;
+  disabled?: boolean;
 }
 
 const computeDropdownLayout = (
@@ -82,7 +83,8 @@ export const AppSelect = ({
   isMulti = false,
   searchable = false,
   clearable = false,
-  fullWidthDropdown = false
+  fullWidthDropdown = false,
+  disabled = false
 }: AppSelectProps) => {
   const theme = useTheme();
   const [modalVisible, setModalVisible] = useState(false);
@@ -386,9 +388,11 @@ export const AppSelect = ({
             minHeight: 40,
             height: 'auto',
             paddingVertical: isMulti && hasValue ? 6 : 0,
+            opacity: disabled ? 0.6 : 1,
           }
         ]}
         onPress={openModal}
+        disabled={disabled}
         activeOpacity={0.7}
       >
         <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: 6, overflow: 'hidden' }}>
@@ -465,6 +469,8 @@ export const AppSelect = ({
           
           <View 
             style={[styles.dropdownContainer, {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
               left: dropdownLayout.left,
               width: dropdownLayout.width,
               ...(dropdownLayout.top !== undefined ? { top: dropdownLayout.top } : {}),
@@ -473,7 +479,7 @@ export const AppSelect = ({
             onStartShouldSetResponder={() => true}
           >
             {searchable && (
-              <View style={[styles.searchContainer, { borderBottomColor: theme.colors.border || '#f0f0f0' }]}>
+              <View style={[styles.searchContainer, { borderBottomColor: theme.colors.border, backgroundColor: theme.colors.background }]}>
                 <Search size={16} color={theme.colors.textSecondary} style={styles.searchIcon} />
                 <TextInput
                   ref={searchInputRef}
@@ -520,6 +526,7 @@ export const AppSelect = ({
                       nativeID={`${selectId}-opt-${index}`}
                       style={[
                         styles.optionItem, 
+                        { borderBottomColor: theme.colors.border },
                         isSelected && !isMulti && { backgroundColor: theme.colors.background || '#f9f9f9' },
                         isHighlighted && { backgroundColor: theme.colors.primary ? `${theme.colors.primary}18` : '#EBF5FF' }
                       ]} 

@@ -8,6 +8,7 @@ import { AddSalesReturnModal } from '../components/AddSalesReturnModal';
 import { useSalesReturns, useDeleteSaleReturn } from '../api/useSalesReturns';
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
+import { saleRepository } from '../../../core/repositories/SaleRepository';
 import { saleReturnRepository } from '../../../core/repositories/SaleReturnRepository';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../components/ReceiptPrintPreviewModal';
 import {
@@ -84,7 +85,9 @@ export const SalesReturnScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) 
   const handlePrintReturn = async (item: any) => {
     try {
       const full = (await saleReturnRepository.getById(item.id)) || item;
+      const sale = full.saleId ? await saleRepository.getById(Number(full.saleId)) : null;
       const receipt: ReceiptPrintData = {
+        isInterState: sale?.isInterState,
         invoiceNumber: full.returnNumber,
         reference: full.saleInvoiceNumber ? `Invoice: ${full.saleInvoiceNumber}` : undefined,
         date: full.date,

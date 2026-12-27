@@ -53,15 +53,15 @@ export class ExpenseRepository extends BaseRepository<Expense> {
   }
 
   protected getInsertColumns(): string {
-    return 'id, backendId, category, amount, date, description, reference, createdAt, updatedAt, deletedAt, syncStatus';
+    return 'id, backendId, category, amount, date, description, reference, paymentMethod, userName, payrollId, createdAt, updatedAt, deletedAt, syncStatus';
   }
 
   protected getInsertPlaceholders(): string {
-    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
   }
 
   protected getUpdateSet(): string {
-    return 'backendId = ?, category = ?, amount = ?, date = ?, description = ?, reference = ?, createdAt = ?, updatedAt = ?, deletedAt = ?, syncStatus = ?';
+    return 'backendId = ?, category = ?, amount = ?, date = ?, description = ?, reference = ?, paymentMethod = ?, userName = ?, payrollId = ?, createdAt = ?, updatedAt = ?, deletedAt = ?, syncStatus = ?';
   }
 
   protected toRow(entity: Expense): any[] {
@@ -73,6 +73,9 @@ export class ExpenseRepository extends BaseRepository<Expense> {
       entity.date || getLocalDateString(),
       entity.description || null,
       entity.reference || null,
+      entity.paymentMethod || null,
+      entity.userName || null,
+      entity.payrollId || null,
       entity.createdAt || new Date().toISOString(),
       entity.updatedAt || new Date().toISOString(),
       entity.deletedAt || null,
@@ -89,6 +92,9 @@ export class ExpenseRepository extends BaseRepository<Expense> {
       date: row.date,
       description: row.description,
       reference: row.reference,
+      paymentMethod: row.paymentMethod || undefined,
+      userName: row.userName || undefined,
+      payrollId: row.payrollId || undefined,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       deletedAt: row.deletedAt,
@@ -98,7 +104,7 @@ export class ExpenseRepository extends BaseRepository<Expense> {
 
   protected async syncWithApi(entity: Expense, operation: 'insert' | 'update' | 'delete'): Promise<void> {
     try {
-      const { syncStatus, id, backendId, createdAt, updatedAt, deletedAt, date, ...rest } = entity as any;
+      const { syncStatus, id, backendId, createdAt, updatedAt, deletedAt, date, userName, payrollId, ...rest } = entity as any;
       const apiPayload = {
         ...rest,
         amount: Number(entity.amount),
@@ -141,9 +147,7 @@ export class ExpenseRepository extends BaseRepository<Expense> {
       }
     } catch (error: any) {
       const responseStatus = error?.response?.status ?? error?.statusCode;
-      if (operation === 'delete' && responseStatus >= 400 && responseStatus < 500) {
-        return;
-      }
+      if (operation === 'delete' && responseStatus === 404) return;
       console.error(`Failed to sync expense ${entity.id}:`, error);
       throw error;
     }
@@ -196,6 +200,9 @@ export class ExpenseRepository extends BaseRepository<Expense> {
           date: dateStr,
           description: item.description || null,
           reference: item.reference || null,
+          paymentMethod: item.paymentMethod || undefined,
+          userName: item.user?.fullName || item.user?.username || undefined,
+          payrollId: item.payrollId || undefined,
           createdAt: item.createdAt || new Date().toISOString(),
           updatedAt: item.updatedAt || new Date().toISOString(),
           deletedAt: item.deletedAt || null,

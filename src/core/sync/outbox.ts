@@ -76,6 +76,21 @@ const REFERENCES: Record<string, { fields: string[]; columns: Array<[table: stri
       ['money_transfers', 'toAccountId'],
     ],
   },
+  branches: { fields: ['branchId'], columns: [['warehouses', 'branchId']] },
+  warehouses: {
+    fields: ['warehouseId', 'fromWarehouseId', 'toWarehouseId'],
+    columns: [
+      ['sales', 'warehouseId'],
+      ['purchases', 'warehouseId'],
+      ['stock_transfers', 'fromWarehouseId'],
+      ['stock_transfers', 'toWarehouseId'],
+      ['warehouse_stock', 'warehouseId'],
+    ],
+  },
+  quotations: { fields: ['quotationId'], columns: [] },
+  purchase_orders: { fields: ['purchaseOrderId'], columns: [] },
+  sales: { fields: [], columns: [['quotations', 'saleId']] },
+  purchases: { fields: [], columns: [['purchase_orders', 'purchaseId']] },
 };
 
 /** Never sent, or refused. After a lost answer the server can have the record all the same. */
@@ -274,11 +289,11 @@ export const outboxRepo = {
     );
   },
   
-  /** A bill, return or stock adjustment is still on its way to the server (refused ones do not count). */
+  /** A bill, return, stock adjustment or transfer is still on its way to the server (refused ones do not count). */
   hasUnsentStockChange: async (): Promise<boolean> => {
     const res = await db.execute(
       `SELECT COUNT(*) as count FROM outbox
-       WHERE entityType IN ('sales', 'purchases', 'sale_returns', 'purchase_returns', 'stock_adjustments') AND retryCount < ?`,
+       WHERE entityType IN ('sales', 'purchases', 'sale_returns', 'purchase_returns', 'stock_adjustments', 'stock_transfers') AND retryCount < ?`,
       [MAX_TOTAL_ATTEMPTS]
     );
     return Number(res.rows?.[0]?.count || 0) > 0;

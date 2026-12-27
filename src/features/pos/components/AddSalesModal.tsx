@@ -19,6 +19,10 @@ import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
+import { WarehouseSelect } from '../../../shared/components/forms/WarehouseSelect';
+import { documentAsBill } from '../../../shared/utils/convertDocument';
+import { useWarehouses } from '../../settings/api/useMasters';
+import { getWarehouseStock } from '../../../core/repositories/warehouseStock';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { ProductSearchSelect } from '../../../shared/components/inputs/ProductSearchSelect';
 import {
@@ -36,7 +40,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useCustomers, useAddCustomer, CUSTOMER_QUERY_KEY } from '../../customers/api/useCustomer';
 import { useCustomerStore } from '../../customers/store/customerStore';
-import { Customer } from '../../../types/models';
+import { Customer, Quotation, Sale } from '../../../types/models';
 import { saleRepository } from '../../../core/repositories/SaleRepository';
 import { customerRepository } from '../../../core/repositories/CustomerRepository';
 import { productRepository } from '../../../core/repositories/ProductRepository';
@@ -81,9 +85,11 @@ interface Props {
   visible: boolean;
   onClose: () => void;
   editSaleId?: number | string | null;
+  /** The new bill starts with these lines; saving marks the quotation as billed */
+  fromQuotation?: Quotation | null;
 }
 
-export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId }) => {
+export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, fromQuotation }) => {
   // Changing a party's previous balance needs 'customers:adjust_balance'; the server rejects it otherwise (audit SAL-02)
   const { can } = usePermissions();
   const canAdjustBalance = can('customers:adjust_balance');
@@ -108,6 +114,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   // Form State
   const [customerId, setCustomerId] = useState<string>('');
   const [supplierId, setSupplierId] = useState<string>('');
+  const [warehouseId, setWarehouseId] = useState<number | undefined>(undefined);
+  const { rows: warehouses } = useWarehouses();
   const [date, setDate] = useState<string>(() => getLocalDateString());
   const [reference, setReference] = useState<string>(() => generateBillNumber('SL'));
   const [status, setStatus] = useState<'Completed' | 'Pending' | 'Ordered'>('Completed');
@@ -134,7 +142,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   const [newProductWholesalePrice, setNewProductWholesalePrice] = useState<string>('');
   const [newProductPurchasePrice, setNewProductPurchasePrice] = useState<string>('');
   const [newProductUnitId, setNewProductUnitId] = useState<string>('');
-  const [newProductStock, setNewProductStock] = useState<string>('10');
+  const [newProductStock, setNewProductStock] = useState<string>('0');
   const [productModalError, setProductModalError] = useState<string | null>(null);
   const [isSavingProduct, setIsSavingProduct] = useState<boolean>(false);
 
@@ -146,6 +154,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   const [unpaidInvoicesCount, setUnpaidInvoicesCount] = useState<number>(0);
   const [isLoadingBalance, setIsLoadingBalance] = useState<boolean>(false);
   const loadedEditCustomerRef = useRef<string | null>(null);
+  const loadedWarehouseRef = useRef<number | undefined>(undefined);
   // Balance shown on the bill being edited, to put back when its own customer is selected again
   const loadedEditBalanceRef = useRef<{ show: boolean; type: 'due' | 'advance'; amount: string; raw: number } | null>(null);
   // Received for the edited bill through the Payments screen
@@ -217,18 +226,23 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       setNewProductWholesalePrice('');
       setNewProductPurchasePrice('');
       setNewProductUnitId('');
-      setNewProductStock('10');
+      setNewProductStock('0');
       setProductModalError(null);
 
       editReleasedLinesRef.current = [];
       setOtherReceipts(0);
       setBalanceChangePrompt(null);
-      if (editSaleId) {
+      if (editSaleId || fromQuotation) {
         const numericId = Number(editSaleId);
         (async () => {
           try {
             let existingSale: any = null;
             let existingItems: any[] = [];
+            if (fromQuotation) {
+              const filled = documentAsBill(fromQuotation, useProductStore.getState().products);
+              existingSale = filled.bill;
+              existingItems = filled.items;
+            }
             if (/^\d+$/.test(String(editSaleId)) && numericId > 0 && numericId < 1000000000000) {
               try {
                 existingSale = await saleRepository.fetchByIdFromApi(numericId);
@@ -242,7 +256,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
             if (!existingSale) {
               existingSale = await saleRepository.getById(numericId);
             }
-            if (!existingItems || existingItems.length === 0) {
+            if (!fromQuotation && (!existingItems || existingItems.length === 0)) {
               existingItems = await saleRepository.getItemsForSale(numericId);
             }
             if ((!existingItems || existingItems.length === 0) && existingSale?.items && existingSale.items.length > 0) {
@@ -254,12 +268,14 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
               loadedEditCustomerRef.current = custIdStr || 'walkin';
               setCustomerId(custIdStr);
               setSupplierId(existingSale.supplierId ? String(existingSale.supplierId) : '');
-              setDate(existingSale.date ? getLocalDateString(existingSale.date) : getLocalDateString());
-              setReference(existingSale.reference || existingSale.invoiceNumber || `SL-${numericId}`);
-              setStatus((existingSale.status as any) || 'Completed');
+              setWarehouseId(existingSale.warehouseId);
+              loadedWarehouseRef.current = existingSale.warehouseId;
+              setDate(existingSale.date && !fromQuotation ? getLocalDateString(existingSale.date) : getLocalDateString());
+              setReference(fromQuotation ? generateBillNumber('SL') : existingSale.reference || existingSale.invoiceNumber || `SL-${numericId}`);
+              setStatus(fromQuotation ? 'Completed' : (existingSale.status as any) || 'Completed');
               const oldStatus = String(existingSale.status || 'Completed').toUpperCase();
               editReleasedLinesRef.current =
-                oldStatus === 'COMPLETED' ? (existingItems || []).map((it: any) => ({
+                !fromQuotation && oldStatus === 'COMPLETED' ? (existingItems || []).map((it: any) => ({
                   productId: it.productId,
                   quantity: it.quantity,
                   unitType: it.unitType || 'base',
@@ -433,6 +449,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         setItems([]);
         setCustomerId('');
         setSupplierId('');
+        setWarehouseId(undefined);
         setStatus('Completed');
         setOrderTax('0');
         setOrderDiscount('0');
@@ -446,7 +463,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         setUnpaidInvoicesCount(0);
       }
     }
-  }, [visible, editSaleId, fetchProducts]);
+  }, [visible, editSaleId, fromQuotation, fetchProducts]);
 
   // Handle Wholesale vs Retail Price Type Switching
   const handlePriceTypeChange = (newType: PriceType) => {
@@ -601,7 +618,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       setNewProductWholesalePrice('');
       setNewProductPurchasePrice('');
       setNewProductUnitId('');
-      setNewProductStock('10');
+      setNewProductStock('0');
       setProductModalError(null);
       setShowAddProductModal(false);
     } catch (err: any) {
@@ -973,6 +990,9 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
 
     // More than the local stock (SAL-09); only completed sales take stock
     if (opts?.confirmedOversell !== true && status === 'Completed') {
+      // With several warehouses the goods must lie in the chosen one
+      const warehouse = warehouses.find((w) => w.id === warehouseId) || warehouses.find((w) => w.isDefault) || warehouses[0];
+      const inWarehouse = warehouses.length > 1 ? await getWarehouseStock(warehouse.id) : null;
       const shortages = findOversold(
         calculatedItems.map((item) => ({
           productId: item.productId,
@@ -982,8 +1002,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
           conversionRate: item.conversionRate,
           baseUnitName: item.baseUnitName,
         })),
-        (id) => products.find((p) => Number(p.id) === id)?.stockQuantity,
-        editSaleId ? editReleasedLinesRef.current : [],
+        (id) => (inWarehouse ? inWarehouse[id] || 0 : products.find((p) => Number(p.id) === id)?.stockQuantity),
+        editSaleId && warehouseId === loadedWarehouseRef.current ? editReleasedLinesRef.current : [],
       );
       if (shortages.length > 0) {
         setOversellPrompt({ lines: describeShortages(shortages), allowed: can(OVERSELL_PERMISSION) });
@@ -1055,6 +1075,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         customerName: isWalkIn ? 'Walk-in Customer' : (custName || 'Walk-in Customer'),
         supplierId: supplierId ? Number(supplierId) : undefined,
         supplierName: selectedSupplier?.name || undefined,
+        warehouseId,
+        quotationId: editSaleId ? undefined : fromQuotation?.id,
         date: date || getLocalDateString(),
         subtotal: itemsSubtotal,
         discount: totalDiscount,
@@ -1105,17 +1127,19 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         };
       });
 
+      let savedSale: Sale;
       if (editSaleId) {
-        await updateSaleMutation.mutateAsync({
+        savedSale = await updateSaleMutation.mutateAsync({
           id: Number(editSaleId),
           sale: salePayload,
           items: itemsPayload,
         });
       } else {
-        await createSaleMutation.mutateAsync({
+        savedSale = await createSaleMutation.mutateAsync({
           sale: salePayload,
           items: itemsPayload,
         });
+        if (fromQuotation) void queryClient.invalidateQueries({ queryKey: ['quotations'] });
       }
 
       const customerObj =
@@ -1132,6 +1156,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         customerAddress: customerObj?.address || '',
         customerGstin: customerObj?.gstin || '',
         customerType: priceType, // 'wholesale' | 'retail' based on user selection
+        isInterState: savedSale.isInterState,
         biller,
         subtotal: itemsSubtotal,
         discount: totalDiscount,
@@ -1155,6 +1180,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
             productId: item.productId,
             productName: item.productName,
             sku: item.sku,
+            hsn: prod?.hsn,
             brand: validBrand,
             brandName: validBrand,
             subUnit: validSubUnit,
@@ -1218,7 +1244,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <ShoppingCart size={20} color="#F97316" />
               <Text style={{ color: theme.colors.text, fontSize: 18, fontWeight: '700' }}>
-                {editSaleId ? 'Edit Sales' : 'Add Sales'}
+                {editSaleId ? 'Edit Sales' : fromQuotation ? `Sale from ${fromQuotation.quotationNumber}` : 'Add Sales'}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -1281,6 +1307,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                     <Calendar size={18} color={theme.colors.textSecondary} />
                   </View>
                 </View>
+
+                <WarehouseSelect value={warehouseId} onSelect={setWarehouseId} containerStyle={{ flex: 1 }} />
 
                 {/* Supplier */}
                 <View style={{ flex: 1 }}>
@@ -1519,7 +1547,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                     setNewProductWholesalePrice('');
                     setNewProductPurchasePrice('');
                     setNewProductUnitId(unitList.length > 0 ? String(unitList[0].id) : '');
-                    setNewProductStock('10');
+                    setNewProductStock('0');
                     setProductModalError(null);
                     setShowAddProductModal(true);
                   }}

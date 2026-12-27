@@ -52,15 +52,15 @@ export class BankAccountRepository extends BaseRepository<BankAccount> {
   }
 
   protected getInsertColumns(): string {
-    return 'id, backendId, accountName, accountNumber, bankName, branchName, ifscCode, accountType, openingBalance, currentBalance, status, createdAt, updatedAt, deletedAt, syncStatus';
+    return 'id, backendId, accountName, accountNumber, bankName, branchName, ifscCode, accountType, openingBalance, currentBalance, linkStartAt, linkStartBalance, status, createdAt, updatedAt, deletedAt, syncStatus';
   }
 
   protected getInsertPlaceholders(): string {
-    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
   }
 
   protected getUpdateSet(): string {
-    return 'backendId = ?, accountName = ?, accountNumber = ?, bankName = ?, branchName = ?, ifscCode = ?, accountType = ?, openingBalance = ?, currentBalance = ?, status = ?, createdAt = ?, updatedAt = ?, deletedAt = ?, syncStatus = ?';
+    return 'backendId = ?, accountName = ?, accountNumber = ?, bankName = ?, branchName = ?, ifscCode = ?, accountType = ?, openingBalance = ?, currentBalance = ?, linkStartAt = ?, linkStartBalance = ?, status = ?, createdAt = ?, updatedAt = ?, deletedAt = ?, syncStatus = ?';
   }
 
   protected toRow(entity: BankAccount): any[] {
@@ -74,7 +74,9 @@ export class BankAccountRepository extends BaseRepository<BankAccount> {
       entity.ifscCode || null,
       entity.accountType || 'BANK',
       Number(entity.openingBalance || 0),
-      Number(entity.currentBalance || entity.openingBalance || 0),
+      Number(entity.currentBalance ?? entity.openingBalance ?? 0),
+      entity.linkStartAt || null,
+      entity.linkStartBalance ?? null,
       entity.status || 'ACTIVE',
       entity.createdAt || new Date().toISOString(),
       entity.updatedAt || new Date().toISOString(),
@@ -95,6 +97,8 @@ export class BankAccountRepository extends BaseRepository<BankAccount> {
       accountType: row.accountType,
       openingBalance: Number(row.openingBalance || 0),
       currentBalance: Number(row.currentBalance || 0),
+      linkStartAt: row.linkStartAt || null,
+      linkStartBalance: row.linkStartBalance ?? null,
       status: row.status,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -105,7 +109,7 @@ export class BankAccountRepository extends BaseRepository<BankAccount> {
 
   protected async syncWithApi(entity: BankAccount, operation: 'insert' | 'update' | 'delete'): Promise<void> {
     try {
-      const { syncStatus, id, backendId, createdAt, updatedAt, deletedAt, ...apiPayload } = entity as any;
+      const { syncStatus, id, backendId, createdAt, updatedAt, deletedAt, linkStartAt, linkStartBalance, ...apiPayload } = entity as any;
       let syncSuccess = false;
 
       if (operation === 'insert') {
@@ -139,9 +143,7 @@ export class BankAccountRepository extends BaseRepository<BankAccount> {
       }
     } catch (error: any) {
       const responseStatus = error?.response?.status ?? error?.statusCode;
-      if (operation === 'delete' && responseStatus >= 400 && responseStatus < 500) {
-        return;
-      }
+      if (operation === 'delete' && responseStatus === 404) return;
       console.error(`Failed to sync bank account ${entity.id}:`, error);
       throw error;
     }
@@ -193,7 +195,9 @@ export class BankAccountRepository extends BaseRepository<BankAccount> {
           ifscCode: item.ifscCode || null,
           accountType: item.accountType || 'BANK',
           openingBalance: Number(item.openingBalance || 0),
-          currentBalance: Number(item.currentBalance || item.openingBalance || 0),
+          currentBalance: Number(item.currentBalance ?? item.openingBalance ?? 0),
+          linkStartAt: item.linkStartAt || null,
+          linkStartBalance: item.linkStartBalance === null || item.linkStartBalance === undefined ? null : Number(item.linkStartBalance),
           status: item.status || 'ACTIVE',
           createdAt: item.createdAt || new Date().toISOString(),
           updatedAt: item.updatedAt || new Date().toISOString(),

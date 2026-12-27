@@ -16,6 +16,7 @@ import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
+import { PaymentMethodSelect, methodLabel } from '../../../shared/components/forms/PaymentMethodSelect';
 import { Expense } from '../../../types/models';
 import {
   RefreshCw,
@@ -66,6 +67,7 @@ export const ExpenseListScreen = () => {
   const [category, setCategory] = useState('');
   const [date, setDate] = useState('');
   const [reference, setReference] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('');
   const [description, setDescription] = useState('');
   const [formError, setFormError] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
@@ -129,6 +131,7 @@ export const ExpenseListScreen = () => {
     setCategory(categories[0]?.name || 'Rent & Lease');
     setDate(getLocalDateString());
     setReference('');
+    setPaymentMethod('CASH');
     setDescription('');
     setFormError('');
     setIsModalVisible(true);
@@ -140,6 +143,7 @@ export const ExpenseListScreen = () => {
     setCategory(exp.category || (categories[0]?.name || 'General'));
     setDate(exp.date ? String(exp.date).slice(0, 10) : getLocalDateString());
     setReference(exp.reference || '');
+    setPaymentMethod(exp.paymentMethod || '');
     setDescription(exp.description || '');
     setFormError('');
     setIsModalVisible(true);
@@ -170,6 +174,7 @@ export const ExpenseListScreen = () => {
             category: category.trim(),
             date: date || getLocalDateString(),
             reference: reference.trim() || undefined,
+            paymentMethod: paymentMethod || undefined,
             description: description.trim() || undefined,
           },
         });
@@ -179,6 +184,7 @@ export const ExpenseListScreen = () => {
           category: category.trim(),
           date: date || getLocalDateString(),
           reference: reference.trim() || undefined,
+          paymentMethod: paymentMethod || undefined,
           description: description.trim() || undefined,
         });
       }
@@ -443,6 +449,8 @@ export const ExpenseListScreen = () => {
               >
                 <Eye size={actionIconSize} color={theme.colors.textSecondary} />
               </Pressable>
+              {/* A salary is changed on its slip (HRM > Payroll) */}
+              {!item.payrollId && (<>
               <Pressable
                 style={[styles.actionBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]}
                 onPress={() => handleOpenEdit(item)}
@@ -455,6 +463,7 @@ export const ExpenseListScreen = () => {
               >
                 <Trash2 size={actionIconSize} color="#DC2626" />
               </Pressable>
+              </>)}
             </View>
           )}
         />
@@ -520,6 +529,8 @@ export const ExpenseListScreen = () => {
             />
           </View>
 
+          <PaymentMethodSelect label="Paid by" value={paymentMethod} onSelect={setPaymentMethod} />
+
           <AppInput
             label="Expense Date (YYYY-MM-DD) *"
             placeholder="YYYY-MM-DD"
@@ -579,6 +590,10 @@ export const ExpenseListScreen = () => {
               <Text style={[styles.detailVal, { color: theme.colors.text }]}>
                 {selectedExpense.date ? new Date(selectedExpense.date).toLocaleDateString('en-IN') : '-'}
               </Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Paid by</Text>
+              <Text style={[styles.detailVal, { color: theme.colors.text }]}>{methodLabel(selectedExpense.paymentMethod) || 'Not given'}</Text>
             </View>
             <View style={styles.detailRow}>
               <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Reference</Text>
