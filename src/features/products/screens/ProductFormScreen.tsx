@@ -12,15 +12,10 @@ import { AddCategoryModal } from '../components/AddCategoryModal';
 import { AddBrandModal } from '../components/AddBrandModal';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
-import { AppRadio } from '../../../shared/components/forms/AppRadio';
-import { AppCheckbox } from '../../../shared/components/forms/AppCheckbox';
 import {
   Info,
   ChevronDown,
-  Image as ImageIcon,
   Plus,
-  Trash2,
-  Minus,
   LayoutGrid,
   ArrowLeft,
   Tag,
@@ -125,9 +120,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
 
   // Basic Information
   const [productName, setProductName] = useState('');
-  const [slug, setSlug] = useState('');
   const [sku, setSku] = useState('');
-  const [barcodeSymbology, setBarcodeSymbology] = useState('CODE128');
   const [itemBarcode, setItemBarcode] = useState('');
   const [description, setDescription] = useState('');
 
@@ -192,27 +185,18 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
   selectedSubUnitRef.current = selectedSubUnit;
 
   const [conversionRate, setConversionRate] = useState<string>('1');
-  const [hasMultipleUnits, setHasMultipleUnits] = useState(false);
-  const [subUnits, setSubUnits] = useState<{ id: number; unit: string; value: string }[]>([]);
 
   // Stock & Inventory
-  const [productType, setProductType] = useState<'single' | 'variable'>('single');
   const [quantity, setQuantity] = useState('0');
   const [quantityAlert, setQuantityAlert] = useState('5');
   const [taxType, setTaxType] = useState('Inclusive');
   const [tax, setTax] = useState('');
-  const [discountType, setDiscountType] = useState('Percentage');
-  const [discountValue, setDiscountValue] = useState('');
 
   const [isCategoryModalVisible, setCategoryModalVisible] = useState(false);
   const [isBrandModalVisible, setBrandModalVisible] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const scrollViewRef = React.useRef<any>(null);
-
-  const [variants, setVariants] = useState([
-    { id: Math.floor(Math.random() * -1000000000), variation: 'color', value: 'red', sku: '1234', qty: 2, price: '50000' }
-  ]);
 
   const hasPopulatedRef = React.useRef<string | number | null>(null);
 
@@ -226,7 +210,6 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
 
     const populateForm = (prod: any) => {
       setProductName(prod.name || '');
-      setSlug((prod.name || '').toLowerCase().replace(/\s+/g, '-'));
       setSku(prod.sku || prod.productCode || '');
       setPurchasePrice(
         prod.purchasePrice !== undefined && prod.purchasePrice !== null ? String(prod.purchasePrice) :
@@ -275,16 +258,8 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
       setItemBarcode(prod.barcode || prod.itemBarcode || '');
       setDescription(prod.description || '');
 
-      if (prod.taxType) {
-        setTaxType(prod.taxType === 'GST' || prod.taxType === 'Inclusive' ? 'Inclusive' : 'Exclusive');
-      } else if (prod.isPriceInclusive !== undefined) {
-        setTaxType(prod.isPriceInclusive ? 'Inclusive' : 'Exclusive');
-      }
-      if (prod.gst !== undefined && prod.gst !== null) {
-        setTax(String(prod.gst));
-      } else if (prod.tax !== undefined && prod.tax !== null) {
-        setTax(String(prod.tax));
-      }
+      setTaxType(prod.isPriceInclusive || !Number(prod.gst) ? 'Inclusive' : 'Exclusive');
+      setTax(Number(prod.gst) ? String(Number(prod.gst)) : '');
       hasPopulatedRef.current = productId;
     };
 
@@ -655,47 +630,6 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
     }
   };
 
-  // Multiple subunits table handlers
-  const handleAddSubUnit = () => {
-    setSubUnits([
-      ...subUnits,
-      { id: Math.floor(Math.random() * -1000000000), unit: '', value: '1' }
-    ]);
-  };
-
-  const handleRemoveSubUnit = (id: number) => {
-    setSubUnits(subUnits.filter(u => u.id !== id));
-  };
-
-  const handleUpdateSubUnit = (id: number, field: string, val: any) => {
-    setSubUnits(subUnits.map(u => {
-      if (u.id === id) {
-        const updated = { ...u, [field]: val };
-        if (field === 'unit') {
-          const match = rawSubUnits.find(s => String(s.id) === String(val) || String(s.backendId) === String(val));
-          if (match && match.multiplier) {
-            updated.value = String(match.multiplier);
-          }
-        }
-        return updated;
-      }
-      return u;
-    }));
-  };
-
-  // Variant handlers
-  const handleAddVariant = () => {
-    setVariants([...variants, { id: Math.floor(Math.random() * -1000000000), variation: '', value: '', sku: '', qty: 1, price: '' }]);
-  };
-
-  const handleRemoveVariant = (id: number) => {
-    setVariants(variants.filter(v => v.id !== id));
-  };
-
-  const handleUpdateVariant = (id: number, field: string, val: any) => {
-    setVariants(variants.map(v => v.id === id ? { ...v, [field]: val } : v));
-  };
-
   // The product's unit is not in the list (deleted unit): keep showing its name, not its id
   const unitSelectOptions = useMemo(() => {
     if (!selectedUnit || units.some(u => String(u.value) === String(selectedUnit))) return units;
@@ -794,7 +728,9 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
         conversionRate: cRate,
         openingStock: stockQty,
         stockQuantity: stockQty,
-        lowStockThreshold: parseFloat(quantityAlert) || 5,
+        lowStockThreshold: quantityAlert.trim() === '' ? 5 : parseFloat(quantityAlert) || 0,
+        gst: parseFloat(tax) || 0,
+        isPriceInclusive: taxType === 'Inclusive',
         createdAt: existingProduct?.createdAt || now,
         updatedAt: now,
         syncStatus: 'pending'
@@ -847,21 +783,7 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
               <AppInput 
                 placeholder="e.g. Basmati Rice" 
                 value={productName}
-                onChangeText={(val: string) => {
-                  setProductName(val);
-                  if (!slug || slug === productName.toLowerCase().replace(/\s+/g, '-')) {
-                    setSlug(val.toLowerCase().replace(/\s+/g, '-'));
-                  }
-                }}
-                containerStyle={{ marginBottom: 0 }} 
-              />
-            </FormGroup>
-
-            <FormGroup width={col2} label="Slug">
-              <AppInput 
-                placeholder="e.g. basmati-rice" 
-                value={slug}
-                onChangeText={setSlug}
+                onChangeText={setProductName}
                 containerStyle={{ marginBottom: 0 }} 
               />
             </FormGroup>
@@ -937,21 +859,6 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
               />
             </FormGroup>
 
-            <FormGroup width={col2} label="Barcode Symbology">
-              <AppSelect 
-                options={[
-                  {label: 'CODE128', value: 'CODE128'}, 
-                  {label: 'EAN13', value: 'EAN13'},
-                  {label: 'UPC', value: 'UPC'}
-                ]} 
-                placeholder="Select" 
-                value={barcodeSymbology}
-                onSelect={setBarcodeSymbology}
-                containerStyle={{ marginBottom: 0 }} 
-                searchable
-              />
-            </FormGroup>
-
             <FormGroup width={col2} label="Item Barcode">
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <View style={{ flex: 1 }}>
@@ -979,14 +886,6 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
 
         {/* 2. PRICING, UNITS & STOCKS CARD */}
         <Card title="Pricing & Stocks" icon={<LayoutGrid size={18} color={ORANGE} />}>
-          <FormGroup label="Product Type">
-            <View style={styles.radioGroup}>
-              <AppRadio label="Single Product" selected={productType === 'single'} onPress={() => setProductType('single')} />
-              <AppRadio label="Variable Product" selected={productType === 'variable'} onPress={() => setProductType('variable')} />
-            </View>
-          </FormGroup>
-
-          {productType === 'single' ? (
             <View>
               {/* SECTION: 1. PURCHASE PRICE, WHOLESALE PRICE, RETAIL PRICE */}
               <View style={styles.sectionHeaderRow}>
@@ -1105,90 +1004,6 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
                 </View>
               ) : null}
 
-              {/* Multiple Sub Units Option */}
-              <View style={{ paddingHorizontal: 10, marginTop: 4, marginBottom: 16 }}>
-                <AppCheckbox 
-                  label="Enable multiple sub units table" 
-                  checked={hasMultipleUnits} 
-                  onPress={() => setHasMultipleUnits(!hasMultipleUnits)} 
-                />
-              </View>
-
-              {hasMultipleUnits && (
-                <View style={{ width: '100%', paddingHorizontal: isMobile ? 0 : 10, marginBottom: 20 }}>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={true}>
-                    <View style={[styles.variantTable, { minWidth: 620 }]}>
-                      <View style={styles.tableHeader}>
-                        <Text style={[styles.tableCell, { flex: 1.8 }]}>Sub Unit</Text>
-                        <Text style={[styles.tableCell, { flex: 1.4 }]}>Equal To ({baseUnitName})</Text>
-                        <Text style={[styles.tableCell, { flex: 1.5 }]}>Purchase Price</Text>
-                        <Text style={[styles.tableCell, { flex: 1.5 }]}>Wholesale Price</Text>
-                        <Text style={[styles.tableCell, { flex: 1.5 }]}>Retail Price</Text>
-                        <Text style={[styles.tableCell, { flex: 0.8 }]}></Text>
-                      </View>
-                      
-                      {subUnits.map((item, index) => {
-                        const itemRate = parseFloat(item.value) > 0 ? parseFloat(item.value) : 1;
-                        const itemSubPurchase = (pPriceNum / itemRate).toFixed(2);
-                        const itemSubWholesale = (wPriceNum / itemRate).toFixed(2);
-                        const itemSubRetail = (rPriceNum / itemRate).toFixed(2);
-
-                        return (
-                          <View style={styles.tableRow} key={`subunit-row-${item.id}-${index}`}>
-                            <View style={[styles.tableCell, { flex: 1.8 }]}>
-                              <AppSelect 
-                                options={subUnitsList} 
-                                placeholder="Select" 
-                                containerStyle={{ marginBottom: 0 }} 
-                                value={item.unit}
-                                onSelect={(val: string) => handleUpdateSubUnit(item.id, 'unit', val)}
-                                searchable
-                              />
-                            </View>
-                            <View style={[styles.tableCell, { flex: 1.4, flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
-                              <Text style={{ color: '#888888' }}>=</Text>
-                              <View style={{ flex: 1 }}>
-                                <AppInput 
-                                  containerStyle={{ marginBottom: 0 }} 
-                                  placeholder="e.g. 10" 
-                                  keyboardType="numeric"
-                                  value={item.value} 
-                                  onChangeText={(val: string) => handleUpdateSubUnit(item.id, 'value', val)} 
-                                />
-                              </View>
-                            </View>
-                            <View style={[styles.tableCell, { flex: 1.5 }]}>
-                              <Text style={{ fontSize: 13, fontWeight: '600', color: TEXT_MAIN }}>₹{itemSubPurchase}</Text>
-                            </View>
-                            <View style={[styles.tableCell, { flex: 1.5 }]}>
-                              <Text style={{ fontSize: 13, fontWeight: '600', color: '#0369A1' }}>₹{itemSubWholesale}</Text>
-                            </View>
-                            <View style={[styles.tableCell, { flex: 1.5 }]}>
-                              <Text style={{ fontSize: 13, fontWeight: '600', color: '#15803D' }}>₹{itemSubRetail}</Text>
-                            </View>
-                            <View style={[styles.tableCell, { flex: 0.8, flexDirection: 'row', justifyContent: 'flex-end', gap: 6 }]}>
-                              <TouchableOpacity style={styles.iconBoxOutline} onPress={handleAddSubUnit}>
-                                <Plus size={14} color="#333333" />
-                              </TouchableOpacity>
-                              <TouchableOpacity style={styles.iconBoxOutline} onPress={() => handleRemoveSubUnit(item.id)}>
-                                <Trash2 size={14} color="#333333" />
-                              </TouchableOpacity>
-                            </View>
-                          </View>
-                        );
-                      })}
-
-                      {subUnits.length === 0 && (
-                        <View style={{ padding: 16, alignItems: 'center' }}>
-                          <Text style={{ color: TEXT_MUTED, fontSize: 13, marginBottom: 8 }}>No extra sub units added yet.</Text>
-                          <AppButton title="+ Add Sub Unit Row" onPress={handleAddSubUnit} variant="outline" style={{ height: 36 }} />
-                        </View>
-                      )}
-                    </View>
-                  </ScrollView>
-                </View>
-              )}
-
               {/* INVENTORY & TAXES */}
               <View style={[styles.sectionHeaderRow, { marginTop: 16 }]}>
                 <Layers size={16} color={ORANGE} />
@@ -1196,9 +1011,10 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
               </View>
 
               <View style={styles.grid3}>
-                <FormGroup width={col3} label="Quantity / Opening Stock">
+                <FormGroup width={col3} label={productId ? 'Current Stock (change it in Stock Adjustment)' : 'Quantity / Opening Stock'}>
                   <AppInput 
                     placeholder="0" 
+                    editable={!productId}
                     keyboardType="decimal-pad"
                     value={quantity}
                     onChangeText={setQuantity}
@@ -1240,107 +1056,8 @@ export const ProductFormScreen: React.FC<Props> = ({ productId, onNavigate }) =>
                   />
                 </FormGroup>
 
-                <FormGroup width={col3} label="Discount Type">
-                  <AppSelect 
-                    options={[
-                      {label: 'Percentage', value: 'Percentage'}, 
-                      {label: 'Fixed Amount', value: 'Fixed'}
-                    ]} 
-                    placeholder="Select" 
-                    value={discountType}
-                    onSelect={setDiscountType}
-                    containerStyle={{ marginBottom: 0 }} 
-                    searchable
-                  />
-                </FormGroup>
-
-                <FormGroup width={col3} label="Discount Value">
-                  <AppInput 
-                    placeholder="0" 
-                    keyboardType="numeric"
-                    value={discountValue}
-                    onChangeText={setDiscountValue}
-                    containerStyle={{ marginBottom: 0 }} 
-                  />
-                </FormGroup>
               </View>
             </View>
-          ) : (
-            <View>
-              <FormGroup label="Variant Attribute">
-                <View style={{flexDirection: 'row', alignItems: 'center'}}>
-                  <View style={{flex: 1}}>
-                    <AppSelect options={[{label: 'Color', value: 'color'}, {label: 'Size', value: 'size'}]} placeholder="Choose" containerStyle={{ marginBottom: 0 }} searchable />
-                  </View>
-                  <TouchableOpacity style={styles.addVariantBtn} onPress={handleAddVariant}>
-                    <Plus size={16} color="white" />
-                  </TouchableOpacity>
-                </View>
-              </FormGroup>
-
-              {/* Variant Table */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={true}>
-                <View style={[styles.variantTable, { minWidth: 580 }]}>
-                  <View style={styles.tableHeader}>
-                    <Text style={[styles.tableCell, {flex: 1.5}]}>Variation</Text>
-                    <Text style={[styles.tableCell, {flex: 1.5}]}>Variant Value</Text>
-                    <Text style={[styles.tableCell, {flex: 1}]}>SKU</Text>
-                    <Text style={[styles.tableCell, {flex: 1.2}]}>Quantity</Text>
-                    <Text style={[styles.tableCell, {flex: 1.5}]}>Price</Text>
-                    <Text style={[styles.tableCell, {flex: 0.8}]}></Text>
-                  </View>
-                  
-                  {variants.map((item, index) => (
-                    <View style={styles.tableRow} key={`variant-row-${item.id}-${index}`}>
-                      <View style={[styles.tableCell, {flex: 1.5}]}><AppInput containerStyle={{marginBottom: 0}} value={item.variation} onChangeText={(val: string) => handleUpdateVariant(item.id, 'variation', val)} /></View>
-                      <View style={[styles.tableCell, {flex: 1.5}]}><AppInput containerStyle={{marginBottom: 0}} value={item.value} onChangeText={(val: string) => handleUpdateVariant(item.id, 'value', val)} /></View>
-                      <View style={[styles.tableCell, {flex: 1}]}><AppInput containerStyle={{marginBottom: 0}} value={item.sku} onChangeText={(val: string) => handleUpdateVariant(item.id, 'sku', val)} /></View>
-                      
-                      <View style={[styles.tableCell, {flex: 1.2}]}>
-                        <View style={styles.qtyControl}>
-                          <TouchableOpacity onPress={() => handleUpdateVariant(item.id, 'qty', Math.max(0, item.qty - 1))}>
-                            <Minus size={14} color={TEXT_MAIN} />
-                          </TouchableOpacity>
-                          <Text style={{marginHorizontal: 8}}>{item.qty}</Text>
-                          <TouchableOpacity onPress={() => handleUpdateVariant(item.id, 'qty', item.qty + 1)}>
-                            <Plus size={14} color={TEXT_MAIN} />
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                      
-                      <View style={[styles.tableCell, {flex: 1.5}]}><AppInput containerStyle={{marginBottom: 0}} value={item.price} onChangeText={(val: string) => handleUpdateVariant(item.id, 'price', val)} /></View>
-                      
-                      <View style={[styles.tableCell, {flex: 0.8, flexDirection: 'row', justifyContent: 'flex-end', gap: 8}]}>
-                        <TouchableOpacity style={styles.iconBoxOutline} onPress={handleAddVariant}><Plus size={14} color={TEXT_MAIN} /></TouchableOpacity>
-                        <TouchableOpacity style={styles.iconBoxOutline} onPress={() => handleRemoveVariant(item.id)}><Trash2 size={14} color={TEXT_MAIN} /></TouchableOpacity>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              </ScrollView>
-            </View>
-          )}
-        </Card>
-
-        {/* 3. IMAGES CARD */}
-        <Card title="Images" icon={<ImageIcon size={18} color={ORANGE} />}>
-          <View style={styles.imageGallery}>
-            <TouchableOpacity style={styles.addImagesBox}>
-              <Plus size={20} color={TEXT_MUTED} />
-              <Text style={styles.addImagesText}>Add Images</Text>
-            </TouchableOpacity>
-
-            {[1, 2].map((_, i) => (
-              <View key={i} style={styles.imageThumbnail}>
-                <View style={styles.imagePlaceholder}>
-                  <View style={[styles.phoneMockup, { backgroundColor: '#E3001B' }]} />
-                </View>
-                <TouchableOpacity style={styles.removeImageBtn}>
-                  <Text style={{color: 'white', fontSize: 10, fontWeight: 'bold'}}>X</Text>
-                </TouchableOpacity>
-              </View>
-            ))}
-          </View>
         </Card>
 
         {/* SUBMIT / ACTIONS ROW */}
@@ -1527,67 +1244,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'white',
     ...(Platform.OS === 'web' && { outlineStyle: 'none' as any }),
   },
-  radioGroup: {
-    flexDirection: 'row',
-    gap: 24,
-    marginTop: 4,
-  },
-  addVariantBtn: {
-    backgroundColor: '#1E293B',
-    width: 40,
-    height: 40,
-    borderRadius: 6,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: 12,
-  },
-  variantTable: {
-    marginTop: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 6,
-    overflow: 'hidden',
-  },
-  tableHeader: {
-    flexDirection: 'row',
-    backgroundColor: '#F1F5F9',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-  },
-  tableRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderTopWidth: 1,
-    borderTopColor: BORDER,
-  },
-  tableCell: {
-    fontSize: 13,
-    color: '#333',
-    fontWeight: '500',
-    paddingRight: 8,
-  },
-  qtyControl: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    backgroundColor: 'white',
-  },
-  iconBoxOutline: {
-    width: 28,
-    height: 28,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: BORDER,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'white',
-  },
   // SUB UNIT PRICE CARD
   subUnitPriceCard: {
     marginHorizontal: 10,
@@ -1672,62 +1328,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   // IMAGES
-  imageGallery: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 16,
-  },
-  addImagesBox: {
-    width: 100,
-    height: 100,
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderStyle: 'dashed',
-    borderRadius: 8,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#FAFAFA',
-  },
-  addImagesText: {
-    fontSize: 12,
-    color: TEXT_MUTED,
-    marginTop: 8,
-  },
-  imageThumbnail: {
-    width: 100,
-    height: 100,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 8,
-    padding: 8,
-    position: 'relative',
-    backgroundColor: 'white',
-  },
-  imagePlaceholder: {
-    flex: 1,
-    backgroundColor: '#fff',
-    justifyContent: 'center',
-    alignItems: 'center',
-    overflow: 'hidden',
-    borderRadius: 4,
-  },
-  phoneMockup: {
-    width: 40,
-    height: 70,
-    borderRadius: 6,
-  },
-  removeImageBtn: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: 'red',
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 10,
-  },
   submitRow: {
     flexDirection: 'row',
     gap: 12,

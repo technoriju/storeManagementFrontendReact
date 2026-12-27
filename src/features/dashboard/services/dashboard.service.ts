@@ -1,3 +1,4 @@
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 import { db } from '../../../core/database/db';
 import { apiClient } from '../../../core/api/api-client';
 import { API_ENDPOINTS } from '../../../core/api/api-urls';
@@ -121,6 +122,9 @@ export class DashboardService {
   private static async getMetricsFromLocalDb(selectedDate?: string): Promise<DashboardMetrics> {
     const targetDateStr = selectedDate || format(new Date(), 'yyyy-MM-dd');
     const todayStr = targetDateStr;
+    // Same rules as the server: completed bills only, on the date of the bill
+    const POSTED = "LOWER(status) IN ('completed', 'received')";
+    const billedToday = `COALESCE(NULLIF(date, ''), createdAt) LIKE '${todayStr}%'`;
 
     const [
       salesRes,
@@ -134,6 +138,7 @@ export class DashboardService {
       suppRes,
       expRes,
       cogsRes,
+      returnedRes,
       recRes,
       weeklySalesRes,
       weeklyPurchasesRes,
@@ -141,21 +146,21 @@ export class DashboardService {
       monthlyPurchasesRes,
     ] = await Promise.all([
       db.execute(`
-        SELECT SUM(total) as total, COUNT(*) as count FROM sales 
-        WHERE (createdAt LIKE '${todayStr}%' OR date LIKE '${todayStr}%') AND status != 'cancelled'
+        SELECT SUM(total) as total, SUM(gst) as tax, COUNT(*) as count FROM sales 
+        WHERE ${billedToday} AND ${POSTED}
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
-        SELECT SUM(total) as total FROM sales WHERE status != 'cancelled'
+        SELECT SUM(total) as total FROM sales WHERE ${POSTED}
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
         SELECT SUM(total) as total FROM purchases 
-        WHERE (createdAt LIKE '${todayStr}%' OR date LIKE '${todayStr}%' OR purchaseDate LIKE '${todayStr}%') AND status != 'cancelled'
+        WHERE ${billedToday} AND ${POSTED}
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
-        SELECT SUM(total) as total FROM purchases WHERE status != 'cancelled'
+        SELECT SUM(total) as total FROM purchases WHERE ${POSTED}
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
@@ -175,7 +180,7 @@ export class DashboardService {
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
-        SELECT SUM(outstandingBalance) as total, COUNT(*) as count FROM customers
+        SELECT SUM(CASE WHEN outstandingBalance > 0 THEN outstandingBalance ELSE 0 END) as total, COUNT(*) as count FROM customers
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
@@ -184,7 +189,7 @@ export class DashboardService {
 
       db.execute(`
         SELECT SUM(amount) as total FROM expenses
-        WHERE (date LIKE '${todayStr}%' OR createdAt LIKE '${todayStr}%')
+        WHERE date LIKE '${todayStr}%'
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
@@ -209,34 +214,46 @@ export class DashboardService {
         FROM sale_items si
         JOIN products p ON si.productId = p.id
         JOIN sales s ON si.saleId = s.id
-        WHERE (s.createdAt LIKE '${todayStr}%' OR s.date LIKE '${todayStr}%' OR s.saleDate LIKE '${todayStr}%') AND s.status != 'cancelled'
+        WHERE COALESCE(NULLIF(s.date, ''), s.createdAt) LIKE '${todayStr}%' AND LOWER(s.status) IN ('completed', 'received')
+      `).catch(() => ({ rows: [] })),
+
+      // Goods given back from today's bills
+      db.execute(`
+        SELECT 
+          SUM(ri.total - COALESCE(ri.taxAmount, 0)) as revenue,
+          SUM(ri.quantity * COALESCE(p.purchasePrice, p.cost, 0) / (CASE WHEN ri.unitType = 'sub' AND ri.conversionRate > 0 THEN ri.conversionRate ELSE 1 END)) as cost
+        FROM sale_return_items ri
+        JOIN sale_returns r ON ri.saleReturnId = r.id
+        JOIN sales s ON r.saleId = s.id
+        JOIN products p ON ri.productId = p.id
+        WHERE COALESCE(NULLIF(s.date, ''), s.createdAt) LIKE '${todayStr}%' AND LOWER(s.status) IN ('completed', 'received')
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
         SELECT id, invoiceNumber, customerName, total, paymentStatus, date, createdAt
         FROM sales 
-        WHERE status != 'cancelled'
-        ORDER BY id DESC LIMIT 5
+        WHERE LOWER(status) != 'cancelled'
+        ORDER BY createdAt DESC LIMIT 5
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
         SELECT date, createdAt, total FROM sales
-        WHERE status != 'cancelled' AND (date >= date('now', '-7 days') OR createdAt >= date('now', '-7 days'))
+        WHERE ${POSTED} AND (date >= date('now', '-7 days') OR createdAt >= date('now', '-7 days'))
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
         SELECT date, createdAt, total FROM purchases
-        WHERE status != 'cancelled' AND (date >= date('now', '-7 days') OR createdAt >= date('now', '-7 days'))
+        WHERE ${POSTED} AND (date >= date('now', '-7 days') OR createdAt >= date('now', '-7 days'))
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
         SELECT date, createdAt, total FROM sales
-        WHERE status != 'cancelled' AND (date >= date('now', '-6 months') OR createdAt >= date('now', '-6 months'))
+        WHERE ${POSTED} AND (date >= date('now', '-6 months') OR createdAt >= date('now', '-6 months'))
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
         SELECT date, createdAt, total FROM purchases
-        WHERE status != 'cancelled' AND (date >= date('now', '-6 months') OR createdAt >= date('now', '-6 months'))
+        WHERE ${POSTED} AND (date >= date('now', '-6 months') OR createdAt >= date('now', '-6 months'))
       `).catch(() => ({ rows: [] })),
     ]);
 
@@ -255,10 +272,13 @@ export class DashboardService {
     const totalSuppliers = Number(suppRes.rows?.[0]?.count || 0);
     const expenses = Number(expRes.rows?.[0]?.total || 0);
 
-    const cogs = Math.round(Number(cogsRes.rows?.[0]?.total || 0) * 100) / 100;
-    const profit = Math.round((todaySales - cogs) * 100) / 100;
+    const returned = returnedRes.rows?.[0];
+    const cogs = Math.round((Number(cogsRes.rows?.[0]?.total || 0) - Number(returned?.cost || 0)) * 100) / 100;
+    // Tax collected is not income
+    const todayNet = todaySales - Number(salesRes.rows?.[0]?.tax || 0) - Number(returned?.revenue || 0);
+    const profit = Math.round((todayNet - cogs) * 100) / 100;
     const netProfit = Math.round((profit - expenses) * 100) / 100;
-    const profitMargin = todaySales > 0 ? Math.round(((profit / todaySales) * 100) * 10) / 10 : 0;
+    const profitMargin = todayNet > 0 ? Math.round(((profit / todayNet) * 100) * 10) / 10 : 0;
 
     const recentSales: RecentSaleItem[] = (recRes.rows || []).map((row: any) => ({
       id: row.id,
@@ -280,12 +300,12 @@ export class DashboardService {
     }
 
     for (const r of weeklySalesRes.rows || []) {
-      const key = (r.date || r.createdAt || '').slice(0, 10);
+      const key = getLocalDateString(r.date || r.createdAt);
       const entry = weeklyMap.get(key);
       if (entry) entry.sales += Number(r.total || 0);
     }
     for (const r of weeklyPurchasesRes.rows || []) {
-      const key = (r.date || r.createdAt || '').slice(0, 10);
+      const key = getLocalDateString(r.date || r.createdAt);
       const entry = weeklyMap.get(key);
       if (entry) entry.purchase += Number(r.total || 0);
     }

@@ -4,6 +4,18 @@ import { Quotation, QuotationItem } from '../../types/models';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
+import { getLocalDateString } from '../../shared/utils/dateUtils';
+import { OutboxItem, tombstoneRepo } from '../sync/outbox';
+import { deletePlainDocument, queuePlainDocument, sendPlainDocument } from './plainDocument';
+
+const DOCUMENT = {
+  table: 'quotations',
+  itemTable: 'quotation_items',
+  parentKey: 'quotationId',
+  numberKey: 'quotationNumber',
+  partyKey: 'customerId',
+  endpoint: API_ENDPOINTS.QUOTATIONS,
+};
 
 export class QuotationRepository extends BaseRepository<Quotation> {
   protected tableName = 'quotations';
@@ -156,6 +168,7 @@ export class QuotationRepository extends BaseRepository<Quotation> {
       const data = response.data?.data || response.data || [];
       if (Array.isArray(data)) {
         for (const item of data) {
+          if (await tombstoneRepo.isDeleted(this.tableName, Number(item.id))) continue;
           const existing = await this.getById(item.id);
           if (existing && existing.syncStatus !== 'synced') continue;
 
@@ -164,8 +177,8 @@ export class QuotationRepository extends BaseRepository<Quotation> {
             quotationNumber: item.quotationNumber,
             customerId: item.customerId,
             customerName: item.customer?.name || item.customerName || 'Unknown Customer',
-            date: item.date ? item.date.slice(0, 10) : new Date().toISOString().slice(0, 10),
-            expiryDate: item.expiryDate ? item.expiryDate.slice(0, 10) : undefined,
+            date: item.date ? getLocalDateString(item.date) : getLocalDateString(),
+            expiryDate: item.expiryDate ? getLocalDateString(item.expiryDate) : undefined,
             subtotal: Number(item.subTotal ?? item.subtotal ?? 0),
             discount: Number(item.discountTotal ?? item.discount ?? 0),
             taxTotal: Number(item.taxTotal ?? 0),
@@ -186,13 +199,11 @@ export class QuotationRepository extends BaseRepository<Quotation> {
         }
 
         const serverIds = data.map((x: any) => Number(x.id)).filter(Boolean);
-        if (serverIds.length > 0) {
-          const placeholders = serverIds.map(() => '?').join(',');
-          await db.execute(
-            `DELETE FROM ${this.tableName} WHERE syncStatus = 'synced' AND id NOT IN (${placeholders})`,
-            serverIds
-          );
-        }
+        const placeholders = serverIds.map(() => '?').join(',');
+        await db.execute(
+          `DELETE FROM ${this.tableName} WHERE syncStatus = 'synced' AND id NOT IN (${placeholders})`,
+          serverIds
+        );
       }
       return await this.getAll();
     } catch (e) {
@@ -244,46 +255,37 @@ export class QuotationRepository extends BaseRepository<Quotation> {
       );
     }
 
-    // Try background API sync
-    try {
-      await apiClient.post(API_ENDPOINTS.QUOTATIONS.BASE, {
-        quotationNumber: quotation.quotationNumber,
-        customerId: quotation.customerId,
-        date: quotation.date,
-        expiryDate: quotation.expiryDate,
-        subTotal: quotation.subtotal,
-        discountTotal: quotation.discount,
-        taxTotal: quotation.taxTotal,
-        shipping: quotation.shipping,
-        grandTotal: quotation.grandTotal,
-        status: quotation.status,
-        notes: quotation.notes,
-        items: items.map((i) => ({
-          productId: i.productId,
-          quantity: i.quantity,
-          unitPrice: i.unitPrice,
-          discount: i.discount || 0,
-          taxAmount: i.taxAmount || 0,
-          total: i.total,
-        })),
-      });
-      quotation.syncStatus = 'synced';
-      await this.update(quotation, false);
-    } catch {
-      // Offline fallback: stays pending_insert
-    }
+    await queuePlainDocument(DOCUMENT, quotation.id, {
+      quotationNumber: quotation.quotationNumber,
+      customerId: quotation.customerId,
+      date: quotation.date,
+      expiryDate: quotation.expiryDate,
+      subTotal: quotation.subtotal,
+      discountTotal: quotation.discount,
+      taxTotal: quotation.taxTotal,
+      shipping: quotation.shipping,
+      grandTotal: quotation.grandTotal,
+      status: quotation.status,
+      notes: quotation.notes,
+      items: items.map((i) => ({
+        productId: i.productId,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        discount: i.discount || 0,
+        taxAmount: i.taxAmount || 0,
+        total: i.total,
+      })),
+    });
 
     return { ...quotation, items: items as QuotationItem[] };
   }
 
   public override async delete(id: number): Promise<void> {
-    await db.execute('DELETE FROM quotation_items WHERE quotationId = ?', [id]);
-    await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [id]);
-    try {
-      await apiClient.delete(API_ENDPOINTS.QUOTATIONS.BY_ID(id));
-    } catch {
-      // offline
-    }
+    await deletePlainDocument(DOCUMENT, id);
+  }
+
+  public async syncOutboxItem(item: OutboxItem): Promise<void> {
+    await sendPlainDocument(DOCUMENT, item);
   }
 }
 

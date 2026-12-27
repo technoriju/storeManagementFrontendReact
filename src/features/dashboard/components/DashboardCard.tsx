@@ -145,7 +145,7 @@ export const DashboardCard: React.FC<DashboardCardProps> = ({
       <View style={styles.secondaryFooter}>
         {trend && (
           <Text style={[styles.secondaryTrend, { color: trendUp ? theme.colors.success : theme.colors.error }]}>
-            {trendUp ? '+' : ''}{trend} <Text style={{ color: theme.colors.textSecondary }}>{trendLabel !== undefined ? trendLabel : 'vs Last Month'}</Text>
+            {trendUp ? '+' : ''}{trend} <Text style={{ color: theme.colors.textSecondary }}>{trendLabel}</Text>
           </Text>
         )}
         {onViewAll && (

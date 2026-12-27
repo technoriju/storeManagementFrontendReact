@@ -194,7 +194,9 @@ export const RolesListScreen: React.FC = () => {
     }
 
     const confirmDelete = () => {
-      deleteRoleMutation.mutate(role.id);
+      deleteRoleMutation.mutate(role.id, {
+        onError: (err: any) => Alert.alert('Cannot delete role', err?.message || 'Failed to delete role.'),
+      });
     };
 
     if (Platform.OS === 'web') {

@@ -17,20 +17,21 @@ import {
   Calendar,
 } from 'lucide-react-native';
 import { useTrialBalance } from '../api/useAccountingReports';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const TrialBalanceScreen = () => {
   const theme = useTheme();
   const { isMobile } = useResponsive();
 
   const [startDate] = useState('');
-  const [endDate] = useState(new Date().toISOString().slice(0, 10));
+  const [endDate] = useState(getLocalDateString());
 
-  const { data, isLoading, refetch } = useTrialBalance({
+  const { data, isLoading, isError, refetch } = useTrialBalance({
     startDate: startDate || undefined,
     endDate: endDate || undefined,
   });
 
-  const summary = data?.summary || {
+  const summary = isError ? { totalDebit: 0, totalCredit: 0, difference: 0, isBalanced: false } : data?.summary || {
     totalDebit: 0,
     totalCredit: 0,
     difference: 0,
@@ -148,12 +149,16 @@ export const TrialBalanceScreen = () => {
                 { color: summary.isBalanced ? '#16A34A' : '#DC2626' },
               ]}
             >
-              {summary.isBalanced
+              {isError
+                ? 'Trial Balance could not be loaded'
+                : summary.isBalanced
                 ? 'Trial Balance is in Exact Balance'
                 : `Trial Balance Unbalanced by ₹${summary.difference.toLocaleString('en-IN')}`}
             </Text>
             <Text style={{ color: '#4B5563', fontSize: 12, marginTop: 2 }}>
-              {summary.isBalanced
+              {isError
+                ? 'It needs the server. Check the connection and refresh.'
+                : summary.isBalanced
                 ? 'Total debits exactly equal total credits across all accounts.'
                 : 'Debits do not match credits. Please review contra entries and adjustments.'}
             </Text>

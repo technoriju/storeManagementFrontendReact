@@ -41,15 +41,12 @@ const menuSections: MenuSection[] = [
     items: [
       { id: 'products', label: 'Products', icon: 'box', permission: 'inventory:view' },
       { id: 'add_product', label: 'Add Product', icon: 'plus-square', permission: 'products:create' },
-      { id: 'expired_products', label: 'Expired Products', icon: 'alert-circle', permission: 'inventory:view' },
       { id: 'low_stocks', label: 'Low Stocks', icon: 'trending-down', permission: 'inventory:view' },
       { id: 'category', label: 'Category', icon: 'list', permission: 'inventory:view' },
       { id: 'sub_category', label: 'Sub Category', icon: 'columns', permission: 'inventory:view' },
       { id: 'brands', label: 'Brands', icon: 'triangle', permission: 'inventory:view' },
       { id: 'units', label: 'Units', icon: 'box', permission: 'inventory:view' },
       { id: 'sub_units', label: 'Sub Units', icon: 'copy', permission: 'inventory:view' },
-      { id: 'variant_attributes', label: 'Variant Attributes', icon: 'file-text', permission: 'inventory:view' },
-      { id: 'warranties', label: 'Warranties', icon: 'award', permission: 'inventory:view' },
       { id: 'print_barcode', label: 'Print Barcode', icon: 'maximize', permission: 'barcode:print' },
       { id: 'print_qr_code', label: 'Print QR Code', icon: 'grid', permission: 'barcode:print' },
     ]
@@ -59,7 +56,6 @@ const menuSections: MenuSection[] = [
     items: [
       { id: 'manage_stock', label: 'Manage Stock', icon: 'layers', permission: 'stock:manage' },
       { id: 'stock_adjustment', label: 'Stock Adjustment', icon: 'git-merge', permission: 'stock:adjustment' },
-      { id: 'stock_transfer', label: 'Stock Transfer', icon: 'upload', permission: 'stock:transfer' },
     ]
   },
   {
@@ -119,8 +115,6 @@ const menuSections: MenuSection[] = [
       { id: 'customer_payment', label: 'Customer Payment', icon: 'dollar-sign', permission: 'customers:manage' },
       { id: 'suppliers', label: 'Suppliers', icon: 'user', permission: 'suppliers:manage' },
       { id: 'supplier_payment', label: 'Supplier Payment', icon: 'dollar-sign', permission: 'suppliers:manage' },
-      { id: 'stores', label: 'Stores', icon: 'home', permission: 'branches:manage' },
-      { id: 'warehouses', label: 'Warehouses', icon: 'archive', permission: 'warehouses:manage' },
     ]
   },
   {
@@ -192,7 +186,6 @@ const menuSections: MenuSection[] = [
       { id: 'users', label: 'Users', icon: 'shield', permission: 'users:view' },
       { id: 'roles_permissions', label: 'Roles & Permissions', icon: 'key', permission: 'roles:view' },
       { id: 'sync_queue', label: 'Sync Queue', icon: 'refresh-cw', permission: 'sync:manage' },
-      { id: 'delete_account_request', label: 'Delete Account Request', icon: 'trash-2', permission: 'users:manage' },
       { id: 'view_local_db', label: 'View Local DB', icon: 'list', permission: 'settings:general' },
       { id: 'delete_local_db', label: 'Delete Local DB', icon: 'trash-2', permission: 'settings:general' },
     ]
@@ -240,7 +233,9 @@ const MenuItemComponent = ({
   collapsed?: boolean;
   onExpandSidebar?: () => void;
 }) => {
-  const { getShortcutBadgeForAction, showShortcutBadges } = useShortcutSettingsStore();
+  const { getShortcutBadgeForAction, showShortcutBadges: badgesOn } = useShortcutSettingsStore();
+  // A phone has no keyboard, and the badges cover the menu names there
+  const showShortcutBadges = useWindowDimensions().width >= 768 && badgesOn;
   const shortcutBadge = showShortcutBadges ? getShortcutBadgeForAction(item.id) : null;
   const hasSubItems = item.subItems && item.subItems.length > 0;
   const hasChevron = item.hasChevron || hasSubItems;

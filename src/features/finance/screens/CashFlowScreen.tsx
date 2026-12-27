@@ -18,13 +18,14 @@ import {
   Building,
 } from 'lucide-react-native';
 import { useCashFlow } from '../api/useAccountingReports';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const CashFlowScreen = () => {
   const theme = useTheme();
   const { isMobile } = useResponsive();
 
   const [startDate] = useState('');
-  const [endDate] = useState(new Date().toISOString().slice(0, 10));
+  const [endDate] = useState(getLocalDateString());
 
   const { data, refetch } = useCashFlow({
     startDate: startDate || undefined,

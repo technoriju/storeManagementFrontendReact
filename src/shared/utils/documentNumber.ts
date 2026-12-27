@@ -17,3 +17,10 @@ export function generateDocumentNumber(prefix: string, now: Date = new Date()): 
   }
   return `${prefix}-${date}-${time}-${rand.toUpperCase()}`;
 }
+
+/**
+ * Number offered on a new bill, return, order or quotation: PREFIX-YYMMDD-HHMMSS.
+ * 16 characters with a 2-letter prefix, the longest invoice number GST rules allow.
+ */
+export const generateBillNumber = (prefix: string, now?: Date): string =>
+  generateDocumentNumber(prefix, now).slice(0, -5);

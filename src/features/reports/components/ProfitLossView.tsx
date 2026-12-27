@@ -16,15 +16,11 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
   const theme = useTheme();
   const { isMobile } = useResponsive();
   const summary = data?.summary || {
-    grossSales: 0,
-    totalDiscount: 0,
     netSales: 0,
     cogs: 0,
     grossProfit: 0,
-    grossMarginPercent: 0,
     totalExpenses: 0,
     netProfit: 0,
-    netMarginPercent: 0,
   };
   const items = data?.items || [];
 

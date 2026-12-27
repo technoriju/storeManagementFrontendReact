@@ -2,18 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
-import { useAuthStore } from '../../../core/auth/auth.store';
-import { hasPermission, SETTINGS_PERMISSIONS } from '../types/permissions';
+import { usePermissions } from '../../../core/auth/usePermissions';
 
 // Import Screens
 import { InvoicePreviewScreen } from './InvoicePreviewScreen';
 import { InvoiceSettingsScreen } from './InvoiceSettingsScreen';
-import { UsersScreen } from './UsersScreen';
-import { RolesScreen } from './RolesScreen';
-import { PermissionsScreen } from './PermissionsScreen';
+import { UsersListScreen } from '../../users-roles/screens/UsersListScreen';
+import { RolesListScreen } from '../../users-roles/screens/RolesListScreen';
 import { BusinessSettingsScreen } from './BusinessSettingsScreen';
-import { BranchesScreen } from './BranchesScreen';
-import { WarehousesScreen } from './WarehousesScreen';
 import { GstSettingsScreen } from './GstSettingsScreen';
 import { PrinterSettingsScreen } from './PrinterSettingsScreen';
 import { SyncSettingsScreen } from './SyncSettingsScreen';
@@ -36,7 +32,7 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({ initialRoute }) 
   const { isDesktop, isTablet } = useResponsive();
   const isLargeScreen = isDesktop || isTablet;
   
-  const { permissions } = useAuthStore();
+  const { can } = usePermissions();
   const [isListView, setIsListView] = useState(true);
 
   const SETTING_ROUTES: SettingRoute[] = [
@@ -44,7 +40,7 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({ initialRoute }) 
       id: 'invoice_preview',
       label: 'Invoice Preview',
       group: 'Billing & Print',
-      permission: SETTINGS_PERMISSIONS.VIEW_INVOICE,
+      permission: 'settings:general',
       component: <InvoicePreviewScreen onNavigate={(rId) => {
         setActiveRouteId(rId);
         setIsListView(false);
@@ -54,14 +50,14 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({ initialRoute }) 
       id: 'invoice',
       label: 'Invoice Format',
       group: 'Billing & Print',
-      permission: SETTINGS_PERMISSIONS.VIEW_INVOICE,
+      permission: 'settings:general',
       component: <InvoiceSettingsScreen />,
     },
     {
       id: 'printers',
       label: 'Printers',
       group: 'Billing & Print',
-      permission: SETTINGS_PERMISSIONS.VIEW_PRINTERS,
+      permission: 'printers:manage',
       component: <PrinterSettingsScreen />,
     },
     
@@ -69,71 +65,48 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({ initialRoute }) 
       id: 'business',
       label: 'Business Profile',
       group: 'General',
-      permission: SETTINGS_PERMISSIONS.VIEW_BUSINESS,
+      permission: 'settings:general',
       component: <BusinessSettingsScreen />,
     },
     {
       id: 'shortcuts',
       label: 'Keyboard Shortcuts',
       group: 'General',
-      permission: SETTINGS_PERMISSIONS.VIEW_SHORTCUTS,
+      permission: 'settings:general',
       component: <ShortcutSettingsScreen />,
     },
     {
       id: 'gst',
       label: 'GST Configuration',
       group: 'General',
-      permission: SETTINGS_PERMISSIONS.VIEW_GST,
+      permission: 'settings:general',
       component: <GstSettingsScreen />,
     },
-    
-    {
-      id: 'branches',
-      label: 'Branches',
-      group: 'Store Operations',
-      permission: SETTINGS_PERMISSIONS.VIEW_BRANCHES,
-      component: <BranchesScreen />,
-    },
-    {
-      id: 'warehouses',
-      label: 'Warehouses',
-      group: 'Store Operations',
-      permission: SETTINGS_PERMISSIONS.VIEW_WAREHOUSES,
-      component: <WarehousesScreen />,
-    },
-
     {
       id: 'sync',
       label: 'Sync Queue',
       group: 'User Management',
-      permission: SETTINGS_PERMISSIONS.VIEW_SYNC,
+      permission: 'sync:manage',
       component: <SyncSettingsScreen />,
     },
     {
       id: 'users',
       label: 'Users',
       group: 'User Management',
-      permission: SETTINGS_PERMISSIONS.VIEW_USERS,
-      component: <UsersScreen />,
+      permission: 'users:view',
+      component: <UsersListScreen />,
     },
     {
       id: 'roles',
       label: 'Roles',
       group: 'User Management',
-      permission: SETTINGS_PERMISSIONS.VIEW_ROLES,
-      component: <RolesScreen />,
-    },
-    {
-      id: 'permissions',
-      label: 'Permissions',
-      group: 'User Management',
-      permission: SETTINGS_PERMISSIONS.VIEW_PERMISSIONS,
-      component: <PermissionsScreen />,
+      permission: 'roles:view',
+      component: <RolesListScreen />,
     },
   ];
 
   // Filter routes based on user permissions
-  const availableRoutes = SETTING_ROUTES.filter(route => hasPermission(permissions, route.permission));
+  const availableRoutes = SETTING_ROUTES.filter(route => can(route.permission));
   
   const [activeRouteId, setActiveRouteId] = useState<string>(() => {
     if (initialRoute && initialRoute !== 'settings') {
@@ -156,7 +129,10 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({ initialRoute }) 
         return;
       }
     }
-  }, [initialRoute, availableRoutes]);
+    // Only when the page asked for changes: availableRoutes is a new list on every render, and
+    // with it here each click inside the menu jumped back to the first page
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialRoute]);
 
   const activeRoute = availableRoutes.find(r => r.id === activeRouteId);
 

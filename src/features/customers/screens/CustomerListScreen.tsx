@@ -65,7 +65,7 @@ export const CustomerListScreen: React.FC<Props> = ({ onNavigate }) => {
       title: 'Code', 
       width: 100,
       render: (value: any, item: any) => {
-        const code = `CU${String((String(item.id).charCodeAt(0) || 0) % 999).padStart(3, '0')}`;
+        const code = `CU-${String(item.id).padStart(3, '0')}`;
         return <Text style={{ color: theme.colors.textSecondary }}>{code}</Text>;
       }
     },
@@ -220,7 +220,10 @@ export const CustomerListScreen: React.FC<Props> = ({ onNavigate }) => {
   );
 
   const handleDelete = (item: any) => {
-    const remove = () => deleteMutation.mutate(item.id);
+    const remove = () =>
+      deleteMutation.mutate(item.id, {
+        onError: (error: any) => Alert.alert('Cannot delete customer', error?.message || 'Failed to delete the customer.'),
+      });
     if (Platform.OS === 'web') {
       if ((globalThis as any).confirm(`Delete ${item.name}?`)) remove();
       return;
@@ -253,7 +256,7 @@ export const CustomerListScreen: React.FC<Props> = ({ onNavigate }) => {
     const statusLabel = isInactive ? 'Inactive' : 'Active';
     const bal = Number(item.outstandingBalance !== undefined ? item.outstandingBalance : 0);
     const balColor = bal > 0 ? '#EF4444' : bal < 0 ? '#10B981' : theme.colors.textSecondary;
-    const code = `CU${String((String(item.id).charCodeAt(0) || 0) % 999).padStart(3, '0')}`;
+    const code = `CU-${String(item.id).padStart(3, '0')}`;
     const displayName = item.name || item.customerName || `Customer #${item.id}`;
 
     return (

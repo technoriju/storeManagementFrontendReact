@@ -13,6 +13,7 @@ import { useTheme } from '../../../shared/theme/theme';
 import { useAuthStore } from '../../../core/auth/auth.store';
 import { DashboardService, DashboardMetrics } from '../services/dashboard.service';
 import { DashboardCard } from '../components/DashboardCard';
+import { OfflineNote } from '../../../shared/components/data-display/OfflineNote';
 import { DashboardDatePickerModal } from '../components/DashboardDatePickerModal';
 import { DashboardBarChart, DashboardDoughnutChart } from '../components/DashboardChart';
 import {
@@ -257,6 +258,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
         }
         showsVerticalScrollIndicator={false}
       >
+        <OfflineNote />
         {/* Mobile Header Greeting */}
         <View style={styles.mobileHeader}>
           <View style={{ flex: 1 }}>
@@ -572,6 +574,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
         />
       }
     >
+      <OfflineNote />
       <View style={styles.header}>
         <View>
           <Text style={[styles.welcomeTitle, { color: theme.colors.text }]}>
@@ -655,7 +658,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
           title="Profit (Today)"
           value={formatCurrency(m.profit)}
           icon={<Layers size={16} color="#00C49F" />}
-          trend={m.profitMargin !== undefined && m.todaySales > 0 ? `${m.profitMargin}%` : (m.profit >= 0 ? '+Gross' : 'Gross')}
+          trend={m.profitMargin !== undefined && m.todaySales > 0 ? `${m.profitMargin}%` : 'Gross'}
           trendLabel={m.profitMargin !== undefined && m.todaySales > 0 ? 'margin (vs purchase)' : 'on sales'}
           trendUp={m.profit >= 0}
           color="#00C49F"

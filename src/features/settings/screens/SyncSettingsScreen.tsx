@@ -49,20 +49,27 @@ export const SyncSettingsScreen = () => {
   };
 
   const removeItem = (item: OutboxItem) => {
+    const name = item.entityType.replace(/_/g, ' ');
+    const question =
+      item.operation === 'CREATE'
+        ? `This new record (${name}) is not on the server. Removing it deletes it from this device too. Remove it?`
+        : `Give up this change (${item.operation.toLowerCase()} ${name})? The version on the server stays.`;
     const remove = async () => {
-      await outboxRepo.remove(item.id);
+      try {
+        await syncEngine.discard(item);
+      } catch (e: any) {
+        Alert.alert('Not removed', String(e?.message || e));
+      }
       await syncEngine.refreshPendingCount();
       await loadItems();
     };
 
     if (Platform.OS === 'web') {
-      if ((globalThis as any).confirm(`Remove ${item.operation} ${item.entityType} ${item.entityId}?`)) {
-        void remove();
-      }
+      if ((globalThis as any).confirm(question)) void remove();
       return;
     }
 
-    Alert.alert('Remove queue item', `Remove ${item.operation} ${item.entityType} ${item.entityId}?`, [
+    Alert.alert('Remove queue item', question, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Remove', style: 'destructive', onPress: () => void remove() },
     ]);
@@ -74,7 +81,7 @@ export const SyncSettingsScreen = () => {
   return (
     <ScrollView style={[styles.container, { backgroundColor: theme.colors.background }]} contentContainerStyle={styles.content}>
       <View style={styles.headingRow}>
-        <View>
+        <View style={{ flexShrink: 1 }}>
           <Text style={[styles.title, { color: theme.colors.text }]}>Sync queue</Text>
           <Text style={[styles.description, { color: theme.colors.textSecondary }]}>Background sync jobs and retry status.</Text>
         </View>
@@ -85,7 +92,7 @@ export const SyncSettingsScreen = () => {
       </View>
 
       <View style={styles.summaryRow}>
-        <Summary label="Connection" value={syncStatus} color={theme.colors.primary} theme={theme} />
+        <Summary label="Status" value={syncStatus} color={theme.colors.primary} theme={theme} />
         <Summary label="Queue" value={String(items.length)} color={theme.colors.text} theme={theme} />
         <Summary label="Pending" value={String(pending)} color="#B45309" theme={theme} />
         <Summary label="Failed" value={String(failed)} color="#B91C1C" theme={theme} />
@@ -94,14 +101,14 @@ export const SyncSettingsScreen = () => {
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <View style={[styles.table, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
           <View style={[styles.row, styles.headerRow, { borderBottomColor: theme.colors.border }]}>
-            <Cell text="Status" width={120} muted />
-            <Cell text="Operation" width={110} muted />
-            <Cell text="Entity" width={130} muted />
+            <Cell text="Status" width={100} muted />
+            <Cell text="Operation" width={95} muted />
+            <Cell text="Entity" width={120} muted />
             <Cell text="ID" width={150} muted />
             <Cell text="Retries" width={80} muted />
-            <Cell text="Created" width={190} muted />
-            <Cell text="Error" width={320} muted />
-            <Cell text="Action" width={170} muted />
+            <Cell text="Created" width={175} muted />
+            <Cell text="Error" width={280} muted />
+            <Cell text="Action" width={130} muted />
           </View>
 
           {items.length === 0 ? (
@@ -111,13 +118,13 @@ export const SyncSettingsScreen = () => {
             const statusColor = STATUS_COLORS[item.status] ?? UNKNOWN_STATUS_COLOR;
             return (
               <View key={item.id} style={[styles.row, { borderBottomColor: theme.colors.border }]}>
-                <View style={styles.cell}><Text style={[styles.badge, { color: statusColor.text, backgroundColor: statusColor.background }]}>{item.status}</Text></View>
-                <Cell text={item.operation} width={110} />
-                <Cell text={item.entityType} width={130} />
+                <View style={[styles.cell, { width: 100 }]}><Text style={[styles.badge, { color: statusColor.text, backgroundColor: statusColor.background }]}>{item.status}</Text></View>
+                <Cell text={item.operation} width={95} />
+                <Cell text={item.entityType} width={120} />
                 <Cell text={String(item.entityId)} width={150} />
                 <Cell text={String(item.retryCount)} width={80} />
-                <Cell text={formatDate(item.createdAt)} width={190} />
-                <Cell text={item.lastError || '-'} width={320} />
+                <Cell text={formatDate(item.createdAt)} width={175} />
+                <Cell text={item.lastError || '-'} width={280} lines={4} />
                 <View style={[styles.cell, styles.actionCell]}>
                   {item.status === 'FAILED' && (
                     <Pressable style={styles.deleteButton} onPress={() => retryItem(item)}>
@@ -145,12 +152,12 @@ const Summary = ({ label, value, color, theme }: any) => (
   </View>
 );
 
-const Cell = ({ text, width, muted }: { text: string; width: number; muted?: boolean }) => (
-  <View style={[styles.cell, { width }]}><Text style={[styles.cellText, muted && styles.headerText]} numberOfLines={1}>{text}</Text></View>
+const Cell = ({ text, width, muted, lines = 1 }: { text: string; width: number; muted?: boolean; lines?: number }) => (
+  <View style={[styles.cell, { width }]}><Text style={[styles.cellText, muted && styles.headerText]} numberOfLines={lines}>{text}</Text></View>
 );
 
 const styles = StyleSheet.create({
-  actionCell: { width: 170, flexDirection: 'row', gap: 8 },
+  actionCell: { width: 130, flexDirection: 'row', gap: 8 },
   retryText: { color: '#1D4ED8' },
   container: { flex: 1 },
   content: { padding: 28, gap: 20 },
@@ -164,7 +171,7 @@ const styles = StyleSheet.create({
   summaryLabel: { fontSize: 12, marginBottom: 6 },
   summaryValue: { fontSize: 20, fontWeight: '700' },
   table: { minWidth: 870, borderWidth: 1, borderRadius: 8, overflow: 'hidden' },
-  row: { minHeight: 52, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1 },
+  row: { minHeight: 52, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1 },
   headerRow: { minHeight: 42 },
   cell: { paddingHorizontal: 12, justifyContent: 'center' },
   cellText: { fontSize: 13 },

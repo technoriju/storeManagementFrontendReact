@@ -9,18 +9,19 @@ import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { FormErrorBanner } from '../../../shared/components/feedback/FormErrorBanner';
 import { formatApiErrorMessage } from '../../../shared/utils/errorUtils';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { 
-  FileText, 
-  FileSpreadsheet, 
   RefreshCw, 
-  ChevronUp, 
   PlusCircle, 
   Edit,
   Trash2,
   ChevronDown
 } from 'lucide-react-native';
+import { ExportButtons } from '../../../shared/components/data-display/ExportButtons';
+
+const formatDate = (value?: string) => (value ? getLocalDateString(value).split('-').reverse().join('-') : '-');
 
 export const BrandListScreen = () => {
   const theme = useTheme();
@@ -64,7 +65,7 @@ export const BrandListScreen = () => {
       title: 'Created Date', 
       flex: 1.5,
       minWidth: 120,
-      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{value || '-'}</Text>
+      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{formatDate(value)}</Text>
     },
     { 
       key: 'status', 
@@ -97,12 +98,11 @@ export const BrandListScreen = () => {
     <View style={[styles.headerActionsWrapper, isMobile && styles.headerActionsWrapperMobile]}>
       {!isMobile && (
         <>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileText size={16} color="#E11D48" />
-          </Pressable>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileSpreadsheet size={16} color="#10B981" />
-          </Pressable>
+          <ExportButtons
+            title="Brands"
+            columns={[{ key: 'name', title: 'Brand' }, { key: 'status', title: 'Status' }]}
+            getRows={() => filteredBrands}
+          />
         </>
       )}
       <Pressable 
@@ -118,11 +118,6 @@ export const BrandListScreen = () => {
       >
         <RefreshCw size={actionIconSize} color={theme.colors.textSecondary} />
       </Pressable>
-      {!isMobile && (
-        <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-          <ChevronUp size={16} color={theme.colors.textSecondary} />
-        </Pressable>
-      )}
       <Pressable 
         style={[
           styles.primaryActionBtn, 
@@ -226,7 +221,7 @@ export const BrandListScreen = () => {
 
         <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
           <Text style={[styles.cardMeta, { color: theme.colors.textSecondary }]}>
-            {item.createdAt || 'Date: -'}
+            {formatDate(item.createdAt)}
           </Text>
           <View style={styles.cardActionsRow}>
             {renderRowActions(item)}

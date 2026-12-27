@@ -26,6 +26,8 @@ import {
 import { useCustomers } from '../../customers/api/useCustomer';
 import { useCreateQuotation } from '../api/useQuotations';
 import { Product } from '../../products/types';
+import { billGst } from '../../../shared/utils/billGst';
+import { generateBillNumber } from '../../../shared/utils/documentNumber';
 
 interface QuotationItemRow {
   productId: number;
@@ -54,7 +56,7 @@ export const AddQuotationModal: React.FC<Props> = ({ visible, onClose }) => {
   const [customerId, setCustomerId] = useState<string>('');
   const [date, setDate] = useState<string>(() => getLocalDateString());
   const [expiryDate, setExpiryDate] = useState<string>('');
-  const [reference, setReference] = useState<string>(() => `QT-${Math.floor(100000 + Math.random() * 900000)}`);
+  const [reference, setReference] = useState<string>(() => generateBillNumber('QT'));
   const [status, setStatus] = useState<'Sent' | 'Ordered' | 'Pending'>('Sent');
   const [shipping, setShipping] = useState<string>('0');
   const [discountTotal, setDiscountTotal] = useState<string>('0');
@@ -100,7 +102,7 @@ export const AddQuotationModal: React.FC<Props> = ({ visible, onClose }) => {
   useEffect(() => {
     if (visible) {
       setDate(getLocalDateString());
-      setReference(`QT-${Math.floor(100000 + Math.random() * 900000)}`);
+      setReference(generateBillNumber('QT'));
       setErrorMessage(null);
     }
   }, [visible]);
@@ -125,7 +127,7 @@ export const AddQuotationModal: React.FC<Props> = ({ visible, onClose }) => {
   const handleSelectProduct = (product: Product) => {
     const existingIndex = items.findIndex((i) => i.productId === product.id);
     const unitPrice = Number(product.retailPrice || product.price || 0);
-    const taxRate = Number(product.gst || 0);
+    const taxRate = billGst(product);
 
     if (existingIndex >= 0) {
       const updated = [...items];
@@ -229,7 +231,7 @@ export const AddQuotationModal: React.FC<Props> = ({ visible, onClose }) => {
     try {
       await createQuotationMutation.mutateAsync({
         quotation: {
-          quotationNumber: reference || `QT-${Date.now().toString().slice(-6)}`,
+          quotationNumber: reference || generateBillNumber('QT'),
           customerId: Number(customerId) || 1,
           customerName: selectedCustomer?.name || 'Walk-in Customer',
           date: date || getLocalDateString(),

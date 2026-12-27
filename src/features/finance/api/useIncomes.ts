@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { incomeRepository } from '../../../core/repositories/IncomeRepository';
 import { Income } from '../../../types/models';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const INCOMES_QUERY_KEY = ['incomes'];
 
@@ -25,7 +26,7 @@ export const useAddIncome = () => {
       const newIncome: Income = {
         category: data.category || 'General',
         amount: Number(data.amount) || 0,
-        date: data.date || new Date().toISOString().slice(0, 10),
+        date: data.date || getLocalDateString(),
         description: data.description || '',
         reference: data.reference || '',
         ...data,

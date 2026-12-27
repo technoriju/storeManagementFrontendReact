@@ -1,4 +1,5 @@
 import React from 'react';
+import { usePermissions } from '../../../core/auth/usePermissions';
 import { View, StyleSheet, Text, ScrollView, Alert, Platform } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
@@ -14,6 +15,7 @@ interface Props {
 
 export const ProductDetailsScreen: React.FC<Props> = ({ productId, onNavigate }) => {
   const theme = useTheme();
+  const { can } = usePermissions();
   const { isMobile } = useResponsive();
   const { products, deleteProduct } = useProductStore();
   
@@ -92,18 +94,22 @@ export const ProductDetailsScreen: React.FC<Props> = ({ productId, onNavigate })
           <InfoRow label="Opening Stock" value={product.openingStock !== undefined ? Number(Number(product.openingStock).toFixed(4)) : '-'} />
 
           <View style={[styles.actions, isMobile && styles.actionsMobile]}>
-            <AppButton 
-              title="Delete Product" 
-              onPress={handleDelete} 
-              variant="outline" 
-              style={[styles.deleteBtn, isMobile && { width: '100%' }]} 
-              textStyle={{ color: '#EF4444' }}
-            />
-            <AppButton 
-              title="Edit Product" 
-              onPress={() => onNavigate('form', productId)} 
-              style={[styles.editBtn, isMobile && { width: '100%' }]} 
-            />
+            {can('products:delete') && (
+              <AppButton 
+                title="Delete Product" 
+                onPress={handleDelete} 
+                variant="outline" 
+                style={[styles.deleteBtn, isMobile && { width: '100%' }]} 
+                textStyle={{ color: '#EF4444' }}
+              />
+            )}
+            {can('products:edit') && (
+              <AppButton 
+                title="Edit Product" 
+                onPress={() => onNavigate('form', productId)} 
+                style={[styles.editBtn, isMobile && { width: '100%' }]} 
+              />
+            )}
           </View>
         </View>
       </ScrollView>

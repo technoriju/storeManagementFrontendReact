@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   Platform,
   Alert,
-  Image,
 } from 'react-native';
 import {
   Printer,
@@ -34,7 +33,8 @@ import {
   generateReceiptHtml,
   amountToWords,
 } from '../../pos/components/ReceiptPrintPreviewModal';
-import { QR_CODE_DATA_URI } from '../../../assets/qrCodeAsset';
+import { UpiQr } from '../../../shared/components/data-display/UpiQr';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 interface InvoicePreviewScreenProps {
   onNavigate?: (routeId: string) => void;
@@ -67,7 +67,7 @@ export const InvoicePreviewScreen: React.FC<InvoicePreviewScreenProps> = ({ onNa
       return {
         invoiceNumber: 'WHL-2026-0142',
         reference: 'SL-993812',
-        date: new Date().toISOString().split('T')[0],
+        date: getLocalDateString(),
         customerName: 'Metro Departmental Stores Pvt Ltd',
         customerPhone: '+91 91234 56789',
         customerEmail: 'accounts@metrostores.in',
@@ -118,7 +118,7 @@ export const InvoicePreviewScreen: React.FC<InvoicePreviewScreenProps> = ({ onNa
     return {
       invoiceNumber: 'RET-2026-0891',
       reference: 'SL-884912',
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalDateString(),
       customerName: 'Aakash Verma (Walk-in)',
       customerPhone: '+91 98765 43210',
       customerAddress: '12 Green Park, Joypur, Howrah - 711401',
@@ -829,7 +829,7 @@ export const InvoicePreviewScreen: React.FC<InvoicePreviewScreenProps> = ({ onNa
 
                     {/* QR Code in 140x210 */}
                     <View style={styles.p140QrRow}>
-                      <Image source={{ uri: QR_CODE_DATA_URI }} style={styles.p140QrImg} />
+                      <UpiQr payee={business} style={styles.p140QrImg} />
                       <View>
                         <Text style={styles.p140QrCaption}>Scan with UPI to Pay</Text>
                         <Text style={styles.p140QrUpi}>{business.upiId || '8617633023@okbizaxis'}</Text>
@@ -1015,7 +1015,7 @@ export const InvoicePreviewScreen: React.FC<InvoicePreviewScreenProps> = ({ onNa
                 </View>
 
                 <View style={styles.rcQrBox}>
-                  <Image source={{ uri: QR_CODE_DATA_URI }} style={styles.rcQrImg} />
+                  <UpiQr payee={business} style={styles.rcQrImg} />
                   <Text style={styles.rcQrCaption}>Scan with UPI to Pay / Verify</Text>
                   <Text style={styles.rcUpiId}>{business.upiId || '8617633023@okbizaxis'}</Text>
                 </View>

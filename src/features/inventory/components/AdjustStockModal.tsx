@@ -69,7 +69,7 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
   const currentStock = Number(
     selectedProduct?.stockQuantity ?? selectedProduct?.openingStock ?? 0,
   );
-  const unitName = selectedProduct?.unit || 'pcs';
+  const unitName = selectedProduct?.baseUnit?.shortName || selectedProduct?.unit || 'pcs';
 
   // Preview calculations
   const parsedQty = parseFloat(quantity) || 0;

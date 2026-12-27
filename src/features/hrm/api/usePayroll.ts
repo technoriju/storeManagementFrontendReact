@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { payrollRepository } from '../../../core/repositories/PayrollRepository';
 import { Payroll } from '../../../types/models';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const PAYROLL_QUERY_KEY = ['hrm_payroll'];
 
@@ -31,7 +32,7 @@ export const useAddPayroll = () => {
         employeeName: data.employeeName || '',
         departmentName: data.departmentName || '',
         designationName: data.designationName || '',
-        month: data.month || 'October',
+        month: data.month || new Date().toLocaleDateString('en-US', { month: 'long' }),
         year: Number(data.year || new Date().getFullYear()),
         basicSalary: basic,
         allowances,
@@ -66,7 +67,7 @@ export const useMarkPayrollPaid = () => {
         ...existing,
         status: 'PAID',
         paymentMethod,
-        paymentDate: new Date().toISOString().split('T')[0],
+        paymentDate: getLocalDateString(),
         updatedAt: new Date().toISOString(),
       };
       await payrollRepository.update(updated);

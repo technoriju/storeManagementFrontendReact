@@ -34,6 +34,7 @@ import {
   useDeleteExpense,
 } from '../api/useExpenses';
 import { useExpenseCategories } from '../api/useExpenseCategories';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const ExpenseListScreen = () => {
   const theme = useTheme();
@@ -75,8 +76,8 @@ export const ExpenseListScreen = () => {
 
   // Calculate KPIs
   const kpis = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const thisMonthStr = new Date().toISOString().slice(0, 7);
+    const todayStr = getLocalDateString();
+    const thisMonthStr = getLocalDateString().slice(0, 7);
 
     let total = 0;
     let thisMonth = 0;
@@ -85,7 +86,7 @@ export const ExpenseListScreen = () => {
     for (const exp of expenses) {
       const amt = Number(exp.amount) || 0;
       total += amt;
-      const expDate = String(exp.date || exp.createdAt || '').slice(0, 10);
+      const expDate = getLocalDateString(exp.date || exp.createdAt);
       if (expDate === todayStr) {
         today += amt;
       }
@@ -126,7 +127,7 @@ export const ExpenseListScreen = () => {
     setEditingExpense(null);
     setAmount('');
     setCategory(categories[0]?.name || 'Rent & Lease');
-    setDate(new Date().toISOString().slice(0, 10));
+    setDate(getLocalDateString());
     setReference('');
     setDescription('');
     setFormError('');
@@ -137,7 +138,7 @@ export const ExpenseListScreen = () => {
     setEditingExpense(exp);
     setAmount(String(exp.amount || ''));
     setCategory(exp.category || (categories[0]?.name || 'General'));
-    setDate(exp.date ? String(exp.date).slice(0, 10) : new Date().toISOString().slice(0, 10));
+    setDate(exp.date ? String(exp.date).slice(0, 10) : getLocalDateString());
     setReference(exp.reference || '');
     setDescription(exp.description || '');
     setFormError('');
@@ -167,7 +168,7 @@ export const ExpenseListScreen = () => {
           data: {
             amount: numAmount,
             category: category.trim(),
-            date: date || new Date().toISOString().slice(0, 10),
+            date: date || getLocalDateString(),
             reference: reference.trim() || undefined,
             description: description.trim() || undefined,
           },
@@ -176,7 +177,7 @@ export const ExpenseListScreen = () => {
         await addExpenseMutation.mutateAsync({
           amount: numAmount,
           category: category.trim(),
-          date: date || new Date().toISOString().slice(0, 10),
+          date: date || getLocalDateString(),
           reference: reference.trim() || undefined,
           description: description.trim() || undefined,
         });

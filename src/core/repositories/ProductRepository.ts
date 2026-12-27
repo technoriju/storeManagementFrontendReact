@@ -3,25 +3,27 @@ import { Product } from '../../types/models';
 import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { db } from '../database/db';
-import { outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
+import { isSurelyUnsent, outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
+import { isLocalId, nextLocalId } from '../../shared/utils/localId';
 
 export class ProductRepository extends BaseRepository<Product> {
   protected tableName = 'products';
 
-  private requestSync(): void {
-    void import('../sync/SyncEngine').then(({ syncEngine }) => syncEngine.syncNow());
+  private async syncNow(): Promise<void> {
+    const { syncEngine } = await import('../sync/SyncEngine');
+    await syncEngine.syncNow();
   }
 
   protected getInsertColumns(): string {
-    return 'id, name, sku, barcode, hsn, gst, description, price, cost, purchasePrice, wholesalePrice, retailPrice, mrp, categoryId, subCategoryId, brandId, categoryName, brandName, unitId, subunitId, conversionRate, openingStock, stockQuantity, lowStockThreshold, createdAt, updatedAt, syncStatus';
+    return 'id, name, sku, barcode, hsn, gst, description, price, cost, purchasePrice, wholesalePrice, retailPrice, mrp, categoryId, subCategoryId, brandId, categoryName, brandName, unitId, subunitId, conversionRate, openingStock, stockQuantity, lowStockThreshold, createdAt, updatedAt, syncStatus, isPriceInclusive';
   }
 
   protected getInsertPlaceholders(): string {
-    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
   }
 
   protected getUpdateSet(): string {
-    return 'name = ?, sku = ?, barcode = ?, hsn = ?, gst = ?, description = ?, price = ?, cost = ?, purchasePrice = ?, wholesalePrice = ?, retailPrice = ?, mrp = ?, categoryId = ?, subCategoryId = ?, brandId = ?, categoryName = ?, brandName = ?, unitId = ?, subunitId = ?, conversionRate = ?, openingStock = ?, stockQuantity = ?, lowStockThreshold = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
+    return 'name = ?, sku = ?, barcode = ?, hsn = ?, gst = ?, description = ?, price = ?, cost = ?, purchasePrice = ?, wholesalePrice = ?, retailPrice = ?, mrp = ?, categoryId = ?, subCategoryId = ?, brandId = ?, categoryName = ?, brandName = ?, unitId = ?, subunitId = ?, conversionRate = ?, openingStock = ?, stockQuantity = ?, lowStockThreshold = ?, createdAt = ?, updatedAt = ?, syncStatus = ?, isPriceInclusive = ?';
   }
 
   protected toRow(entity: Product): any[] {
@@ -52,7 +54,8 @@ export class ProductRepository extends BaseRepository<Product> {
       entity.lowStockThreshold || null,
       entity.createdAt,
       entity.updatedAt,
-      entity.syncStatus || 'synced'
+      entity.syncStatus || 'synced',
+      entity.isPriceInclusive ? 1 : 0
     ];
   }
 
@@ -64,6 +67,7 @@ export class ProductRepository extends BaseRepository<Product> {
       barcode: row.barcode,
       hsn: row.hsn,
       gst: row.gst,
+      isPriceInclusive: Boolean(row.isPriceInclusive),
       description: row.description,
       price: row.price,
       cost: row.cost,
@@ -112,6 +116,10 @@ export class ProductRepository extends BaseRepository<Product> {
       payload.hsn = entity.hsn;
       payload.hsnCode = entity.hsn;
     }
+    if (entity.gst !== undefined && entity.gst !== null) {
+      payload.gst = Number(entity.gst);
+      payload.isPriceInclusive = Boolean(entity.isPriceInclusive);
+    }
     if (entity.categoryId) payload.categoryId = Number(entity.categoryId);
     if (entity.subCategoryId) payload.subCategoryId = Number(entity.subCategoryId);
     if (entity.brandId) payload.brandId = Number(entity.brandId);
@@ -153,53 +161,49 @@ export class ProductRepository extends BaseRepository<Product> {
     return payload;
   }
 
-  protected async syncWithApi(entity: Product, operation: 'insert' | 'update' | 'delete'): Promise<void> {
-    try {
-      const payload = this.toApiPayload(entity);
-      let syncSuccess = false;
-
-      if (operation === 'insert') {
-        const response = await apiClient.post(API_ENDPOINTS.PRODUCTS.BASE, payload);
-        const serverData = response.data?.data || response.data;
-        const serverId = serverData?.id;
-        if (serverId && serverId.toString() !== entity.id.toString()) {
-          const localId = entity.id;
-          entity.id = Number(serverId);
-          entity.syncStatus = 'synced';
-          // Replace temporary local row. Updating by new ID leaves old row behind.
-          await db.execute(
-            `UPDATE products SET id = ?, syncStatus = 'synced' WHERE id = ?`,
-            [entity.id, localId],
-          );
-          await outboxRepo.rebaseEntity('products', localId, entity.id, entity.id);
-          syncSuccess = true;
-        } else if (response.status >= 200 && response.status < 300) {
-          syncSuccess = true;
-        }
-      } else if (operation === 'update') {
-        const targetId = (entity as any).backendId || entity.id;
-        const response = await apiClient.put(API_ENDPOINTS.PRODUCTS.BY_ID(targetId), payload);
-        if (response.status >= 200 && response.status < 300) {
-          syncSuccess = true;
-        }
-      } else if (operation === 'delete') {
-        const targetId = (entity as any).backendId || entity.id;
-        await apiClient.delete(API_ENDPOINTS.PRODUCTS.BY_ID(targetId));
-      }
-      
-      // If successful, ensure syncStatus is 'synced'
-      if (operation !== 'delete' && syncSuccess && entity.syncStatus !== 'synced') {
-        entity.syncStatus = 'synced';
-        await this.update(entity, false);
-      }
-    } catch (error) {
-      console.error(`Failed to sync product ${entity.id} with API:`, error);
-      // Depending on the offline-first strategy, we might leave it as pending_* here.
+  protected async syncWithApi(entity: Product, operation: 'insert' | 'update'): Promise<void> {
+    const payload = this.toApiPayload(entity);
+    const { baseUnitId, categoryId, subCategoryId, brandId, subUnitId } = payload;
+    if ([baseUnitId, categoryId, subCategoryId, brandId, subUnitId].some(isLocalId)) {
+      throw new Error(`Product ${entity.name}: its category, brand or unit is not on the server yet; will retry`);
     }
+    if (operation === 'update') {
+      if (isLocalId(entity.id)) throw new Error(`Product ${entity.name} is not on the server yet; will retry`);
+      await apiClient.put(API_ENDPOINTS.PRODUCTS.BY_ID(entity.id), payload);
+      await db.execute(`UPDATE products SET syncStatus = 'synced' WHERE id = ?`, [entity.id]);
+      return;
+    }
+
+    // Bills made since then are sent on their own, so the stock starts from the opening stock
+    payload.openingStock = payload.stockQuantity = Number(entity.openingStock || 0);
+    const response = await apiClient.post(API_ENDPOINTS.PRODUCTS.BASE, payload);
+    const serverId = Number((response.data?.data || response.data)?.id);
+    // The list can have loaded the same product in between
+    await db.execute(`DELETE FROM products WHERE id = ?`, [serverId]);
+    await db.execute(`UPDATE products SET id = ?, syncStatus = 'synced' WHERE id = ?`, [serverId, entity.id]);
+    await outboxRepo.rebaseEntity(this.tableName, entity.id, serverId, serverId);
   }
 
-  public async saveRawProducts(rawProducts: any[]): Promise<Product[]> {
+  /** Products the server does not have yet: waiting to be sent, or refused by it */
+  public async getUnsent(search = ''): Promise<Product[]> {
+    const like = `%${search.trim()}%`;
+    const res = await db.execute(
+      `SELECT * FROM products
+       WHERE id IN (SELECT entityId FROM outbox WHERE entityType = 'products' AND operation = 'CREATE')
+         AND (name LIKE ? OR sku LIKE ? OR barcode LIKE ?)
+       ORDER BY createdAt DESC`,
+      [like, like, like],
+    );
+    return ((res.rows as any[]) || []).map((row) => this.fromRow(row));
+  }
+
+  /**
+   * @param stockChanging an unsent bill or return existed when the list was requested: the server's
+   * stock may not contain it, so the stock on this device (which does) is kept until the next refresh.
+   */
+  public async saveRawProducts(rawProducts: any[], stockChanging = false): Promise<Product[]> {
     const normalizedProducts: Product[] = [];
+    const keepStock = stockChanging || (await outboxRepo.hasUnsentStockChange());
 
     for (const item of rawProducts) {
       const purchasePrice = item.purchasePrice !== undefined && item.purchasePrice !== null ? Number(item.purchasePrice) : Number(item.cost ?? 0);
@@ -215,6 +219,8 @@ export class ProductRepository extends BaseRepository<Product> {
         sku: item.sku || item.productCode || '',
         barcode: item.barcode || undefined,
         hsn: item.hsnCode || item.hsn || undefined,
+        gst: Number(item.gst || 0),
+        isPriceInclusive: Boolean(item.isPriceInclusive),
         description: item.description || undefined,
         price: retailPrice,
         cost: purchasePrice,
@@ -250,19 +256,22 @@ export class ProductRepository extends BaseRepository<Product> {
 
       const existing = await this.getById(product.id);
       if (existing) {
+        if (keepStock) product.stockQuantity = existing.stockQuantity;
         await this.update(product, false);
         const duplicateResult = await db.execute(
-          `SELECT id FROM products WHERE syncStatus = 'pending_insert' AND (sku = ? OR name = ?) AND id != ?`,
+          `SELECT id FROM products WHERE syncStatus = 'pending_insert' AND sku = ? AND name = ? AND id != ?`,
           [product.sku, product.name, product.id],
         );
         const duplicateRow = Array.isArray(duplicateResult.rows) ? duplicateResult.rows[0] : undefined;
         if (duplicateRow) {
           await db.execute(`DELETE FROM products WHERE id = ?`, [duplicateRow.id]);
           await outboxRepo.removeForEntity('products', Number(duplicateRow.id));
+          // Bills saved for the local copy belong to the server record
+          await outboxRepo.rebaseEntity('products', Number(duplicateRow.id), product.id, product.id);
         }
       } else {
         const pendingResult = await db.execute(
-          `SELECT id FROM products WHERE syncStatus = 'pending_insert' AND (sku = ? OR name = ?) LIMIT 1`,
+          `SELECT id FROM products WHERE syncStatus = 'pending_insert' AND sku = ? AND name = ? LIMIT 1`,
           [product.sku, product.name],
         );
         const pendingRow = Array.isArray(pendingResult.rows) ? pendingResult.rows[0] : undefined;
@@ -272,6 +281,7 @@ export class ProductRepository extends BaseRepository<Product> {
             `UPDATE products SET id = ?, syncStatus = 'synced' WHERE id = ?`,
             [product.id, pendingRow.id],
           );
+          await outboxRepo.removeForEntity('products', Number(pendingRow.id));
           await outboxRepo.rebaseEntity('products', Number(pendingRow.id), product.id, product.id);
         } else {
           await this.insert(product, false);
@@ -297,57 +307,52 @@ export class ProductRepository extends BaseRepository<Product> {
       return Number(b.id || 0) - Number(a.id || 0);
     });
 
-    return normalizedProducts;
+    return [...(await this.getUnsent()), ...normalizedProducts];
   }
 
   public override async delete(id: number, shouldSync = true): Promise<void> {
-    const entity = await this.getById(id);
     await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [id]);
-    if (shouldSync) {
-      await tombstoneRepo.add(this.tableName, id);
-      await outboxRepo.removeForEntity(this.tableName, id);
-      if (/^\d+$/.test(String(id))) {
-        await outboxRepo.add(this.tableName, id, 'DELETE', entity || { id });
-        this.requestSync();
-      }
-      try {
-        await apiClient.delete(API_ENDPOINTS.PRODUCTS.BY_ID(id));
-      } catch (e) {
-        console.warn(`Failed to delete product ${id} from API:`, e);
-      }
-    }
+    if (!shouldSync) return;
+    await outboxRepo.removeForEntity(this.tableName, id);
+    if (isLocalId(id)) return;
+    await tombstoneRepo.add(this.tableName, id);
+    await outboxRepo.add(this.tableName, id, 'DELETE');
+    await this.syncNow();
   }
 
   async syncOutboxItem(item: OutboxItem): Promise<void> {
-    if (item.operation !== 'DELETE' && (await tombstoneRepo.isDeleted(this.tableName, item.entityId))) {
-      return;
-    }
     if (item.operation === 'DELETE') {
-      if (!/^\d+$/.test(String(item.entityId))) return;
       try {
         await apiClient.delete(API_ENDPOINTS.PRODUCTS.BY_ID(item.entityId));
       } catch (e: any) {
-        const status = e?.response?.status ?? e?.status;
-        if (status >= 400 && status < 500) {
-          return;
-        }
+        const status = Number(e?.response?.status || 0);
+        if (status === 404) return;
+        // Refused: the product still exists, show it again
+        if (status >= 400 && status < 500) await tombstoneRepo.remove(this.tableName, item.entityId);
         throw e;
       }
       return;
     }
+    if (await tombstoneRepo.isDeleted(this.tableName, item.entityId)) return;
     const entity = item.payload ? (JSON.parse(item.payload) as Product) : await this.getById(item.entityId);
     if (!entity) throw new Error(`Product ${item.entityId} not found`);
+    if (item.operation === 'CREATE' && item.lastError) {
+      // The server can have saved it although its answer was lost: loading the list links the two
+      await this.fetchFromApi();
+      if (!(await this.getById(entity.id))) return;
+    }
     await this.syncWithApi(entity, item.operation === 'CREATE' ? 'insert' : 'update');
   }
 
   public async fetchFromApi(): Promise<Product[]> {
     try {
+      const stockChanging = await outboxRepo.hasUnsentStockChange();
       const response = await apiClient.get(API_ENDPOINTS.PRODUCTS.BASE);
       const rawProducts: any[] = response.data?.data || response.data || [];
 
       if (!Array.isArray(rawProducts)) return [];
 
-      return await this.saveRawProducts(rawProducts);
+      return await this.saveRawProducts(rawProducts, stockChanging);
     } catch (error) {
       console.error('Failed to fetch products from API:', error);
       return [];
@@ -383,7 +388,16 @@ export class ProductRepository extends BaseRepository<Product> {
 
   public override async update(entity: Product, shouldSync = true): Promise<void> {
     entity.updatedAt = new Date().toISOString();
-    return super.update(entity, shouldSync);
+    await super.update(entity, false);
+    if (!shouldSync) return;
+    const create = await outboxRepo.getCreate(this.tableName, entity.id);
+    if (create && isSurelyUnsent(create)) {
+      const { openingStock } = JSON.parse(create.payload || '{}');
+      await outboxRepo.replaceCreate(create, { ...entity, openingStock });
+    } else {
+      await outboxRepo.add(this.tableName, entity.id, 'UPDATE', entity);
+    }
+    await this.syncNow();
   }
 
   public async getPaginated(params: {
@@ -500,7 +514,7 @@ export class ProductRepository extends BaseRepository<Product> {
     const wholesalePrice = Number(data.wholesalePrice ?? data.retailPrice ?? data.price ?? 0);
     const purchasePrice = Number(data.purchasePrice ?? data.cost ?? 0);
     const unitId = data.unitId ? Number(data.unitId) : (data.baseUnitId ? Number(data.baseUnitId) : undefined);
-    const stockQty = data.stockQuantity !== undefined ? Number(data.stockQuantity) : 10;
+    const stockQty = Number(data.stockQuantity || 0);
     const cRate = data.conversionRate && Number(data.conversionRate) > 0 ? Number(data.conversionRate) : 1;
 
     const payload: any = {
@@ -522,11 +536,18 @@ export class ProductRepository extends BaseRepository<Product> {
     if (data.barcode) payload.barcode = data.barcode;
     if (data.description) payload.description = data.description;
     if (data.categoryId) payload.categoryId = Number(data.categoryId);
+    if (data.subCategoryId) payload.subCategoryId = Number(data.subCategoryId);
     if (data.brandId) payload.brandId = Number(data.brandId);
+    if (data.lowStockThreshold !== undefined) payload.lowStockThreshold = Number(data.lowStockThreshold);
+    if (data.gst !== undefined) {
+      payload.gst = Number(data.gst);
+      payload.isPriceInclusive = Boolean(data.isPriceInclusive);
+    }
     if (data.subUnitId || data.subunitId) {
       payload.subUnitId = Number(data.subUnitId || data.subunitId);
     }
 
+    let firstError = '';
     try {
       const response = await apiClient.post(API_ENDPOINTS.PRODUCTS.BASE, payload);
       const serverData = response.data?.data || response.data;
@@ -571,12 +592,16 @@ export class ProductRepository extends BaseRepository<Product> {
         throw err;
       }
       console.warn('[ProductRepository] createDirect API error, fallback to offline:', err?.message);
+      firstError = String(err?.message || err);
     }
 
     // Offline fallback
+    const sameSku = await db.execute(`SELECT id FROM products WHERE sku = ?`, [sku]);
+    if (sameSku.rows?.length) throw new Error(`A product with the SKU ${sku} already exists`);
     const now = new Date().toISOString();
     const fallbackEntity: Product = {
-      id: Math.floor(Math.random() * -1000000000),
+      ...data,
+      id: nextLocalId(),
       name: trimmedName,
       sku,
       productCode: sku,
@@ -594,18 +619,25 @@ export class ProductRepository extends BaseRepository<Product> {
       updatedAt: now,
       syncStatus: 'pending_insert',
     };
-    await this.insert(fallbackEntity, true);
+    await this.insert(fallbackEntity, false);
+    const item = await outboxRepo.add(this.tableName, fallbackEntity.id, 'CREATE', fallbackEntity);
+    await outboxRepo.updateStatus(item.id, 'PENDING', firstError);
+    await this.syncNow();
     return fallbackEntity;
   }
 
   public async updateDirect(id: number, data: Partial<Product>): Promise<Product> {
     const existing = await this.getById(id);
-    const serverId = (existing as any)?.backendId || id;
     const merged: Product = { ...(existing || {}), ...data, id } as Product;
+    if (await outboxRepo.getCreate(this.tableName, id)) {
+      const unsent: Product = { ...merged, stockQuantity: existing?.stockQuantity ?? 0, syncStatus: 'pending_insert' };
+      await this.update(unsent, true);
+      return unsent;
+    }
     const payload = this.toApiPayload(merged);
 
     try {
-      const response = await apiClient.put(API_ENDPOINTS.PRODUCTS.BY_ID(serverId), payload);
+      const response = await apiClient.put(API_ENDPOINTS.PRODUCTS.BY_ID(id), payload);
       const serverData = response.data?.data || response.data || {};
       const updatedEntity: Product = {
         ...merged,

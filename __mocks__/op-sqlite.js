@@ -1,241 +1,189 @@
-const storageKey = 'billing_app.sqlite.mock';
-const tables = [
-  'users',
-  'categories',
-  'sub_categories',
-  'units',
-  'brands',
-  'sub_units',
-  'unit_conversions',
-  'products',
-  'customers',
-  'suppliers',
-  'payments',
-  'sales',
-  'sale_items',
-  'purchases',
-  'purchase_items',
-  'expenses',
-  'settings',
-  'outbox',
-  'sync_metadata',
-  'tombstones',
-  'departments',
-  'designations',
-  'shifts',
-  'employees',
-  'attendances',
-  'leaves',
-  'leave_types',
-  'holidays',
-  'payrolls',
-];
+/* eslint-env browser */
+/**
+ * Web version of @op-engineering/op-sqlite: real SQLite (sql.js) kept in IndexedDB.
+ *
+ * The database lives in memory and is written to IndexedDB shortly after a change, and at once
+ * when the outbox changes, so a sale made offline survives closing the tab.
+ *
+ * Two tabs share the stored file. A tab that finds newer data there takes it over and repeats its
+ * own unsaved changes on top, so an unsent bill of the other tab is never overwritten.
+ */
+import initSqlJs from 'sql.js';
+import wasmUrl from 'sql.js/dist/sql-wasm-browser.wasm?url';
 
-const load = () => {
+const LEGACY_KEY = 'billing_app.sqlite.mock';
+const STORE = 'files';
+const SAVE_DELAY_MS = 400;
+
+const request = (req) =>
+  new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+
+const openIndexedDb = () => {
+  const req = indexedDB.open('billing_app', 1);
+  req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+  return request(req);
+};
+
+const toSqlValue = (value) => {
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'bigint') return Number(value);
+  return value;
+};
+
+const readLegacyRows = () => {
   try {
-    const saved = JSON.parse(globalThis.localStorage?.getItem(storageKey) || '{}');
-    const allTableKeys = Array.from(new Set([...tables, ...Object.keys(saved)]));
-    const result = Object.fromEntries(
-      allTableKeys.map((table) => {
-        const rows = (saved[table] || []).filter((row) => {
-          if (!row || typeof row !== 'object') return false;
-          // Filter out rows that were saved with all undefined values
-          const values = Object.values(row);
-          return values.length > 0 && values.some((v) => v !== undefined && v !== null);
-        });
-        return [table, rows];
-      })
-    );
-    return result;
+    return JSON.parse(localStorage.getItem(LEGACY_KEY) || 'null');
   } catch {
-    return Object.fromEntries(tables.map((table) => [table, []]));
+    return null;
   }
 };
 
-const save = (data) => globalThis.localStorage?.setItem(storageKey, JSON.stringify(data));
-
-export const open = () => {
-  const data = load();
-  const execute = async (query, args = []) => {
-    const sql = query.replace(/\s+/g, ' ').trim();
-    const tableMatch = sql.match(/(?:FROM|INTO|UPDATE|TABLE)\s+([a-z_]+)/i);
-    const table = tableMatch?.[1]?.toLowerCase();
-    if (!table) return { rows: [] };
-    if (!data[table]) data[table] = [];
-    if (/^CREATE TABLE|^ALTER TABLE/i.test(sql)) return { rows: [] };
-
-    if (/^SELECT COUNT\(\*\)/i.test(sql)) {
-      if (/WHERE/i.test(sql)) {
-        const rows = data[table].filter((row) => ['PENDING', 'FAILED'].includes(row.status));
-        return { rows: [{ count: rows.length }] };
+/** Rows of the earlier web storage (plain JSON in localStorage), taken over once. */
+const importLegacyRows = (run, saved) => {
+  let lost = 0;
+  const tables = new Set(run("SELECT name FROM sqlite_master WHERE type = 'table'").rows.map((t) => t.name));
+  for (const [table, rows] of Object.entries(saved)) {
+    if (!tables.has(table) || !Array.isArray(rows)) continue;
+    const columns = run(`PRAGMA table_info(${table})`).rows;
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      const values = [];
+      for (const c of columns) {
+        const value = toSqlValue(row[c.name]);
+        if (value !== null) values.push([c.name, typeof value === 'object' ? JSON.stringify(value) : value]);
+        else if (c.notnull && c.dflt_value === null && !c.pk) values.push([c.name, c.type === 'TEXT' ? '' : 0]);
       }
-      return { rows: [{ count: data[table].length }] };
-    }
-    if (/^SELECT 1 FROM/i.test(sql)) {
-      const row = data[table].find((item) => item.entityType === args[0] && item.entityId === args[1]);
-      return { rows: row ? [{ 1: 1 }] : [] };
-    }
-    if (/^SELECT/i.test(sql)) {
-      let rows = [...data[table]];
-
-      if (/WHERE id = \?/i.test(sql)) {
-        rows = rows.filter((row) => String(row.id) === String(args[0]));
-      } else if (/WHERE syncStatus = 'pending_insert' AND name = \?/i.test(sql)) {
-        rows = rows.filter(
-          (row) =>
-            row.syncStatus === 'pending_insert' &&
-            String(row.name || '').toLowerCase() === String(args[0] || '').toLowerCase() &&
-            (args[1] === undefined || String(row.id) !== String(args[1]))
+      if (values.length === 0) continue;
+      try {
+        run(
+          `INSERT OR REPLACE INTO ${table} (${values.map(([name]) => name).join(', ')}) VALUES (${values.map(() => '?').join(', ')})`,
+          values.map(([, value]) => value),
         );
-      } else if (/WHERE key = \?/i.test(sql)) {
-        rows = rows.filter((row) => row.key === args[0]);
-      } else if (/WHERE entityType = \? AND entityId = \?/i.test(sql)) {
-        rows = rows.filter((row) => row.entityType === args[0] && row.entityId === args[1]);
-      } else if (/WHERE (?:[a-z_]+\.)?saleId = \?/i.test(sql)) {
-        rows = rows.filter((row) => String(row.saleId) === String(args[0]));
-      } else if (/WHERE (?:[a-z_]+\.)?purchaseId = \?/i.test(sql)) {
-        rows = rows.filter((row) => String(row.purchaseId) === String(args[0]));
-      } else if (/WHERE (?:[a-z_]+\.)?quotationId = \?/i.test(sql)) {
-        rows = rows.filter((row) => String(row.quotationId) === String(args[0]));
-      } else if (/WHERE invoiceNumber = \?/i.test(sql)) {
-        rows = rows.filter(
-          (row) => String(row.invoiceNumber) === String(args[0]) || (args[1] && String(row.reference) === String(args[1]))
-        );
-      } else if (/WHERE (?:[a-z_]+\.)?id IN/i.test(sql)) {
-        const idSet = new Set(args.map(String));
-        rows = rows.filter((row) => idSet.has(String(row.id)));
-      } else if (/WHERE (?:[a-z_]+\.)?saleId IN/i.test(sql)) {
-        const idSet = new Set(args.map(String));
-        rows = rows.filter((row) => idSet.has(String(row.saleId)));
-      }
-
-      if (/ORDER BY updatedAt DESC/i.test(sql)) rows.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-      if (/ORDER BY createdAt ASC/i.test(sql)) rows.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-      if (/ORDER BY (?:[a-z_]+\.)?id ASC/i.test(sql)) rows.sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
-      if (/ORDER BY (?:[a-z_]+\.)?id DESC/i.test(sql)) rows.sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
-      const limit = sql.match(/LIMIT (\d+)/i);
-      if (limit) rows = rows.slice(0, Number(limit[1]));
-      return { rows };
-    }
-
-    if (/^INSERT/i.test(sql)) {
-      const columns = sql.match(/\(([^)]+)\)/)?.[1].split(',').map((value) => value.trim()) || [];
-      if (args && args.length > 0) {
-        const row = Object.fromEntries(columns.map((column, index) => [column, args[index]]));
-        if (row.id === undefined || row.id === null) {
-          row.id = data[table].length > 0 ? Math.max(...data[table].map((i) => Number(i.id) || 0)) + 1 : 1;
-        }
-        const index = data[table].findIndex((item) => String(item.id) === String(row.id));
-        if (index >= 0) data[table][index] = { ...data[table][index], ...row };
-        else data[table].push(row);
-      } else {
-        const valuesPart = sql.match(/VALUES\s+([\s\S]+)$/i)?.[1];
-        if (valuesPart) {
-          const tupleRegex = /\(([^)]+)\)/g;
-          let match;
-          while ((match = tupleRegex.exec(valuesPart)) !== null) {
-            const rawVals = match[1].split(',').map((v) => {
-              const trimmed = v.trim();
-              if (trimmed === 'NULL') return null;
-              if (
-                (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
-                (trimmed.startsWith('"') && trimmed.endsWith('"'))
-              ) {
-                return trimmed.slice(1, -1).replace(/''/g, "'");
-              }
-              const num = Number(trimmed);
-              return isNaN(num) ? trimmed : num;
-            });
-            const row = Object.fromEntries(columns.map((col, idx) => [col, rawVals[idx]]));
-            if (row.id === undefined || row.id === null) {
-              row.id = data[table].length > 0 ? Math.max(...data[table].map((i) => Number(i.id) || 0)) + 1 : 1;
-            }
-            const index = data[table].findIndex((item) => String(item.id) === String(row.id));
-            if (index >= 0) data[table][index] = { ...data[table][index], ...row };
-            else data[table].push(row);
-          }
+      } catch (error) {
+        // Rows the server already has come back with the next sync
+        if (table === 'outbox' || (row.syncStatus && row.syncStatus !== 'synced')) {
+          lost += 1;
+          console.error(`Could not take over a ${table} row from the old storage`, error);
         }
       }
-      save(data);
-      return { rows: [] };
     }
-
-    if (/^UPDATE/i.test(sql)) {
-      if (/WHERE saleId = \?/i.test(sql)) {
-        const targetSaleId = String(args[args.length - 1]);
-        data[table].forEach((row) => {
-          if (String(row.saleId) === targetSaleId) {
-            if (/SET saleId = \?, syncStatus =/i.test(sql)) {
-              row.saleId = args[0];
-              row.syncStatus = 'synced';
-            } else if (/SET syncStatus =/i.test(sql)) {
-              row.syncStatus = 'synced';
-            }
-          }
-        });
-        save(data);
-        return { rows: [] };
-      }
-
-      if (/UPDATE products SET stockQuantity = stockQuantity - \? WHERE id = \?/i.test(sql)) {
-        const targetId = String(args[1]);
-        const row = data[table].find((item) => String(item.id) === targetId);
-        if (row) {
-          row.stockQuantity = (Number(row.stockQuantity) || 0) - Number(args[0]);
-          save(data);
-        }
-        return { rows: [] };
-      }
-
-      const id = String(args[args.length - 1]);
-      const row = data[table].find((item) => String(item.id) === id);
-      if (row) {
-        if (/SET id = \?, backendId = \?, syncStatus = 'synced'/i.test(sql)) {
-          row.id = args[0];
-          row.backendId = args[1];
-          row.syncStatus = 'synced';
-        } else if (/SET id = \?, syncStatus =/i.test(sql)) {
-          row.id = args[0];
-          row.syncStatus = 'synced';
-        } else {
-          const assignments = sql.match(/ SET (.+) WHERE/i)?.[1].split(',').map((value) => value.trim().split(' = ')[0]) || [];
-          assignments.forEach((column, index) => {
-            if (args[index] !== undefined) row[column] = args[index];
-          });
-        }
-        save(data);
-      }
-      return { rows: [] };
-    }
-
-    if (/^DELETE/i.test(sql)) {
-      if (/WHERE syncStatus = 'synced' AND id NOT IN/i.test(sql)) {
-        const idSet = new Set(args.map(String));
-        data[table] = data[table].filter((row) => row.syncStatus !== 'synced' || idSet.has(String(row.id)));
-      } else if (/WHERE syncStatus = 'synced'/i.test(sql)) {
-        data[table] = data[table].filter((row) => row.syncStatus !== 'synced');
-      } else if (/WHERE (?:[a-z_]+\.)?saleId = \?/i.test(sql)) {
-        data[table] = data[table].filter((row) => String(row.saleId) !== String(args[0]));
-      } else if (/WHERE (?:[a-z_]+\.)?saleId IN/i.test(sql)) {
-        const idSet = new Set(args.map(String));
-        data[table] = data[table].filter((row) => !idSet.has(String(row.saleId)));
-      } else if (/WHERE (?:[a-z_]+\.)?purchaseId = \?/i.test(sql)) {
-        data[table] = data[table].filter((row) => String(row.purchaseId) !== String(args[0]));
-      } else if (/WHERE (?:[a-z_]+\.)?id IN/i.test(sql)) {
-        const idSet = new Set(args.map(String));
-        data[table] = data[table].filter((row) => !idSet.has(String(row.id)));
-      } else if (/WHERE id = \?/i.test(sql)) {
-        data[table] = data[table].filter((row) => String(row.id) !== String(args[0]));
-      } else if (/WHERE entityType = \? AND entityId = \?/i.test(sql)) {
-        data[table] = data[table].filter((row) => row.entityType !== args[0] || row.entityId !== args[1]);
-      }
-      save(data);
-      return { rows: [] };
-    }
-
-    return { rows: [] };
-  };
-  return { execute, executeBatch: async () => ({ rowsAffected: 0 }), close: () => {}, attach: () => {}, detach: () => {} };
+  }
+  return lost;
 };
 
-export const openAsync = async (params) => open(params);
+export const openAsync = async () => {
+  const SQL = await initSqlJs({ locateFile: () => wasmUrl });
+  const store = await openIndexedDb().catch((error) => {
+    console.error('IndexedDB is not available, data is kept only until the tab closes', error);
+    return null;
+  });
+  const files = (mode) => store.transaction(STORE, mode).objectStore(STORE);
+
+  let database;
+  let version = 0;
+  let newestVersion = 0;
+  let timer = null;
+  let unsaved = []; // changes since the last save, as functions that repeat them
+  let schemaReady = false;
+
+  const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('billing_app_db');
+  if (tabs) tabs.onmessage = (event) => (newestVersion = Math.max(newestVersion, event.data));
+
+  /** Switch to the stored file and repeat what this tab has not saved yet. */
+  const take = (file) => {
+    database?.close();
+    database = new SQL.Database(file?.bytes);
+    version = file?.version || 0;
+    for (const change of unsaved) {
+      try {
+        change();
+      } catch (error) {
+        // The other tab already did the same: column added, or the same server row stored
+        console.warn('Local change was already there', error?.message);
+      }
+    }
+  };
+  const load = async () => take(store ? await request(files('readonly').get('db')) : null);
+
+  const run = (sql, args = []) => {
+    const statement = database.prepare(sql);
+    try {
+      statement.bind(args.map(toSqlValue));
+      const rows = [];
+      while (statement.step()) rows.push(statement.getAsObject());
+      return { rows };
+    } finally {
+      statement.free();
+    }
+  };
+
+  const save = async () => {
+    clearTimeout(timer);
+    timer = null;
+    if (unsaved.length === 0 || !store) return;
+    const target = files('readwrite');
+    const stored = await request(target.get('db'));
+    if ((stored?.version || 0) !== version) take(stored);
+    const next = version + 1;
+    await request(target.put({ version: next, bytes: database.export() }, 'db'));
+    version = next;
+    unsaved = [];
+    tabs?.postMessage(version);
+  };
+
+  // One thing at a time: statements, saves and reloads never overlap
+  let queue = load();
+  const enqueue = (task) => {
+    const result = queue.then(task);
+    queue = result.catch(() => undefined);
+    return result;
+  };
+  const saveSafely = () => enqueue(save).catch((error) => console.error('Local database was not saved', error));
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') saveSafely();
+  });
+  window.addEventListener('pagehide', saveSafely);
+
+  const execute = (sql, args) =>
+    enqueue(async () => {
+      if (newestVersion > version) await load();
+
+      const isSchema = /^\s*(CREATE|ALTER)\b/i.test(sql);
+      if (!isSchema && !schemaReady) {
+        schemaReady = true;
+        const legacy = readLegacyRows();
+        if (legacy) {
+          let lost = importLegacyRows(run, legacy);
+          unsaved.push(() => (lost = importLegacyRows(run, legacy)));
+          await save();
+          if (lost === 0) localStorage.removeItem(LEGACY_KEY);
+        }
+      }
+      if (/^\s*(SELECT|PRAGMA|EXPLAIN)\b/i.test(sql)) return { ...run(sql, args), rowsAffected: 0 };
+
+      let result;
+      const change = () => {
+        const { rows } = run(sql, args);
+        const rowsAffected = database.getRowsModified();
+        result = { rows, rowsAffected, insertId: run('SELECT last_insert_rowid() AS id').rows[0].id };
+      };
+      change();
+      if (store) unsaved.push(change);
+      if (/\boutbox\b/i.test(sql) && !isSchema) await save();
+      else if (!timer) timer = setTimeout(saveSafely, SAVE_DELAY_MS);
+      return result;
+    });
+
+  await queue;
+  return { execute };
+};
+
+export const open = () => {
+  throw new Error('Use openAsync on web');
+};

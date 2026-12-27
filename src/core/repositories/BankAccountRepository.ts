@@ -112,10 +112,13 @@ export class BankAccountRepository extends BaseRepository<BankAccount> {
         const response = await apiClient.post(API_ENDPOINTS.BANKING.ACCOUNTS, apiPayload);
         const serverId = response.data?.id || (response.data?.data && response.data.data.id);
         if (serverId && serverId.toString() !== entity.id.toString()) {
+          // The list can have loaded the same record in between
+          await db.execute(`DELETE FROM bank_accounts WHERE id = ?`, [Number(serverId)]);
           await db.execute(
             `UPDATE bank_accounts SET id = ?, syncStatus = 'synced' WHERE id = ?`,
             [serverId.toString(), entity.id]
           );
+          await outboxRepo.rebaseEntity('bank_accounts', entity.id, Number(serverId), Number(serverId));
           syncSuccess = true;
         } else if (response.status >= 200 && response.status < 300) {
           syncSuccess = true;

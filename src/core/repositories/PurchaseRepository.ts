@@ -1,27 +1,40 @@
 import { BaseRepository } from './BaseRepository';
-import { nextLocalId } from '../../shared/utils/localId';
+import { isLocalId, nextLocalId } from '../../shared/utils/localId';
 import { Purchase, PurchaseItem } from '../../types/models';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
-import { outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
+import { isSurelyUnsent, outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
 import { useProductStore } from '../../features/products/store/productStore';
 import { useUnitStore } from '../../features/units/store/unitStore';
 import { useSubUnitStore } from '../../features/sub_units/store/subUnitStore';
+import { getLocalDateString } from '../../shared/utils/dateUtils';
+import {
+  advanceOnBill,
+  billImpact,
+  billState,
+  cashOnBill,
+  changePartyBalance,
+  isPosted,
+  money,
+  partiesWithUnsyncedMoney,
+  payOpenBills,
+  setPartyBalanceFromServer,
+} from './partyLedger';
 
 export class PurchaseRepository extends BaseRepository<Purchase> {
   protected tableName = 'purchases';
 
   protected getInsertColumns(): string {
-    return 'id, invoiceNumber, reference, supplierId, supplierName, date, subtotal, discount, orderTax, shipping, gst, total, paid, due, status, paymentStatus, notes, previousDue, advancePayment, showPreviousBalance, clientRequestId, createdAt, updatedAt, syncStatus';
+    return 'id, invoiceNumber, reference, supplierId, supplierName, date, subtotal, discount, orderTax, shipping, gst, total, paid, due, status, paymentStatus, notes, previousDue, advancePayment, showPreviousBalance, cashReceived, clientRequestId, createdAt, updatedAt, syncStatus';
   }
 
   protected getInsertPlaceholders(): string {
-    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
   }
 
   protected getUpdateSet(): string {
-    return 'invoiceNumber = ?, reference = ?, supplierId = ?, supplierName = ?, date = ?, subtotal = ?, discount = ?, orderTax = ?, shipping = ?, gst = ?, total = ?, paid = ?, due = ?, status = ?, paymentStatus = ?, notes = ?, previousDue = ?, advancePayment = ?, showPreviousBalance = ?, clientRequestId = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
+    return 'invoiceNumber = ?, reference = ?, supplierId = ?, supplierName = ?, date = ?, subtotal = ?, discount = ?, orderTax = ?, shipping = ?, gst = ?, total = ?, paid = ?, due = ?, status = ?, paymentStatus = ?, notes = ?, previousDue = ?, advancePayment = ?, showPreviousBalance = ?, cashReceived = ?, clientRequestId = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
   }
 
   protected toRow(entity: Purchase): any[] {
@@ -46,6 +59,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       entity.previousDue || 0,
       entity.advancePayment || 0,
       entity.showPreviousBalance ? 1 : 0,
+      entity.cashReceived ?? null,
       entity.clientRequestId || null,
       entity.createdAt,
       entity.updatedAt,
@@ -75,6 +89,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       previousDue: Number(row.previousDue || 0),
       advancePayment: Number(row.advancePayment || 0),
       showPreviousBalance: Boolean(row.showPreviousBalance),
+      cashReceived: row.cashReceived === null || row.cashReceived === undefined ? undefined : Number(row.cashReceived),
       clientRequestId: row.clientRequestId ? String(row.clientRequestId) : undefined,
       createdAt: String(row.createdAt || new Date().toISOString()),
       updatedAt: String(row.updatedAt || new Date().toISOString()),
@@ -98,7 +113,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
          LEFT JOIN products p ON (pi.productId = p.id OR (pi.productId IS NULL AND pi.productName = p.name))
          LEFT JOIN brands b ON (p.brandId = b.id OR p.brandId = b.backendId)
          LEFT JOIN sub_units su ON (p.subunitId = su.id OR p.subunitId = su.backendId)
-         LEFT JOIN units u ON (p.unitId = u.id OR p.unitId = u.backendId OR p.baseUnitId = u.id OR p.baseUnitId = u.backendId)
+         LEFT JOIN units u ON (p.unitId = u.id OR p.unitId = u.backendId)
          WHERE pi.purchaseId = ?
          ORDER BY pi.id ASC`,
         [purchaseId]
@@ -223,6 +238,16 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     void import('../sync/SyncEngine').then(({ syncEngine }) => syncEngine.syncNow());
   }
 
+  /** How the server finds this bill: by its id. Two suppliers can use the same bill number. */
+  private async serverRef(entity: Purchase): Promise<string | number> {
+    if (!isLocalId(entity.id)) return entity.id;
+    if (await outboxRepo.getCreate(this.tableName, entity.id)) {
+      throw new Error(`Purchase ${entity.invoiceNumber || entity.id} is not on the server yet; will retry`);
+    }
+    // Row of an older app version, saved without the id of the server
+    return encodeURIComponent(String(entity.invoiceNumber || entity.reference || entity.id));
+  }
+
   protected async syncWithApi(entity: Purchase, operation: 'insert' | 'update' | 'delete'): Promise<void> {
     try {
       if (operation === 'delete') {
@@ -263,6 +288,12 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         }
       }
 
+      if (items.some((it: any) => isLocalId(it.productId))) {
+        throw new Error(
+          `Purchase ${entity.invoiceNumber || entity.id}: a new product in it is not on the server yet; will retry`,
+        );
+      }
+
       const entityWarehouseId = Number((entity as any).warehouseId);
       const entityBranchId = Number((entity as any).branchId);
       const apiPayload: any = {
@@ -278,13 +309,16 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         discountTotal: Number(entity.discount || 0),
         shipping: Number(entity.shipping || 0),
         grandTotal: Number(entity.total || 0),
-        paid: Number(entity.paid || 0),
+        // Cash paid with this bill. The server works out the advance and what the bill still owes.
+        cashReceived: cashOnBill(entity),
+        paid: money(cashOnBill(entity) + advanceOnBill(entity)),
         due: Number(entity.due || 0),
         paymentStatus: entity.paymentStatus || 'Unpaid',
         notes: entity.notes || undefined,
         previousDue: entity.previousDue !== undefined ? Number(entity.previousDue) : 0,
         advancePayment: entity.advancePayment !== undefined ? Number(entity.advancePayment) : 0,
         showPreviousBalance: Boolean(entity.showPreviousBalance),
+        balanceAdjustment: entity.balanceAdjustment !== undefined ? Number(entity.balanceAdjustment) : undefined,
         clientRequestId: entity.clientRequestId || undefined,
         items: items.map((it: any) => ({
           productId: Number(it.productId),
@@ -301,14 +335,13 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       };
 
       if (operation !== 'update') {
-        apiPayload.paymentAmount = Number(entity.paid || 0);
+        apiPayload.paymentAmount = apiPayload.paid;
         apiPayload.paymentMethod = 'CASH';
       }
 
       let response: any;
       if (operation === 'update') {
-        const targetServerId = entity.invoiceNumber || entity.reference || entity.id;
-        response = await apiClient.put(API_ENDPOINTS.PURCHASES.BY_ID(targetServerId), apiPayload);
+        response = await apiClient.put(API_ENDPOINTS.PURCHASES.BY_ID(await this.serverRef(entity)), apiPayload);
       } else {
         response = await apiClient.post(API_ENDPOINTS.PURCHASES.BASE, apiPayload);
       }
@@ -342,14 +375,13 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
           } catch {}
         }
 
-        if (body?.supplier && body.supplier.outstandingBalance !== undefined) {
-          try {
-            const targetSId = body.supplier.id || entity.supplierId;
-            await db.execute(
-              `UPDATE suppliers SET outstandingBalance = ?, updatedAt = ? WHERE id = ? OR backendId = ?`,
-              [Number(body.supplier.outstandingBalance), new Date().toISOString(), targetSId, targetSId]
-            );
-          } catch {}
+        if (body?.supplier) {
+          await setPartyBalanceFromServer(
+            'supplier',
+            body.supplier.id || entity.supplierId,
+            body.supplier.outstandingBalance,
+            { entityType: this.tableName, entityId: returnedId || entity.id },
+          ).catch(() => undefined);
         }
       }
     } catch (error) {
@@ -388,6 +420,8 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     purchase.items = items;
 
     if (item.operation === 'UPDATE') {
+      // The bill can have got its server id after this edit was queued
+      purchase.id = item.entityId;
       await this.syncWithApi(purchase, 'update');
     } else {
       await this.syncWithApi(purchase, 'insert');
@@ -412,13 +446,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
   private normalizeApiPurchase(p: any): { purchase: Purchase; items: PurchaseItem[] } {
     const purchaseId = Number(p.id);
     const total = Number(p.grandTotal ?? p.total ?? 0);
-    const paid = Number(
-      p.paymentAmount ??
-        p.paid ??
-        (Array.isArray(p.payments)
-          ? p.payments.reduce((sum: number, pay: any) => sum + Number(pay.amount || pay.payment?.amount || 0), 0)
-          : 0)
-    );
+    const paid = Number(p.paid ?? 0);
     const due = Number(p.due ?? Math.max(0, total - paid));
     let paymentStatus = p.paymentStatus;
     if (!paymentStatus) {
@@ -428,10 +456,10 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     }
 
     const dateStr = p.purchaseDate
-      ? String(p.purchaseDate).slice(0, 10)
+      ? getLocalDateString(p.purchaseDate)
       : p.date
-      ? String(p.date).slice(0, 10)
-      : new Date().toISOString().slice(0, 10);
+      ? getLocalDateString(p.date)
+      : getLocalDateString();
 
     const items: PurchaseItem[] = [];
     let itemsTaxSum = 0;
@@ -560,6 +588,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       previousDue: p.previousDue !== undefined ? Number(p.previousDue) : 0,
       advancePayment: p.advancePayment !== undefined ? Number(p.advancePayment) : 0,
       showPreviousBalance: Boolean(p.showPreviousBalance),
+      cashReceived: p.cashReceived !== undefined && p.cashReceived !== null ? Number(p.cashReceived) : undefined,
       createdAt: p.createdAt ? String(p.createdAt) : new Date().toISOString(),
       updatedAt: p.updatedAt ? String(p.updatedAt) : new Date().toISOString(),
       syncStatus: 'synced',
@@ -595,6 +624,9 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
 
           for (const m of matchedRows) {
             const oldId = Number(m.id);
+            // Two suppliers can use the same bill number. Only an old row without the id of the server is this bill;
+            // one that still waits to be sent gets its id when it arrives.
+            if (!isLocalId(oldId) || (await outboxRepo.getCreate(this.tableName, oldId))) continue;
             if (oldId && oldId !== rawId) {
               const oldPurchase = await super.getById(oldId);
               if (oldPurchase && !existing) existing = oldPurchase;
@@ -606,14 +638,12 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         }
 
         const { purchase, items } = this.normalizeApiPurchase(raw);
-      if (raw?.supplier && raw.supplier.outstandingBalance !== undefined) {
-        try {
-          const targetSId = raw.supplier.id || purchase.supplierId;
-          await db.execute(
-            `UPDATE suppliers SET outstandingBalance = ?, updatedAt = ? WHERE id = ? OR backendId = ?`,
-            [Number(raw.supplier.outstandingBalance), new Date().toISOString(), targetSId, targetSId]
-          );
-        } catch {}
+      if (raw?.supplier) {
+        await setPartyBalanceFromServer(
+          'supplier',
+          raw.supplier.id || purchase.supplierId,
+          raw.supplier.outstandingBalance,
+        ).catch(() => undefined);
       }
         if (existing && existing.syncStatus !== 'synced') {
           // Do not overwrite local pending modifications
@@ -634,7 +664,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
 
           for (const it of items) {
             await db.execute(
-              `INSERT INTO purchase_items (
+              `INSERT OR REPLACE INTO purchase_items (
                 id, purchaseId, productId, productName, quantity, unitPrice, discount, gst, taxAmount, unitCost, unit, unitType, conversionRate, total, createdAt, updatedAt, syncStatus
               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [
@@ -694,14 +724,12 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       }
 
       const { purchase, items } = this.normalizeApiPurchase(raw);
-      if (raw?.supplier && raw.supplier.outstandingBalance !== undefined) {
-        try {
-          const targetSId = raw.supplier.id || purchase.supplierId;
-          await db.execute(
-            `UPDATE suppliers SET outstandingBalance = ?, updatedAt = ? WHERE id = ? OR backendId = ?`,
-            [Number(raw.supplier.outstandingBalance), new Date().toISOString(), targetSId, targetSId]
-          );
-        } catch {}
+      if (raw?.supplier) {
+        await setPartyBalanceFromServer(
+          'supplier',
+          raw.supplier.id || purchase.supplierId,
+          raw.supplier.outstandingBalance,
+        ).catch(() => undefined);
       }
       const existing = await super.getById(purchase.id);
       if (!existing || existing.syncStatus === 'synced') {
@@ -719,7 +747,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
 
           for (const it of items) {
             await db.execute(
-              `INSERT INTO purchase_items (
+              `INSERT OR REPLACE INTO purchase_items (
                 id, purchaseId, productId, productName, quantity, unitPrice, discount, gst, taxAmount, unitCost, unit, unitType, conversionRate, total, createdAt, updatedAt, syncStatus
               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [
@@ -792,8 +820,13 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     const purchaseId = nextLocalId();
     const clientRequestId = purchaseData.clientRequestId || `pur_req_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
+    // Same split as the server: advance shown on the bill, cash paid with it, and what is left
+    const cash = cashOnBill(purchaseData);
+    const advance = advanceOnBill(purchaseData);
     const purchase: Purchase = {
       ...purchaseData,
+      ...billState(purchaseData.total, cash + advance),
+      cashReceived: cash,
       id: purchaseId,
       clientRequestId,
       createdAt: now,
@@ -860,44 +893,25 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       }
     }
 
-    // If purchase has due or advance was applied, update supplier's outstanding balance
-    const advUsed = purchase.showPreviousBalance && Number(purchase.advancePayment || 0) > 0
-      ? Math.min(Number(purchase.advancePayment), Number(purchase.total || 0))
-      : 0;
-
-    if (purchase.supplierId && Number(purchase.supplierId) > 0) {
+    // This bill changes the supplier's balance by its own total and cash only
+    if (purchase.supplierId) {
       try {
-        const sId = Number(purchase.supplierId);
-        if (purchase.showPreviousBalance) {
-          const anchorPrev = Number(purchase.previousDue || 0) - Number(purchase.advancePayment || 0);
-          const newBalance = anchorPrev + Number(purchase.total || 0) - Number(purchase.paid || 0);
-          await db.execute(
-            `UPDATE suppliers SET outstandingBalance = ?, updatedAt = ? WHERE id = ? OR backendId = ?`,
-            [newBalance, now, sId, sId]
-          );
-        } else {
-          const purDue = Number(purchase.due || 0);
-          const balanceDelta = purDue + advUsed;
-          if (balanceDelta !== 0) {
-            await db.execute(
-              `UPDATE suppliers SET outstandingBalance = COALESCE(outstandingBalance, 0) + ?, updatedAt = ? WHERE id = ? OR backendId = ?`,
-              [balanceDelta, now, sId, sId]
-            );
-          }
-        }
+        const correction = purchase.showPreviousBalance ? Number(purchase.balanceAdjustment || 0) : 0;
+        await changePartyBalance('supplier', purchase.supplierId, billImpact(purchase) + correction);
+        await payOpenBills('supplier', purchase.supplierId, cash + advance - purchase.paid, purchaseId);
       } catch (suppErr) {
         console.warn('Failed to update supplier balance on purchase creation:', suppErr);
       }
     }
 
     // If purchase has fresh cash paid, record in payments table (type = 'pay')
-    const freshCashPaid = Math.max(0, Number(purchase.paid || 0) - advUsed);
+    const freshCashPaid = cash;
     if (freshCashPaid > 0) {
       try {
         const invNum = purchase.invoiceNumber || purchase.reference;
         const existingRes = await db.execute(
-          `SELECT id FROM payments WHERE reference = ? AND type = 'pay' LIMIT 1`,
-          [invNum]
+          `SELECT id FROM payments WHERE reference = ? AND supplierId IS ? AND type = 'pay' AND method != 'adjustment' LIMIT 1`,
+          [invNum, Number(purchase.supplierId) || null]
         );
         let existingRows: any[] = [];
         if (existingRes.rows && Array.isArray(existingRes.rows)) existingRows = existingRes.rows;
@@ -940,10 +954,11 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     // Perform direct API sync immediately if online
     try {
       await this.syncWithApi({ ...purchase, items: fullItems }, 'insert');
-      await outboxRepo.removeForEntity(this.tableName, purchaseId);
+      // By its own id: the send above already moved the item to the server's purchase id
+      await outboxRepo.remove(outboxItem.id);
     } catch (e) {
       console.warn('Direct API purchase create error (will sync via outbox):', e);
-      await outboxRepo.updateStatus(outboxItem.id, 'PENDING');
+      await outboxRepo.updateStatus(outboxItem.id, 'PENDING', String((e as any)?.message || e));
       this.requestSync();
     }
 
@@ -1013,31 +1028,57 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       }
     }
 
-    // 2. Adjust Supplier balance difference:
-    const oldDue = Number(existingPurchase?.due || 0);
-    const newDue = Number(purchaseData.due !== undefined ? purchaseData.due : oldDue);
-    const dueDiff = newDue - oldDue;
-    const suppId = purchaseData.supplierId || existingPurchase?.supplierId;
-    if (suppId && Number(suppId) > 0 && dueDiff !== 0) {
-      try {
-        await db.execute(
-          `UPDATE suppliers SET outstandingBalance = MAX(0, COALESCE(outstandingBalance, 0) + ?), updatedAt = ? WHERE id = ?`,
-          [dueDiff, now, Number(suppId)]
-        );
-      } catch (e) {
-        console.warn('Supplier balance update err:', e);
-      }
-    }
-
-    // 3. Update purchase row in SQLite
+    // 2. Update purchase row in SQLite
+    const merged = { ...existingPurchase!, ...purchaseData };
+    const cash = cashOnBill(
+      purchaseData.cashReceived === undefined && purchaseData.paid !== undefined
+        ? { ...merged, cashReceived: undefined }
+        : merged,
+    );
+    // Later payments for this bill stay on it
+    const otherPayments = existingPurchase
+      ? Math.max(
+          0,
+          money(
+            Number(existingPurchase.paid || 0) -
+              Math.min(
+                Number(existingPurchase.total || 0),
+                cashOnBill(existingPurchase) + advanceOnBill(existingPurchase),
+              ),
+          ),
+        )
+      : 0;
     const updatedPurchase: Purchase = {
-      ...existingPurchase!,
-      ...purchaseData,
+      ...merged,
+      ...billState(merged.total, cash + advanceOnBill(merged) + otherPayments),
+      cashReceived: cash,
       id: purchaseId,
       updatedAt: now,
       syncStatus: 'pending_update',
     };
     await this.update(updatedPurchase, false);
+
+    // 3. The supplier's balance moves by the difference to the bill as it was before
+    const shown = (p: Partial<Purchase> | null | undefined) =>
+      p?.showPreviousBalance ? Number(p.previousDue || 0) - Number(p.advancePayment || 0) : 0;
+    const oldSupplierId = Number(existingPurchase?.supplierId || 0);
+    const newSupplierId = Number(updatedPurchase.supplierId || 0);
+    const correction = Number(purchaseData.balanceAdjustment || 0);
+    try {
+      if (oldSupplierId === newSupplierId) {
+        const adjusted = Math.abs(correction) > 0.001 ? shown(updatedPurchase) - shown(existingPurchase) : 0;
+        await changePartyBalance(
+          'supplier',
+          newSupplierId,
+          billImpact(updatedPurchase) - (existingPurchase ? billImpact(existingPurchase) : 0) + adjusted,
+        );
+      } else {
+        if (existingPurchase) await changePartyBalance('supplier', oldSupplierId, -billImpact(existingPurchase));
+        await changePartyBalance('supplier', newSupplierId, billImpact(updatedPurchase) + correction);
+      }
+    } catch (e) {
+      console.warn('Supplier balance update err:', e);
+    }
 
     // 4. Replace purchase items in SQLite
     await db.execute('DELETE FROM purchase_items WHERE purchaseId = ?', [purchaseId]);
@@ -1082,14 +1123,21 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       );
     }
 
-    // 5. Update or insert payment record if paid amount is set
-    if (purchaseData.paid !== undefined) {
+    // 5. The payment of the bill is the cash paid with it
+    if (purchaseData.paid !== undefined || purchaseData.cashReceived !== undefined) {
       try {
+        // The payments of this bill follow its number and its party
+        await db.execute(`UPDATE payments SET reference = ?, supplierId = ? WHERE reference = ? AND supplierId IS ?`, [
+          updatedPurchase.invoiceNumber || updatedPurchase.reference,
+          Number(updatedPurchase.supplierId) || null,
+          existingPurchase?.invoiceNumber || existingPurchase?.reference || null,
+          Number(existingPurchase?.supplierId) || null,
+        ]);
         const invNum = updatedPurchase.invoiceNumber || updatedPurchase.reference;
-        const newPaid = Number(purchaseData.paid || 0);
+        const newPaid = cash;
         const existingRes = await db.execute(
-          `SELECT id FROM payments WHERE reference = ? AND type = 'pay' LIMIT 1`,
-          [invNum]
+          `SELECT id FROM payments WHERE reference = ? AND supplierId IS ? AND type = 'pay' AND method != 'adjustment' LIMIT 1`,
+          [invNum, Number(updatedPurchase.supplierId) || null]
         );
         let existingRows: any[] = [];
         if (existingRes.rows && Array.isArray(existingRes.rows)) existingRows = existingRes.rows;
@@ -1131,14 +1179,24 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
 
     // 6. Outbox & API sync
     // Queue in outbox first so we never lose data if network fails
-    await outboxRepo.add(this.tableName, purchaseId, 'UPDATE', { purchase: updatedPurchase, items: fullItems });
+    const create = await outboxRepo.getCreate(this.tableName, purchaseId);
+    if (create && isSurelyUnsent(create)) {
+      await outboxRepo.replaceCreate(create, { purchase: updatedPurchase, items: fullItems });
+      this.requestSync();
+      return { ...updatedPurchase, items: fullItems };
+    }
+    const outboxItem = await outboxRepo.add(this.tableName, purchaseId, 'UPDATE', { purchase: updatedPurchase, items: fullItems });
+    // Not picked up by the sync engine while the direct request below runs (it would be sent twice)
+    await outboxRepo.updateStatus(outboxItem.id, 'IN_FLIGHT');
 
     // Perform direct API sync immediately if online
     try {
       await this.syncWithApi({ ...updatedPurchase, items: fullItems, id: purchaseId } as Purchase, 'update');
       await outboxRepo.removeForEntity(this.tableName, purchaseId);
+      await outboxRepo.remove(outboxItem.id);
     } catch (e) {
       console.warn('Direct API purchase update error (will sync via outbox):', e);
+      await outboxRepo.updateStatus(outboxItem.id, 'PENDING');
       this.requestSync();
     }
 
@@ -1150,10 +1208,13 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     const items = await this.getItemsForPurchase(id);
 
     // If sync enabled, delete from server FIRST to ensure sync with server
-    if (shouldSync) {
-      const serverTargetId = purchase?.invoiceNumber || id;
+    const create = shouldSync ? await outboxRepo.getCreate(this.tableName, id) : null;
+    if (create && !isSurelyUnsent(create)) {
+      throw new Error('This bill is still being sent to the server. Delete it after it is synced.');
+    }
+    if (shouldSync && !create) {
       try {
-        await apiClient.delete(API_ENDPOINTS.PURCHASES.BY_ID(serverTargetId));
+        await apiClient.delete(API_ENDPOINTS.PURCHASES.BY_ID(purchase ? await this.serverRef(purchase) : id));
       } catch (apiErr: any) {
         // If 404, record already deleted on server, proceed with local cleanup
         const status = apiErr?.response?.status;
@@ -1174,7 +1235,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         const baseQty = unitType === 'sub' ? Number(item.quantity) / conversionRate : Number(item.quantity);
         try {
           await db.execute(
-            `UPDATE products SET stockQuantity = MAX(0, stockQuantity - ?) WHERE id = ?`,
+            `UPDATE products SET stockQuantity = stockQuantity - ? WHERE id = ?`,
             [baseQty, item.productId]
           );
 
@@ -1208,13 +1269,19 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       }
     }
 
-    // Revert supplier balance if due was recorded
-    if (purchase && purchase.supplierId && Number(purchase.supplierId) > 0 && Number(purchase.due || 0) > 0) {
+    // Take the bill out of the supplier's balance; the server's figure replaces it when there is one
+    if (purchase && purchase.supplierId) {
       try {
-        await db.execute(
-          `UPDATE suppliers SET outstandingBalance = MAX(0, COALESCE(outstandingBalance, 0) - ?), updatedAt = ? WHERE id = ?`,
-          [Number(purchase.due), new Date().toISOString(), Number(purchase.supplierId)]
-        );
+        await changePartyBalance('supplier', purchase.supplierId, -billImpact(purchase));
+        if (shouldSync && Number(purchase.supplierId) > 0) {
+          const res = await apiClient.get(API_ENDPOINTS.SUPPLIERS.BY_ID(Number(purchase.supplierId)));
+          await setPartyBalanceFromServer(
+            'supplier',
+            purchase.supplierId,
+            (res?.data?.data || res?.data)?.outstandingBalance,
+            { entityType: this.tableName, entityId: id },
+          );
+        }
       } catch (suppErr) {
         console.warn(`Failed to revert supplier balance:`, suppErr);
       }
@@ -1224,7 +1291,10 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [id]);
     if (purchase?.invoiceNumber || purchase?.reference) {
       try {
-        await db.execute(`DELETE FROM payments WHERE reference = ?`, [purchase.invoiceNumber || purchase.reference]);
+        await db.execute(`DELETE FROM payments WHERE reference = ? AND supplierId IS ?`, [
+          purchase.invoiceNumber || purchase.reference,
+          Number(purchase.supplierId) || null,
+        ]);
       } catch {}
     }
     if (shouldSync) {
@@ -1248,14 +1318,14 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       const sIdNum = Number(supplierId);
       const sName = supplierName ? supplierName.trim() : '';
 
-      if ((isNaN(sIdNum) || sIdNum <= 0) && !sName) {
+      if (!sIdNum && !sName) {
         return { outstandingBalance: 0, purchasesDue: 0, totalDue: 0, advance: 0, unpaidCount: 0 };
       }
 
       // 1. Resolve accurate supplier details from local DB
       let localSupplier: any = null;
       try {
-        if (!isNaN(sIdNum) && sIdNum > 0) {
+        if (sIdNum) {
           const sRes = await db.execute(
             `SELECT * FROM suppliers WHERE id = ? OR backendId = ? LIMIT 1`,
             [sIdNum, sIdNum]
@@ -1265,7 +1335,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
             localSupplier = sRows[0];
           }
         }
-        if (!localSupplier && sName) {
+        if (!localSupplier && !sIdNum && sName) {
           const sRes = await db.execute(
             `SELECT * FROM suppliers WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) LIMIT 1`,
             [sName]
@@ -1279,130 +1349,53 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         console.warn('Failed to query local supplier info:', err);
       }
 
-      const resolvedLocalId = localSupplier ? Number(localSupplier.id) : (!isNaN(sIdNum) && sIdNum > 0 ? sIdNum : undefined);
+      const resolvedLocalId = localSupplier ? Number(localSupplier.id) : (sIdNum || undefined);
       const resolvedBackendId = localSupplier?.backendId ? Number(localSupplier.backendId) : undefined;
-      const resolvedName = (localSupplier?.name || sName).trim();
       const serverTargetId = resolvedBackendId || (resolvedLocalId && resolvedLocalId > 0 && resolvedLocalId < 1000000000000 ? resolvedLocalId : undefined);
+      const ids = [resolvedLocalId, resolvedBackendId].filter((v): v is number => Boolean(v));
 
+      // 2. The balance on the server is the right one, unless this device still has bills or
+      // payments of the supplier that were not sent yet: those are only in the local balance
       let suppBal: number | null = null;
-
-      // 2. Fetch fresh ledger balance from backend if supplier has a server ID
-      if (serverTargetId) {
+      const unsynced = await partiesWithUnsyncedMoney('supplier');
+      if (serverTargetId && !ids.some((v) => unsynced.has(v))) {
         try {
           const apiRes = await apiClient.get(API_ENDPOINTS.SUPPLIERS.BY_ID(serverTargetId));
           const apiSupp = apiRes?.data?.data || apiRes?.data;
           if (apiSupp && apiSupp.outstandingBalance !== undefined && apiSupp.outstandingBalance !== null) {
             suppBal = Number(apiSupp.outstandingBalance);
-            try {
-              if (resolvedLocalId) {
-                await db.execute('UPDATE suppliers SET outstandingBalance = ? WHERE id = ?', [suppBal, resolvedLocalId]);
-              }
-            } catch {}
+            await db.execute('UPDATE suppliers SET outstandingBalance = ? WHERE id = ?', [suppBal, resolvedLocalId]);
           }
         } catch {}
       }
+      const effectiveBal = money(suppBal !== null ? suppBal : localSupplier?.outstandingBalance);
 
-      if (suppBal === null && localSupplier?.outstandingBalance !== undefined && localSupplier?.outstandingBalance !== null) {
-        suppBal = Number(localSupplier.outstandingBalance);
-      }
-
-      // 3. Query previous unpaid purchases for THIS specific supplier from local purchases table
-      let pDue = 0;
+      // 3. Number of open bills (information for the user)
       let unpaidCount = 0;
-      try {
-        const whereConditions: string[] = [];
-        const purchaseArgs: any[] = [];
-
-        const idMatches: string[] = [];
-        if (resolvedLocalId && resolvedLocalId > 0) {
-          idMatches.push('supplierId = ?');
-          purchaseArgs.push(resolvedLocalId);
-        }
-        if (resolvedBackendId && resolvedBackendId > 0 && resolvedBackendId !== resolvedLocalId) {
-          idMatches.push('supplierId = ?');
-          purchaseArgs.push(resolvedBackendId);
-        }
-
-        if (idMatches.length > 0) {
-          whereConditions.push(`(${idMatches.join(' OR ')})`);
-        } else if (resolvedName) {
-          whereConditions.push(`(supplierName IS NOT NULL AND LOWER(TRIM(supplierName)) = LOWER(TRIM(?)))`);
-          purchaseArgs.push(resolvedName);
-        }
-
-        if (whereConditions.length > 0) {
-          let sql = `SELECT id, invoiceNumber, reference, supplierId, supplierName, total, paid, due, paymentStatus, status 
-                     FROM purchases 
-                     WHERE ${whereConditions.join(' AND ')}
-                     AND (status IS NULL OR LOWER(status) != 'cancelled')`;
-
-          if (excludePurchaseId) {
-            const exIdNum = Number(excludePurchaseId);
-            sql += ` AND id != ? AND invoiceNumber != ? AND (reference IS NULL OR reference != ?)`;
-            purchaseArgs.push(exIdNum, String(excludePurchaseId), String(excludePurchaseId));
-          }
-
-          const purchasesRes = await db.execute(sql, purchaseArgs);
-          const pRows = this.extractRows(purchasesRes);
-          for (const row of pRows) {
-            if (!row) continue;
-            const total = Number(row.total || 0);
-            const paid = Number(row.paid || 0);
-            let due = Number(row.due !== undefined && row.due !== null ? row.due : 0);
-
-            if (due <= 0 && total > paid && String(row.paymentStatus || '').toLowerCase() !== 'paid') {
-              due = total - paid;
-            }
-
-            if (due > 0) {
-              pDue += due;
-              unpaidCount++;
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('Failed to query purchases for supplier balance:', err);
-      }
-
-      // If editing an existing purchase and we have a server balance, subtract the excluded purchase's net impact (total - paid) from server balance
-      if (excludePurchaseId && suppBal !== null) {
+      if (ids.length > 0) {
         try {
-          const exPurchRes = await db.execute(
-            `SELECT total, paid, due, paymentStatus, previousDue, advancePayment FROM purchases WHERE (id = ? OR invoiceNumber = ?) LIMIT 1`,
-            [Number(excludePurchaseId), String(excludePurchaseId)]
+          const purRes = await db.execute(
+            `SELECT id, invoiceNumber, due, status FROM purchases WHERE supplierId IN (${ids.map(() => '?').join(', ')}) AND due > 0`,
+            ids
           );
-          const exRows = this.extractRows(exPurchRes);
-          if (exRows.length > 0 && exRows[0]) {
-            const exTot = Number(exRows[0].total || 0);
-            const exPaid = Number(exRows[0].paid || 0);
-            const netImpact = exTot - exPaid;
-            // Subtracting the bill's unpaid portion from supplier balance can reduce due, but must never fabricate advance
-            if (suppBal >= netImpact) {
-              suppBal = suppBal - netImpact;
-            } else {
-              suppBal = 0;
-            }
-          }
-        } catch {}
+          unpaidCount = this.extractRows(purRes).filter(
+            (p: any) =>
+              isPosted(p.status) &&
+              (!excludePurchaseId || (String(p.id) !== String(excludePurchaseId) && String(p.invoiceNumber) !== String(excludePurchaseId)))
+          ).length;
+        } catch (err) {
+          console.warn('Failed to count unpaid purchases:', err);
+        }
       }
 
       // 4. Compute effective total due and advance
       let totalDue = 0;
       let advance = 0;
 
-      // Single source of truth: prioritize authoritative supplier balance, fallback to local computation
-      const effectiveBal = suppBal !== null ? suppBal : pDue;
-
       if (effectiveBal > 0) {
         totalDue = effectiveBal;
-      } else if (effectiveBal < 0 && !excludePurchaseId) {
+      } else if (effectiveBal < 0) {
         advance = Math.abs(effectiveBal);
-      }
-
-      if (resolvedLocalId && !excludePurchaseId) {
-        try {
-          await db.execute('UPDATE suppliers SET outstandingBalance = ? WHERE id = ?', [effectiveBal, resolvedLocalId]);
-        } catch {}
       }
 
       return {
@@ -1492,13 +1485,14 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     }
   }
 
+  /** Bills the server does not have yet: waiting to be sent, or refused by it */
   public async getPendingPurchases(search?: string): Promise<Purchase[]> {
     try {
       const s = (search || '').trim();
       const whereClause = s ? `AND (invoiceNumber LIKE ? OR reference LIKE ? OR supplierName LIKE ?)` : '';
       const params = s ? [`%${s}%`, `%${s}%`, `%${s}%`] : [];
       const res = await db.execute(
-        `SELECT * FROM ${this.tableName} WHERE (syncStatus != 'synced' OR syncStatus IS NULL) ${whereClause} ORDER BY date DESC, createdAt DESC, id DESC`,
+        `SELECT * FROM ${this.tableName} WHERE id IN (SELECT entityId FROM outbox WHERE entityType = 'purchases' AND operation = 'CREATE') ${whereClause} ORDER BY date DESC, createdAt DESC, id DESC`,
         params
       );
       const rows = this.extractRows(res);

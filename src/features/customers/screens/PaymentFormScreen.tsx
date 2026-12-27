@@ -12,7 +12,6 @@ import {
 import { paymentRepository } from '../../../core/repositories/PaymentRepository';
 import { customerRepository } from '../../../core/repositories/CustomerRepository';
 import { supplierRepository } from '../../../core/repositories/SupplierRepository';
-import { db } from '../../../core/database/db';
 import { PaymentMethod, PaymentType, Payment, Customer, Supplier } from '../../../types/models';
 import { useCustomerStore } from '../store/customerStore';
 import { useSupplierStore } from '../../suppliers/store/supplierStore';
@@ -96,14 +95,6 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
       ]);
       setCustomers(custList);
       setSuppliers(suppList);
-
-      if (!entityId) {
-        if (initialEntityType === 'customer' && custList.length > 0) {
-          setSelectedPartyId(custList[0].id);
-        } else if (initialEntityType === 'supplier' && suppList.length > 0) {
-          setSelectedPartyId(suppList[0].id);
-        }
-      }
     } catch (e) {
       console.error('Failed to load parties for payment form', e);
     }
@@ -138,12 +129,12 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
 
   const handleEntityTypeChange = (type: 'customer' | 'supplier') => {
     setActiveEntityType(type);
+    // The user has to choose: money saved on a party that was only preselected becomes a false advance
+    setSelectedPartyId(null);
     if (type === 'customer') {
       setActivePaymentType('receive');
-      setSelectedPartyId(customers[0]?.id || null);
     } else {
       setActivePaymentType('pay');
-      setSelectedPartyId(suppliers[0]?.id || null);
     }
   };
 
@@ -176,118 +167,20 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
         syncStatus: 'pending_insert',
       };
 
+      // Changes the party balance and pays its oldest open bills
       await paymentRepository.insert(newPayment);
-
-      // Update party balances and allocate towards unpaid invoices
-      if (activeEntityType === 'customer') {
-        const customer = await customerRepository.getById(selectedPartyId);
-        if (customer) {
-          // 'receive' reduces customer balance (they paid their debt)
-          const delta = activePaymentType === 'receive' ? -parsedAmount : parsedAmount;
-          const updatedCustomer = {
-            ...customer,
-            outstandingBalance: (customer.outstandingBalance || 0) + delta,
-            updatedAt: now,
-            syncStatus: 'pending_update' as const,
-          };
-          await customerRepository.update(updatedCustomer);
-          updateCustomer(updatedCustomer);
-        }
-
-        // Allocate received payment towards customer's unpaid sales invoices (oldest first)
-        if (activePaymentType === 'receive') {
-          try {
-            const unpaidSalesRes = await db.execute(
-              `SELECT id, total, paid, due, paymentStatus FROM sales 
-               WHERE (customerId = ? OR customerId = ?) AND (status IS NULL OR LOWER(status) != 'cancelled')
-               ORDER BY id ASC`,
-              [selectedPartyId, String(selectedPartyId)]
-            );
-            let rawSales: any[] = [];
-            if (unpaidSalesRes.rows && Array.isArray(unpaidSalesRes.rows)) rawSales = unpaidSalesRes.rows;
-            else if (unpaidSalesRes.rows && typeof unpaidSalesRes.rows === 'object' && '_array' in unpaidSalesRes.rows) rawSales = (unpaidSalesRes.rows as any)._array;
-
-            let remainingToAllocate = parsedAmount;
-            for (const sRow of rawSales) {
-              if (remainingToAllocate <= 0) break;
-              const sTotal = Number(sRow.total || 0);
-              const sPaid = Number(sRow.paid || 0);
-              let sDue = Number(sRow.due !== undefined && sRow.due !== null ? sRow.due : Math.max(0, sTotal - sPaid));
-              if (sDue <= 0 && sTotal > sPaid && String(sRow.paymentStatus || '').toLowerCase() !== 'paid') sDue = sTotal - sPaid;
-              if (sDue <= 0) continue;
-
-              const alloc = Math.min(sDue, remainingToAllocate);
-              const newPaid = sPaid + alloc;
-              const newDue = Math.max(0, sDue - alloc);
-              const newStatus = newDue === 0 ? 'Paid' : 'Partial';
-
-              await db.execute(
-                `UPDATE sales SET paid = ?, due = ?, paymentStatus = ?, syncStatus = 'pending_update', updatedAt = ? WHERE id = ?`,
-                [newPaid, newDue, newStatus, now, sRow.id]
-              );
-              remainingToAllocate -= alloc;
-            }
-          } catch (allocErr) {
-            console.warn('Failed to allocate payment to unpaid sales:', allocErr);
-          }
-        }
-      } else {
-        const supplier = await supplierRepository.getById(selectedPartyId);
-        if (supplier) {
-          // 'pay' reduces supplier balance (we paid our debt)
-          const delta = activePaymentType === 'pay' ? -parsedAmount : parsedAmount;
-          const updatedSupplier = {
-            ...supplier,
-            outstandingBalance: (supplier.outstandingBalance || 0) + delta,
-            updatedAt: now,
-            syncStatus: 'pending_update' as const,
-          };
-          await supplierRepository.update(updatedSupplier);
-          updateSupplier(updatedSupplier);
-        }
-
-        // Allocate payment towards supplier's unpaid purchase bills (oldest first)
-        if (activePaymentType === 'pay') {
-          try {
-            const unpaidPurRes = await db.execute(
-              `SELECT id, total, paid, due, paymentStatus FROM purchases 
-               WHERE (supplierId = ? OR supplierId = ?) AND (status IS NULL OR LOWER(status) != 'cancelled')
-               ORDER BY id ASC`,
-              [selectedPartyId, String(selectedPartyId)]
-            );
-            let rawPurs: any[] = [];
-            if (unpaidPurRes.rows && Array.isArray(unpaidPurRes.rows)) rawPurs = unpaidPurRes.rows;
-            else if (unpaidPurRes.rows && typeof unpaidPurRes.rows === 'object' && '_array' in unpaidPurRes.rows) rawPurs = (unpaidPurRes.rows as any)._array;
-
-            let remainingToAllocate = parsedAmount;
-            for (const pRow of rawPurs) {
-              if (remainingToAllocate <= 0) break;
-              const pTotal = Number(pRow.total || 0);
-              const pPaid = Number(pRow.paid || 0);
-              let pDue = Number(pRow.due !== undefined && pRow.due !== null ? pRow.due : Math.max(0, pTotal - pPaid));
-              if (pDue <= 0 && pTotal > pPaid && String(pRow.paymentStatus || '').toLowerCase() !== 'paid') pDue = pTotal - pPaid;
-              if (pDue <= 0) continue;
-
-              const alloc = Math.min(pDue, remainingToAllocate);
-              const newPaid = pPaid + alloc;
-              const newDue = Math.max(0, pDue - alloc);
-              const newStatus = newDue === 0 ? 'Paid' : 'Partial';
-
-              await db.execute(
-                `UPDATE purchases SET paid = ?, due = ?, paymentStatus = ?, syncStatus = 'pending_update', updatedAt = ? WHERE id = ?`,
-                [newPaid, newDue, newStatus, now, pRow.id]
-              );
-              remainingToAllocate -= alloc;
-            }
-          } catch (allocErr) {
-            console.warn('Failed to allocate payment to unpaid purchases:', allocErr);
-          }
-        }
-      }
 
       try {
         await syncEngine.syncNow();
       } catch {}
+
+      if (activeEntityType === 'customer') {
+        const customer = await customerRepository.getById(selectedPartyId);
+        if (customer) updateCustomer(customer);
+      } else {
+        const supplier = await supplierRepository.getById(selectedPartyId);
+        if (supplier) updateSupplier(supplier);
+      }
 
       queryClient.invalidateQueries({ queryKey: CUSTOMER_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: SUPPLIER_QUERY_KEY });

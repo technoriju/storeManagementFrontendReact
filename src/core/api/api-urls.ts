@@ -114,6 +114,7 @@ export const API_ENDPOINTS = {
     TRANSFER_BY_ID: (id: string | number) => `/banking/transfers/${id}`,
   },
   ACCOUNTING_REPORTS: {
+    BALANCE_SHEET: '/reports/balance-sheet',
     TRIAL_BALANCE: '/reports/trial-balance',
     CASH_FLOW: '/reports/cash-flow',
   },

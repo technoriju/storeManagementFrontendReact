@@ -34,6 +34,7 @@ import {
   useDeleteIncome,
 } from '../api/useIncomes';
 import { useIncomeCategories } from '../api/useIncomeCategories';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const IncomeListScreen = () => {
   const theme = useTheme();
@@ -75,8 +76,8 @@ export const IncomeListScreen = () => {
 
   // Calculate KPIs
   const kpis = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const thisMonthStr = new Date().toISOString().slice(0, 7);
+    const todayStr = getLocalDateString();
+    const thisMonthStr = getLocalDateString().slice(0, 7);
 
     let total = 0;
     let thisMonth = 0;
@@ -85,7 +86,7 @@ export const IncomeListScreen = () => {
     for (const inc of incomes) {
       const amt = Number(inc.amount) || 0;
       total += amt;
-      const incDate = String(inc.date || inc.createdAt || '').slice(0, 10);
+      const incDate = getLocalDateString(inc.date || inc.createdAt);
       if (incDate === todayStr) {
         today += amt;
       }
@@ -126,7 +127,7 @@ export const IncomeListScreen = () => {
     setEditingIncome(null);
     setAmount('');
     setCategory(categories[0]?.name || 'Service Revenue');
-    setDate(new Date().toISOString().slice(0, 10));
+    setDate(getLocalDateString());
     setReference('');
     setDescription('');
     setFormError('');
@@ -137,7 +138,7 @@ export const IncomeListScreen = () => {
     setEditingIncome(inc);
     setAmount(String(inc.amount || ''));
     setCategory(inc.category || (categories[0]?.name || 'General'));
-    setDate(inc.date ? String(inc.date).slice(0, 10) : new Date().toISOString().slice(0, 10));
+    setDate(inc.date ? String(inc.date).slice(0, 10) : getLocalDateString());
     setReference(inc.reference || '');
     setDescription(inc.description || '');
     setFormError('');
@@ -167,7 +168,7 @@ export const IncomeListScreen = () => {
           data: {
             amount: numAmount,
             category: category.trim(),
-            date: date || new Date().toISOString().slice(0, 10),
+            date: date || getLocalDateString(),
             reference: reference.trim() || undefined,
             description: description.trim() || undefined,
           },
@@ -176,7 +177,7 @@ export const IncomeListScreen = () => {
         await addIncomeMutation.mutateAsync({
           amount: numAmount,
           category: category.trim(),
-          date: date || new Date().toISOString().slice(0, 10),
+          date: date || getLocalDateString(),
           reference: reference.trim() || undefined,
           description: description.trim() || undefined,
         });

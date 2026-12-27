@@ -4,6 +4,7 @@ import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { db } from '../database/db';
 import { outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
+import { getLocalDateString } from '../../shared/utils/dateUtils';
 
 export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
   protected tableName = 'money_transfers';
@@ -104,7 +105,7 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
       entity.fromAccountName || null,
       entity.toAccountName || null,
       Number(entity.amount || 0),
-      entity.transferDate || new Date().toISOString().slice(0, 10),
+      entity.transferDate || getLocalDateString(),
       entity.reference || null,
       entity.description || null,
       entity.status || 'COMPLETED',
@@ -149,13 +150,19 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
       let syncSuccess = false;
 
       if (operation === 'insert') {
-        const response = await apiClient.post(API_ENDPOINTS.BANKING.TRANSFERS, apiPayload);
+        const response = await apiClient.post(API_ENDPOINTS.BANKING.TRANSFERS, {
+          ...apiPayload,
+          clientRequestId: `transfer:${entity.createdAt}:${entity.id}`,
+        });
         const serverId = response.data?.id || (response.data?.data && response.data.data.id);
         if (serverId && serverId.toString() !== entity.id.toString()) {
+          // The list can have loaded the same record in between
+          await db.execute(`DELETE FROM money_transfers WHERE id = ?`, [Number(serverId)]);
           await db.execute(
             `UPDATE money_transfers SET id = ?, syncStatus = 'synced' WHERE id = ?`,
             [serverId.toString(), entity.id]
           );
+          await outboxRepo.rebaseEntity('money_transfers', entity.id, Number(serverId), Number(serverId));
           syncSuccess = true;
         } else if (response.status >= 200 && response.status < 300) {
           syncSuccess = true;
@@ -224,7 +231,7 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
           fromAccountName: item.fromAccount?.accountName || `Account #${item.fromAccountId}`,
           toAccountName: item.toAccount?.accountName || `Account #${item.toAccountId}`,
           amount: Number(item.amount || 0),
-          transferDate: item.transferDate ? String(item.transferDate).slice(0, 10) : new Date().toISOString().slice(0, 10),
+          transferDate: item.transferDate ? getLocalDateString(item.transferDate) : getLocalDateString(),
           reference: item.reference || null,
           description: item.description || null,
           status: item.status || 'COMPLETED',

@@ -5,6 +5,9 @@ import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
+import { getLocalDateString } from '../../shared/utils/dateUtils';
+import { Returned, NOTHING_RETURNED, returnLineUnit, sumReturned } from '../../shared/utils/returnLines';
+import { billState, changePartyBalance } from './partyLedger';
 
 export class SaleReturnRepository extends BaseRepository<SaleReturn> {
   protected tableName = 'sale_returns';
@@ -186,27 +189,24 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
     }
   }
 
-  public async getReturnedQuantitiesForSale(saleId: number): Promise<Record<number, number>> {
+  /** Quantity (stock units) and value already returned on a sale. */
+  public async getReturnedForSale(saleId: number | string): Promise<Returned> {
     try {
-      const res = await db.execute(
-        `SELECT sri.productId, SUM(sri.quantity) as totalReturned
-         FROM sale_return_items sri
-         JOIN sale_returns sr ON sri.saleReturnId = sr.id
-         WHERE sr.saleId = ?
-         GROUP BY sri.productId`,
-        [saleId]
+      const rowsOf = (res: any): any[] => (Array.isArray(res?.rows) ? res.rows : res?.rows?._array || []);
+      const lines = rowsOf(
+        await db.execute(
+          `SELECT i.productId, i.quantity, i.unitType, i.conversionRate FROM sale_return_items i
+           JOIN sale_returns r ON i.saleReturnId = r.id WHERE r.saleId = ?`,
+          [Number(saleId)]
+        )
       );
-      const rows = res.rows && Array.isArray(res.rows) ? res.rows : (res.rows?._array || []);
-      const map: Record<number, number> = {};
-      for (const row of rows) {
-        if (row && row.productId) {
-          map[Number(row.productId)] = Number(row.totalReturned || 0);
-        }
-      }
-      return map;
+      const sum = rowsOf(
+        await db.execute(`SELECT COALESCE(SUM(totalAmount), 0) as value FROM sale_returns WHERE saleId = ?`, [Number(saleId)])
+      );
+      return sumReturned(lines, Number(sum[0]?.value || 0));
     } catch (e) {
       console.warn('Failed to get returned quantities for sale:', e);
-      return {};
+      return NOTHING_RETURNED;
     }
   }
 
@@ -253,6 +253,9 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
           const body = response?.data?.data || response?.data || {};
           const returnedId = body.id;
           if (returnedId && String(returnedId) !== String(entity.id)) {
+            // The list can have loaded the same record in between
+            await db.execute(`DELETE FROM sale_return_items WHERE saleReturnId = ?`, [Number(returnedId)]);
+            await db.execute(`DELETE FROM sale_returns WHERE id = ?`, [Number(returnedId)]);
             await db.execute(`UPDATE sale_returns SET id = ?, syncStatus = 'synced' WHERE id = ?`, [Number(returnedId), entity.id]);
             await db.execute(`UPDATE sale_return_items SET saleReturnId = ?, syncStatus = 'synced' WHERE saleReturnId = ?`, [Number(returnedId), entity.id]);
             await outboxRepo.rebaseEntity(this.tableName, entity.id, Number(returnedId), Number(returnedId));
@@ -286,10 +289,10 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
   private normalizeApiSaleReturn(item: any): { saleReturn: SaleReturn; items: SaleReturnItem[] } {
     const returnId = Number(item.id);
     const dateStr = item.returnDate
-      ? String(item.returnDate).slice(0, 10)
+      ? getLocalDateString(item.returnDate)
       : item.date
-      ? String(item.date).slice(0, 10)
-      : new Date().toISOString().slice(0, 10);
+      ? getLocalDateString(item.date)
+      : getLocalDateString();
 
     const saleReturn: SaleReturn = {
       id: returnId,
@@ -319,8 +322,7 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
     if (Array.isArray(item.items)) {
       for (const it of item.items) {
         const itemId = Number(it.id || nextLocalId());
-        const conversionRate = Number(it.conversionRate || 1);
-        const unitType = it.unitType || 'base';
+        const { unitType, conversionRate } = returnLineUnit(it);
         const unitPrice = Number(it.unitPrice || 0);
         const quantity = Number(it.quantity || 1);
         const discount = Number(it.discount || 0);
@@ -490,8 +492,9 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
       if (/^\d+$/.test(String(item.entityId)) && Number(item.entityId) > 0) {
         try {
           await apiClient.delete(API_ENDPOINTS.SALES_RETURNS.BY_ID(item.entityId));
-        } catch (e) {
-          console.warn('Failed to delete sale return on API:', e);
+        } catch (e: any) {
+          // Keep the delete queued unless the return is already gone on the server
+          if (Number(e?.response?.status) !== 404) throw e;
         }
       }
       return;
@@ -531,12 +534,16 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
         taxTotal: Number(saleReturn.taxTotal || 0),
         discountTotal: Number(saleReturn.discountTotal || 0),
         totalAmount: Number(saleReturn.totalAmount || 0),
+        refundAmount: Number(saleReturn.refundAmount || 0) || undefined,
         items: items.map((i) => ({
           productId: Number(i.productId),
           quantity: Number(i.quantity),
           unitPrice: Number(i.unitPrice),
           discount: Number(i.discount || 0),
           taxAmount: Number(i.taxAmount || 0),
+          unit: i.unit,
+          unitType: i.unitType || 'base',
+          conversionRate: i.conversionRate ? Number(i.conversionRate) : 1,
           total: Number(i.total),
         })),
       });
@@ -545,6 +552,9 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
         const body = response?.data?.data || response?.data || {};
         const returnedId = body.id;
         if (returnedId && String(returnedId) !== String(saleReturn.id)) {
+          // The list can have loaded the same record in between
+          await db.execute(`DELETE FROM sale_return_items WHERE saleReturnId = ?`, [Number(returnedId)]);
+          await db.execute(`DELETE FROM sale_returns WHERE id = ?`, [Number(returnedId)]);
           await db.execute(`UPDATE sale_returns SET id = ?, syncStatus = 'synced' WHERE id = ?`, [Number(returnedId), saleReturn.id]);
           await db.execute(`UPDATE sale_return_items SET saleReturnId = ?, syncStatus = 'synced' WHERE saleReturnId = ?`, [Number(returnedId), saleReturn.id]);
           await outboxRepo.rebaseEntity(this.tableName, saleReturn.id, Number(returnedId), Number(returnedId));
@@ -626,39 +636,7 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
 
     const returnTotal = Number(saleReturn.totalAmount || 0);
 
-    // Update parent sale due & payment status locally in SQLite
-    if (saleReturn.saleId) {
-      try {
-        const saleRes = await db.execute(`SELECT total, paid, due, paymentStatus FROM sales WHERE id = ? LIMIT 1`, [saleReturn.saleId]);
-        const sRows = (saleRes as any)?.rows ? (Array.isArray((saleRes as any).rows) ? (saleRes as any).rows : (saleRes as any).rows._array || []) : [];
-        if (sRows.length > 0) {
-          const sDue = Number(sRows[0].due || 0);
-          const sPaid = Number(sRows[0].paid || 0);
-          const newDue = Math.max(0, Number((sDue - returnTotal).toFixed(2)));
-          let newStatus = sRows[0].paymentStatus;
-          if (newDue === 0) newStatus = 'Paid';
-          else if (sPaid > 0) newStatus = 'Partial';
-          await db.execute(
-            `UPDATE sales SET due = ?, paymentStatus = ?, updatedAt = ? WHERE id = ?`,
-            [newDue, newStatus, now, saleReturn.saleId]
-          );
-        }
-      } catch (sErr) {
-        console.warn('Failed to update local sale due on return:', sErr);
-      }
-    }
-
-    // Update customer outstanding balance locally in SQLite
-    if (saleReturn.customerId) {
-      try {
-        await db.execute(
-          `UPDATE customers SET outstandingBalance = COALESCE(outstandingBalance, 0) - ?, updatedAt = ? WHERE id = ?`,
-          [returnTotal, now, saleReturn.customerId]
-        );
-      } catch (cErr) {
-        console.warn('Failed to update local customer balance on return:', cErr);
-      }
-    }
+    await this.applyToLedger(saleReturn, returnTotal, Number(saleReturn.refundAmount || 0));
 
     // Always queue in outbox for reliable auto-sync
     await outboxRepo.add(this.tableName, returnId, 'CREATE', { saleReturn, items: fullItems });
@@ -667,7 +645,55 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
     return { ...saleReturn, items: fullItems };
   }
 
+  /** Effect of a return on its sale and on the customer balance; a negative value takes it back. */
+  private async applyToLedger(ret: SaleReturn, value: number, refunded: number): Promise<void> {
+    try {
+      if (ret.saleId) {
+        const res: any = await db.execute(`SELECT paid, due FROM sales WHERE id = ? LIMIT 1`, [ret.saleId]);
+        const row = (Array.isArray(res?.rows) ? res.rows : res?.rows?._array || [])[0];
+        if (row) {
+          const due = Math.max(0, Number(row.due || 0) - value);
+          const { paymentStatus } = billState(Number(row.paid || 0) + due, row.paid);
+          await db.execute(`UPDATE sales SET due = ?, paymentStatus = ?, updatedAt = ? WHERE id = ?`, [
+            Number(due.toFixed(2)),
+            due === 0 ? 'Paid' : paymentStatus,
+            new Date().toISOString(),
+            ret.saleId,
+          ]);
+        }
+      }
+      if (ret.customerId) await changePartyBalance('customer', ret.customerId, refunded - value);
+    } catch (e) {
+      console.warn('Failed to update the local ledger for return:', e);
+    }
+  }
+
+  private async revertLocally(ret: SaleReturn): Promise<void> {
+    for (const item of ret.items || []) {
+      const rate = item.unitType === 'sub' && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
+      await db.execute(`UPDATE products SET stockQuantity = stockQuantity - ? WHERE id = ?`, [
+        Number(item.quantity) / rate,
+        item.productId,
+      ]);
+    }
+    await this.applyToLedger(ret, -Number(ret.totalAmount || 0), -(await this.cashRefunded(ret)));
+  }
+
+  /** Cash given back to the customer for this return. */
+  public async cashRefunded(ret: SaleReturn): Promise<number> {
+    const res: any = await db.execute(
+      `SELECT COALESCE(SUM(amount), 0) as refunded FROM payments WHERE reference = ? AND type = 'pay'`,
+      [ret.returnNumber]
+    );
+    const row = (Array.isArray(res?.rows) ? res.rows : res?.rows?._array || [])[0];
+    return Number(row?.refunded || 0);
+  }
+
   public override async delete(id: number, shouldSync = true): Promise<void> {
+    const existing = shouldSync ? await this.getById(id) : null;
+    if (existing) {
+      await this.revertLocally(existing);
+    }
     await db.execute('DELETE FROM sale_return_items WHERE saleReturnId = ?', [id]);
     await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [id]);
     if (shouldSync) {

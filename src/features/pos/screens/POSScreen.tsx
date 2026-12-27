@@ -28,6 +28,10 @@ import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import { usePermissions } from '../../../core/auth/usePermissions';
 import { describeShortages, findOversold, OVERSELL_PERMISSION } from '../utils/oversell';
 import { OversellPrompt, OversellPromptState } from '../components/OversellPrompt';
+import { AddSalesReturnModal } from '../components/AddSalesReturnModal';
+import { billPayment } from '../../../shared/utils/editPaymentState';
+
+const PAYMENT_METHODS = ['CASH', 'UPI', 'CARD'] as const;
 
 export const POSScreen = () => {
   const {
@@ -41,6 +45,8 @@ export const POSScreen = () => {
     removeFromCart,
     clearCart,
     holdCurrentSale,
+    holdSales,
+    resumeSale,
     getSubtotal,
     getTotalDiscount,
     getTotalGST,
@@ -65,11 +71,19 @@ export const POSScreen = () => {
   const [mobileTab, setMobileTab] = useState<'products' | 'cart'>('products');
   const [searchQuery, setSearchQuery] = useState('');
   const [filteredProducts, setFilteredProducts] = useState<Product[]>([]);
-  const [isReturnMode, setIsReturnMode] = useState(false);
+  const [showReturnModal, setShowReturnModal] = useState(false);
+  const [billDiscount, setBillDiscount] = useState('');
+  // Empty = the exact amount was received
+  const [amountReceived, setAmountReceived] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<(typeof PAYMENT_METHODS)[number]>('CASH');
+  // Ledger balance of the selected customer: > 0 due, < 0 advance
+  const [customerBalance, setCustomerBalance] = useState(0);
   const [printReceiptData, setPrintReceiptData] = useState<ReceiptPrintData | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const discountInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const receivedInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   // Customer Selection & Quick Add State
   const [showCustomerModal, setShowCustomerModal] = useState(false);
@@ -112,16 +126,60 @@ export const POSScreen = () => {
   // Barcode scanner behavior: when scanning, it often presses Enter rapidly
   const handleSearchSubmit = () => {
     if (filteredProducts.length === 1) {
-      addToCart(filteredProducts[0], isReturnMode ? -1 : 1);
+      addToCart(filteredProducts[0], 1);
       setSearchQuery(''); // clear after scan
       searchInputRef.current?.focus();
     }
+  };
+
+  const isWalkIn = !customer?.id || !customer.name || customer.name.toLowerCase().includes('walk-in');
+
+  const loadCustomerBalance = async (): Promise<number> => {
+    if (isWalkIn || !customer) return 0;
+    const b = await saleRepository.getCustomerPreviousBalance(customer.id, customer.name);
+    return b.totalDue > 0 ? b.totalDue : -b.advance;
+  };
+
+  useEffect(() => {
+    let isCurrent = true;
+    setCustomerBalance(0);
+    loadCustomerBalance()
+      .then((b) => isCurrent && setCustomerBalance(b))
+      .catch(() => undefined);
+    return () => {
+      isCurrent = false;
+    };
+  }, [customer?.id]);
+
+  // What to collect now: this bill less the customer's advance. A previous due stays in the ledger.
+  const discountOnBill = Math.min(parseFloat(billDiscount) || 0, Math.max(0, getSubtotal() - getTotalDiscount()));
+  const billTotal = Number((getGrandTotal() - discountOnBill).toFixed(2));
+  const toCollect = billPayment({
+    total: billTotal,
+    previousDue: 0,
+    advancePayment: Math.max(0, -customerBalance),
+    status: 'Unpaid',
+    amount: 0,
+  }).payable;
+  const received = amountReceived.trim() === '' ? toCollect : parseFloat(amountReceived) || 0;
+  const cash = Math.min(received, toCollect);
+  const changeToReturn = Number((received - cash).toFixed(2));
+  const leftDue = Number((toCollect - cash).toFixed(2));
+
+  const resetPayment = () => {
+    setBillDiscount('');
+    setAmountReceived('');
+    setPaymentMethod('CASH');
   };
 
   const handleCompleteSale = async (opts?: { confirmedOversell?: boolean }) => {
     if (isSubmitting || createSaleMutation.isPending) return;
     if (cart.length === 0) {
       Alert.alert('Empty Cart', 'Please add items to cart first.');
+      return;
+    }
+    if (isWalkIn && leftDue > 0.005) {
+      Alert.alert('Payment required', `₹${leftDue.toFixed(2)} is still unpaid. Select a customer to sell on credit.`);
       return;
     }
 
@@ -148,9 +206,9 @@ export const POSScreen = () => {
       setIsSubmitting(true);
       const invNum = generateDocumentNumber('POS');
       const sub = getSubtotal();
-      const disc = getTotalDiscount();
+      const disc = Number((getTotalDiscount() + discountOnBill).toFixed(2));
       const gTax = getTotalGST();
-      const gTotal = getGrandTotal();
+      const gTotal = billTotal;
 
       const receiptItems = cart.map((item) => {
         const qty = parseFloat(String(item.quantity)) > 0 ? parseFloat(String(item.quantity)) : 1;
@@ -188,18 +246,19 @@ export const POSScreen = () => {
         };
       });
 
-      let prevDue = 0;
-      let advPay = 0;
-      const isWalkIn = !customer?.name || customer.name.toLowerCase().includes('walk-in');
-      if (customer?.id && !isWalkIn) {
-        try {
-          const cBal = await saleRepository.getCustomerPreviousBalance(customer.id, customer.name);
-          if (cBal.totalDue > 0) prevDue = cBal.totalDue;
-          else if (cBal.advance > 0) advPay = cBal.advance;
-        } catch {}
+      // The balance can have changed since the customer was selected (another till, a payment)
+      const balance = await loadCustomerBalance();
+      if (Math.abs(balance - customerBalance) > 0.005) {
+        setCustomerBalance(balance);
+        Alert.alert('Balance required', 'The balance of this customer was just updated. Check the amount to collect and complete the sale again.');
+        return;
       }
-
-      const totalPaidAmount = prevDue > 0 ? gTotal + prevDue : gTotal;
+      // POS takes the money of this bill only. A real advance of the customer is used first; a
+      // previous due stays in the ledger and is shown on the receipt.
+      const prevDue = Math.max(0, balance);
+      const advPay = Math.max(0, -balance);
+      const billPaid = Number((gTotal - leftDue).toFixed(2));
+      const billStatus: 'Paid' | 'Partial' | 'Unpaid' = leftDue < 0.005 ? 'Paid' : billPaid > 0 ? 'Partial' : 'Unpaid';
 
       await createSaleMutation.mutateAsync({
         sale: {
@@ -212,10 +271,12 @@ export const POSScreen = () => {
           discount: disc,
           gst: gTax,
           total: gTotal,
-          paid: totalPaidAmount,
-          due: 0,
+          paid: billPaid,
+          due: leftDue,
+          cashReceived: cash,
           status: 'Completed',
-          paymentStatus: 'Paid',
+          paymentStatus: billStatus,
+          paymentMethod,
           orderTax: 0,
           shipping: 0,
           biller: 'POS Cashier',
@@ -240,18 +301,19 @@ export const POSScreen = () => {
         discount: disc,
         gst: gTax,
         total: gTotal,
-        paid: gTotal,
-        due: 0,
+        paid: billPaid,
+        due: leftDue,
         previousDue: prevDue,
         advancePayment: advPay,
         showPreviousBalance: Boolean(prevDue > 0 || advPay > 0),
-        paymentMethod: 'Cash',
+        paymentMethod,
         items: receiptItems,
       };
 
       setPrintReceiptData(receiptData);
       setShowPrintModal(true);
       clearCart();
+      resetPayment();
       fetchProducts().catch(() => {});
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to complete sale');
@@ -337,11 +399,13 @@ export const POSScreen = () => {
   });
 
   useKeyboardShortcut('F4', () => {
-    Alert.alert('Discount', 'Apply discount modal would open here.');
+    if (!isDesktop) setMobileTab('cart');
+    setTimeout(() => discountInputRef.current?.focus(), 0);
   });
 
   useKeyboardShortcut('F8', () => {
-    Alert.alert('Payment', 'Payment modal would open here.');
+    if (!isDesktop) setMobileTab('cart');
+    setTimeout(() => receivedInputRef.current?.focus(), 0);
   });
 
   useKeyboardShortcut('F12', () => {
@@ -359,7 +423,7 @@ export const POSScreen = () => {
     return (
       <TouchableOpacity
         style={[styles.productCard, isMobile && { padding: 10, margin: 4, minWidth: 130 }]}
-        onPress={() => addToCart(item, isReturnMode ? -1 : 1)}
+        onPress={() => addToCart(item, 1)}
       >
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
           <Text style={[styles.productName, isMobile && { fontSize: 14, marginBottom: 4 }, { flex: 1, marginRight: 6 }]} numberOfLines={1}>{item.name}</Text>
@@ -626,21 +690,42 @@ export const POSScreen = () => {
                 </TouchableOpacity>
               )}
               <Text style={[styles.cartTitle, isMobile && { fontSize: 16 }]}>
-                Current Sale {isReturnMode && '(RETURN)'}
+                Current Sale
               </Text>
             </View>
             <View style={styles.cartActions}>
-              <TouchableOpacity style={[styles.actionBtn, isMobile && { padding: 6, marginLeft: 4 }]} onPress={() => setIsReturnMode(!isReturnMode)}>
+              <TouchableOpacity style={[styles.actionBtn, isMobile && { padding: 6, marginLeft: 4 }]} onPress={() => setShowReturnModal(true)}>
                 <Text style={[styles.actionBtnText, isMobile && { fontSize: 12 }]}>Return</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.actionBtn, isMobile && { padding: 6, marginLeft: 4 }]} onPress={() => holdCurrentSale()}>
+              <TouchableOpacity style={[styles.actionBtn, isMobile && { padding: 6, marginLeft: 4 }]} onPress={() => { holdCurrentSale(customer?.name || 'Walk-in Customer'); resetPayment(); }}>
                 <Text style={[styles.actionBtnText, isMobile && { fontSize: 12 }]}>Hold</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.actionBtn, isMobile && { padding: 6, marginLeft: 4 }]} onPress={() => clearCart()}>
+              <TouchableOpacity style={[styles.actionBtn, isMobile && { padding: 6, marginLeft: 4 }]} onPress={() => { clearCart(); resetPayment(); }}>
                 <Text style={[styles.actionBtnText, isMobile && { fontSize: 12 }]}>Clear</Text>
               </TouchableOpacity>
             </View>
           </View>
+
+          {/* Sales on hold: tap to continue. The current cart goes on hold first. */}
+          {holdSales.length > 0 && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 12, paddingBottom: 8 }}>
+              {holdSales.map((h) => (
+                <TouchableOpacity
+                  key={h.id}
+                  style={{ backgroundColor: '#FEF3C7', borderColor: '#F59E0B', borderWidth: 1, borderRadius: 4, paddingHorizontal: 8, paddingVertical: 5 }}
+                  onPress={() => {
+                    if (cart.length > 0) holdCurrentSale(customer?.name || 'Walk-in Customer');
+                    resumeSale(h.id);
+                    resetPayment();
+                  }}
+                >
+                  <Text style={{ fontSize: 11, color: '#92400E', fontWeight: '600' }}>
+                    On hold: {h.name} ({h.items.length}) {new Date(h.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
 
           {/* POS Customer Bar */}
           <View style={styles.posCustomerBar}>
@@ -696,7 +781,18 @@ export const POSScreen = () => {
             </View>
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Discount</Text>
-              <Text style={styles.totalValue}>-₹{getTotalDiscount().toFixed(2)}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Text style={styles.totalValue}>-₹</Text>
+                <TextInput
+                  ref={discountInputRef}
+                  style={styles.amountInput}
+                  keyboardType="decimal-pad"
+                  placeholder={getTotalDiscount().toFixed(2)}
+                  accessibilityLabel="Bill discount"
+                  value={billDiscount}
+                  onChangeText={(v) => setBillDiscount(v.replace(/[^0-9.]/g, ''))}
+                />
+              </View>
             </View>
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>GST</Text>
@@ -704,8 +800,53 @@ export const POSScreen = () => {
             </View>
             <View style={[styles.totalRow, styles.grandTotalRow]}>
               <Text style={styles.grandTotalLabel}>TOTAL</Text>
-              <Text style={styles.grandTotalValue}>₹{getGrandTotal().toFixed(2)}</Text>
+              <Text style={styles.grandTotalValue}>₹{billTotal.toFixed(2)}</Text>
             </View>
+            {customerBalance < 0 && (
+              <View style={styles.totalRow}>
+                <Text style={[styles.totalLabel, { color: '#16A34A' }]}>Advance used (of ₹{Math.abs(customerBalance).toFixed(2)})</Text>
+                <Text style={[styles.totalValue, { color: '#16A34A' }]}>-₹{(billTotal - toCollect).toFixed(2)}</Text>
+              </View>
+            )}
+            {customerBalance > 0 && (
+              <View style={styles.totalRow}>
+                <Text style={[styles.totalLabel, { color: '#DC2626' }]}>Previous due (not in this bill)</Text>
+                <Text style={[styles.totalValue, { color: '#DC2626' }]}>₹{customerBalance.toFixed(2)}</Text>
+              </View>
+            )}
+            <View style={styles.totalRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                {PAYMENT_METHODS.map((m) => (
+                  <TouchableOpacity
+                    key={m}
+                    style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4, backgroundColor: paymentMethod === m ? '#2563EB' : '#E2E8F0' }}
+                    onPress={() => setPaymentMethod(m)}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: paymentMethod === m ? '#fff' : '#475569' }}>{m}</Text>
+                  </TouchableOpacity>
+                ))}
+                <Text style={styles.totalLabel}>Received ₹</Text>
+              </View>
+              <TextInput
+                ref={receivedInputRef}
+                style={styles.amountInput}
+                keyboardType="decimal-pad"
+                placeholder={toCollect.toFixed(2)}
+                accessibilityLabel="Amount received"
+                value={amountReceived}
+                onChangeText={(v) => setAmountReceived(v.replace(/[^0-9.]/g, ''))}
+              />
+            </View>
+            {(changeToReturn > 0 || leftDue > 0) && cart.length > 0 && (
+              <View style={styles.totalRow}>
+                <Text style={[styles.totalLabel, { fontWeight: '700', color: leftDue > 0 ? '#DC2626' : '#16A34A' }]}>
+                  {leftDue > 0 ? 'Stays due' : 'Change to return'}
+                </Text>
+                <Text style={[styles.totalValue, { fontWeight: '700', color: leftDue > 0 ? '#DC2626' : '#16A34A' }]}>
+                  ₹{(leftDue > 0 ? leftDue : changeToReturn).toFixed(2)}
+                </Text>
+              </View>
+            )}
           </View>
 
           {isDesktop && (
@@ -735,7 +876,7 @@ export const POSScreen = () => {
                 ? 'Processing...'
                 : isDesktop
                 ? 'Checkout (F12)'
-                : `Checkout (₹${getGrandTotal().toFixed(2)})`}
+                : `Checkout (₹${toCollect.toFixed(2)})`}
             </Text>
           </TouchableOpacity>
         </View>
@@ -757,6 +898,8 @@ export const POSScreen = () => {
           setPrintReceiptData(null);
         }}
       />
+
+      {showReturnModal && <AddSalesReturnModal visible onClose={() => setShowReturnModal(false)} />}
 
       {/* POS Customer Selection Modal */}
       <Modal
@@ -1101,6 +1244,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginBottom: 8,
+  },
+  amountInput: {
+    minWidth: 90,
+    height: 28,
+    paddingVertical: 0,
+    paddingHorizontal: 6,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 4,
+    backgroundColor: '#fff',
+    textAlign: 'right',
+    fontSize: 14,
+    color: '#333',
   },
   totalLabel: {
     fontSize: 14,

@@ -38,6 +38,7 @@ export interface User extends BaseEntity {
   role?: string;
   roleId?: number;
   branchId?: number | null;
+  branch?: { id: number; name: string } | null;
   companyId?: number;
   phone?: string;
   isActive?: boolean;
@@ -89,6 +90,8 @@ export interface Product extends BaseEntity {
   barcode?: string;
   hsn?: string;
   gst?: number;
+  /** The prices already contain the GST: bills must not add it */
+  isPriceInclusive?: boolean;
   description?: string;
   price: number;
   cost: number;
@@ -137,6 +140,7 @@ export interface Supplier extends BaseEntity {
   email?: string;
   phone?: string;
   address?: string;
+  status?: string;
   outstandingBalance?: number;
 }
 
@@ -201,6 +205,9 @@ export interface Purchase extends BaseEntity {
   previousDue?: number;
   advancePayment?: number;
   showPreviousBalance?: boolean;
+  /** Cash taken with the bill itself (an advance or a later receipt is not included). */
+  cashReceived?: number;
+  balanceAdjustment?: number;
   clientRequestId?: string;
   items?: PurchaseItem[];
 }
@@ -257,7 +264,10 @@ export interface Sale extends BaseEntity {
   previousDue?: number;
   advancePayment?: number;
   showPreviousBalance?: boolean;
+  /** Cash taken with the bill itself (an advance or a later receipt is not included). */
+  cashReceived?: number;
   balanceAdjustment?: number;
+  paymentMethod?: string;
   items?: SaleItem[];
 }
 
@@ -284,6 +294,8 @@ export interface SaleReturn extends BaseEntity {
   saleId?: number;
   saleInvoiceNumber?: string;
   returnNumber: string;
+  /** Money handed back in cash with this return (the rest stays as credit) */
+  refundAmount?: number;
   reference?: string;
   customerId?: number;
   customerName?: string;
@@ -318,6 +330,8 @@ export interface PurchaseReturnItem {
 export interface PurchaseReturn extends BaseEntity {
   purchaseId?: number;
   returnNumber: string;
+  /** Money handed back in cash with this return (the rest stays as credit) */
+  refundAmount?: number;
   reference?: string;
   supplierId?: number;
   supplierName?: string;

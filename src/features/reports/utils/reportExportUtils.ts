@@ -1,3 +1,4 @@
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 import { Platform, Linking } from 'react-native';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -88,7 +89,7 @@ function normalizeDateToYMD(val: any): string | null {
 
   // Match YYYY-MM-DD or ISO
   if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
-    return str.slice(0, 10);
+    return getLocalDateString(str) || str.slice(0, 10);
   }
 
   // Match DD/MM/YYYY or DD-MM-YYYY

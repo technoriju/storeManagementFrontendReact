@@ -1,12 +1,12 @@
-import { BaseRepository } from './BaseRepository';
+import { HrmRepository, serverRef } from './HrmRepository';
 import { Attendance } from '../../types/models';
-import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
-import { employeeRepository } from './EmployeeRepository';
+import { getLocalDateString } from '../../shared/utils/dateUtils';
 
-export class AttendanceRepository extends BaseRepository<Attendance> {
+export class AttendanceRepository extends HrmRepository<Attendance> {
   protected tableName = 'attendances';
+  protected endpoint = { BASE: API_ENDPOINTS.HRM.ATTENDANCE, BY_ID: API_ENDPOINTS.HRM.ATTENDANCE_BY_ID };
 
   async getAll(): Promise<Attendance[]> {
     const items = await super.getAll();
@@ -15,113 +15,41 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   }
 
-  async insert(entity: Attendance): Promise<void> {
-    try {
-      let targetEmpId = entity.employeeId;
-      if (targetEmpId <= 0) {
-        const localEmp = await employeeRepository.getById(targetEmpId);
-        if (localEmp?.backendId) targetEmpId = localEmp.backendId;
-      }
-      if (targetEmpId > 0) {
-        const res = await apiClient.post(API_ENDPOINTS.HRM.ATTENDANCE, {
-          employeeId: targetEmpId,
-          date: entity.date,
-          clockIn: entity.clockIn,
-          clockOut: entity.clockOut,
-          status: entity.status,
-          totalHours: entity.totalHours,
-          notes: entity.notes,
-        });
-        const data = res.data?.data || res.data;
-        if (data?.id) {
-          entity.id = Number(data.id);
-          entity.backendId = Number(data.id);
-        }
-      }
-    } catch (e: any) {
-      console.warn('[AttendanceRepository] API insert failed:', e?.message || e);
-    }
-    await super.insert(entity, false);
+  protected payload(entity: Attendance): Record<string, unknown> {
+    return {
+      employeeId: serverRef(entity.employeeId, 'Employee'),
+      date: entity.date,
+      clockIn: entity.clockIn,
+      clockOut: entity.clockOut,
+      status: entity.status,
+      totalHours: entity.totalHours,
+      notes: entity.notes,
+    };
   }
 
-  async update(entity: Attendance): Promise<void> {
-    try {
-      let targetEmpId = entity.employeeId;
-      if (targetEmpId <= 0) {
-        const localEmp = await employeeRepository.getById(targetEmpId);
-        if (localEmp?.backendId) targetEmpId = localEmp.backendId;
-      }
-      if (targetEmpId > 0) {
-        await apiClient.post(API_ENDPOINTS.HRM.ATTENDANCE, {
-          employeeId: targetEmpId,
-          date: entity.date,
-          clockIn: entity.clockIn,
-          clockOut: entity.clockOut,
-          status: entity.status,
-          totalHours: entity.totalHours,
-          notes: entity.notes,
-        });
-      }
-    } catch (e: any) {
-      console.warn('[AttendanceRepository] API update failed:', e?.message || e);
-    }
-    await super.update(entity, false);
+  // One record per employee and day: the server updates it when it is posted again
+  protected override sendUpdate(entity: Attendance) {
+    return apiClient.post(API_ENDPOINTS.HRM.ATTENDANCE, this.payload(entity));
   }
 
-  async delete(itemOrId: number | Attendance): Promise<void> {
-    const id = typeof itemOrId === 'number' ? itemOrId : itemOrId.id;
-    const existing = typeof itemOrId === 'number' ? await this.getById(id) : itemOrId;
-    const targetId = existing?.backendId || id;
-    try {
-      if (targetId && targetId > 0) {
-        await apiClient.delete(API_ENDPOINTS.HRM.ATTENDANCE_BY_ID(targetId));
-      }
-    } catch {}
-    await db.execute(`DELETE FROM attendances WHERE id = ? OR backendId = ?`, [id, targetId]);
-  }
-
-  public async fetchFromApi(): Promise<Attendance[]> {
-    try {
-      const res = await apiClient.get(API_ENDPOINTS.HRM.ATTENDANCE);
-      const items = res.data?.data || res.data || [];
-      if (Array.isArray(items)) {
-        const incomingIds: number[] = [];
-        for (const item of items) {
-          const normalized: Attendance = {
-            id: Number(item.id),
-            backendId: Number(item.id),
-            employeeId: Number(item.employeeId),
-            employeeName: item.employeeName || (item.employee ? `${item.employee.firstName} ${item.employee.lastName}` : ''),
-            departmentName: item.departmentName || '',
-            date: item.date ? String(item.date).split('T')[0] : new Date().toISOString().split('T')[0],
-            clockIn: item.clockIn || undefined,
-            clockOut: item.clockOut || undefined,
-            status: item.status || 'PRESENT',
-            totalHours: item.totalHours !== null ? Number(item.totalHours) : undefined,
-            notes: item.notes || '',
-            createdAt: item.createdAt || new Date().toISOString(),
-            updatedAt: item.updatedAt || new Date().toISOString(),
-            deletedAt: item.deletedAt || null,
-            syncStatus: 'synced',
-          };
-          incomingIds.push(normalized.id);
-          const local = await this.getById(normalized.id);
-          if (local) {
-            await super.update(normalized, false);
-          } else {
-            await super.insert(normalized, false);
-          }
-        }
-
-        if (incomingIds.length > 0) {
-          const placeholders = incomingIds.map(() => '?').join(',');
-          await db.execute(`DELETE FROM attendances WHERE syncStatus = 'synced' AND id NOT IN (${placeholders})`, incomingIds);
-        } else {
-          await db.execute(`DELETE FROM attendances WHERE syncStatus = 'synced'`);
-        }
-      }
-    } catch {}
-    return this.getAll();
+  protected normalize(item: any): Attendance {
+    return {
+      id: Number(item.id),
+      backendId: Number(item.id),
+      employeeId: Number(item.employeeId),
+      employeeName: item.employeeName || (item.employee ? `${item.employee.firstName} ${item.employee.lastName}` : ''),
+      departmentName: item.departmentName || '',
+      date: item.date ? String(item.date).split('T')[0] : getLocalDateString(),
+      clockIn: item.clockIn || undefined,
+      clockOut: item.clockOut || undefined,
+      status: item.status || 'PRESENT',
+      totalHours: item.totalHours !== null ? Number(item.totalHours) : undefined,
+      notes: item.notes || '',
+      createdAt: item.createdAt || new Date().toISOString(),
+      updatedAt: item.updatedAt || new Date().toISOString(),
+      deletedAt: item.deletedAt || null,
+      syncStatus: 'synced',
+    };
   }
 
   protected getInsertColumns(): string {
@@ -143,7 +71,7 @@ export class AttendanceRepository extends BaseRepository<Attendance> {
       entity.employeeId,
       entity.employeeName || '',
       entity.departmentName || '',
-      entity.date || new Date().toISOString().split('T')[0],
+      entity.date || getLocalDateString(),
       entity.clockIn || null,
       entity.clockOut || null,
       entity.status || 'PRESENT',

@@ -25,10 +25,12 @@ import {
 } from 'lucide-react-native';
 
 interface Props {
+  /** Filter the list opens with (Low Stocks menu) */
+  initialStatus?: string;
   onNavigate?: (screen: any, id?: any) => void;
 }
 
-export const ManageStockScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => {
+export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: _onNavigate }) => {
   const theme = useTheme();
   const { isMobile, windowWidth } = useResponsive();
 
@@ -36,7 +38,7 @@ export const ManageStockScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory] = useState<number | undefined>(undefined);
   const [selectedBrand] = useState<number | undefined>(undefined);
-  const [selectedStatus, setSelectedStatus] = useState<string | undefined>(undefined);
+  const [selectedStatus, setSelectedStatus] = useState<string | undefined>(initialStatus);
 
   // Lookups
   const [, setCategories] = useState<{ id: number; name: string }[]>([]);
@@ -541,7 +543,7 @@ export const ManageStockScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) 
       {/* Main Stock Table */}
       <View style={{ flex: 1 }}>
         <AdvancedTable
-          title="Manage Stock"
+          title={initialStatus === 'LOW_STOCK' ? 'Low Stocks' : 'Manage Stock'}
           subtitle="Real-time stock balance, inward receipts, and adjustments"
           headerActions={headerActions}
           columns={columns}

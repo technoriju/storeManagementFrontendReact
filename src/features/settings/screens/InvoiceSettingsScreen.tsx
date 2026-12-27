@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, Switch, TouchableOpacity, TextInput } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
-import { useInvoiceSettingsStore, PaperSize, TaxDisplay } from '../store/invoiceSettings.store';
+import { useInvoiceSettingsStore, PaperSize } from '../store/invoiceSettings.store';
 
 interface InvoiceSettingsScreenProps {
   onNavigate?: (routeId: string) => void;
@@ -10,13 +10,12 @@ interface InvoiceSettingsScreenProps {
 export const InvoiceSettingsScreen: React.FC<InvoiceSettingsScreenProps> = ({ onNavigate }) => {
   const theme = useTheme();
 
-  const { settings, updateSetting, updateColumn } = useInvoiceSettingsStore();
+  const { settings, updateSetting } = useInvoiceSettingsStore();
 
-  const paperSizes: PaperSize[] = ['80mm', '140x210mm', 'halfA4Landscape', '58mm', 'A4', 'A5', 'Custom'];
-  const taxOptions: { label: string; value: TaxDisplay }[] = [
-    { label: 'Exclusive (added at end)', value: 'exclusive' },
-    { label: 'Inclusive (in item price)', value: 'inclusive' },
-    { label: 'None', value: 'none' },
+  const paperSizes: { label: string; value: PaperSize }[] = [
+    { label: '80 mm Thermal', value: '80mm' },
+    { label: '140 x 210 mm', value: '140x210mm' },
+    { label: 'Half A4 Landscape', value: 'halfA4Landscape' },
   ];
 
   const renderToggle = (label: string, value: boolean, onValueChange: (val: boolean) => void, description?: string) => (
@@ -54,7 +53,7 @@ export const InvoiceSettingsScreen: React.FC<InvoiceSettingsScreenProps> = ({ on
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary }]}>Paper format</Text>
             <View style={styles.pillContainer}>
-              {paperSizes.map((size) => {
+              {paperSizes.map(({ label, value: size }) => {
                 const isActive = settings.paperSize === size;
                 return (
                   <TouchableOpacity
@@ -70,7 +69,7 @@ export const InvoiceSettingsScreen: React.FC<InvoiceSettingsScreenProps> = ({ on
                       styles.pillText,
                       { color: isActive ? theme.colors.primary : theme.colors.textSecondary }
                     ]}>
-                      {size}
+                      {label}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -80,51 +79,12 @@ export const InvoiceSettingsScreen: React.FC<InvoiceSettingsScreenProps> = ({ on
 
           <View style={[styles.divider, { backgroundColor: theme.colors.divider }]} />
 
-          {/* Header Details */}
+          {/* What is printed */}
           <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary }]}>Header details</Text>
-            {renderToggle('Business logo', settings.showLogo, (v) => updateSetting('showLogo', v))}
-            {renderToggle('Business name', settings.showBusinessName, (v) => updateSetting('showBusinessName', v))}
-            {renderToggle('Address', settings.showAddress, (v) => updateSetting('showAddress', v))}
-            {renderToggle('GSTIN', settings.showGstin, (v) => updateSetting('showGstin', v))}
-            {renderToggle('Invoice number', settings.showInvoiceNumber, (v) => updateSetting('showInvoiceNumber', v))}
-            {renderToggle('Customer information', settings.showCustomerInfo, (v) => updateSetting('showCustomerInfo', v), 'Show customer name, phone, and address')}
-          </View>
-
-          <View style={[styles.divider, { backgroundColor: theme.colors.divider }]} />
-
-          {/* Table Columns */}
-          <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary }]}>Item columns</Text>
-            {renderToggle('Item name', settings.columns.item, (v) => updateColumn('item', v))}
-            {renderToggle('Quantity', settings.columns.qty, (v) => updateColumn('qty', v))}
-            {renderToggle('Rate', settings.columns.rate, (v) => updateColumn('rate', v))}
-            {renderToggle('Amount', settings.columns.amount, (v) => updateColumn('amount', v))}
-          </View>
-
-          <View style={[styles.divider, { backgroundColor: theme.colors.divider }]} />
-
-          {/* Tax Display */}
-          <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary }]}>Tax display</Text>
-            {taxOptions.map(option => {
-              const isActive = settings.taxDisplay === option.value;
-              return (
-                <TouchableOpacity
-                  key={option.value}
-                  style={styles.radioRow}
-                  onPress={() => updateSetting('taxDisplay', option.value)}
-                >
-                  <View style={[
-                    styles.radioOuter,
-                    { borderColor: isActive ? theme.colors.primary : theme.colors.border }
-                  ]}>
-                    {isActive && <View style={[styles.radioInner, { backgroundColor: theme.colors.primary }]} />}
-                  </View>
-                  <Text style={[styles.radioLabel, { color: theme.colors.text }]}>{option.label}</Text>
-                </TouchableOpacity>
-              );
-            })}
+            <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary }]}>Shown on the bill</Text>
+            {renderToggle('GST breakup', settings.taxDisplay !== 'none', (v) => updateSetting('taxDisplay', v ? 'exclusive' : 'none'), 'CGST and SGST lines')}
+            {renderToggle('Bank details', settings.showBankDetails, (v) => updateSetting('showBankDetails', v), 'On wholesale invoices')}
+            {renderToggle('UPI QR code', settings.showQrCode, (v) => updateSetting('showQrCode', v))}
           </View>
 
           <View style={[styles.divider, { backgroundColor: theme.colors.divider }]} />
@@ -228,28 +188,6 @@ const styles = StyleSheet.create({
   toggleDescription: {
     fontSize: 13,
     marginTop: 4,
-  },
-  radioRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  radioOuter: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  radioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  radioLabel: {
-    fontSize: 16,
   },
   inputLabel: {
     fontSize: 16,

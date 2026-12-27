@@ -2,9 +2,9 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export type PaperSize = '80mm' | '140x210mm' | 'halfA4Landscape' | '58mm' | 'A4' | 'A5' | 'Custom';
+export type PaperSize = '80mm' | '140x210mm' | 'halfA4Landscape';
 export type DefaultPreviewType = 'receipt' | '140x210mm' | 'halfA4Landscape' | 'invoice';
-export type TaxDisplay = 'exclusive' | 'inclusive' | 'none';
+export type TaxDisplay = 'exclusive' | 'none';
 
 import { settingRepository } from '../../../core/repositories/SettingRepository';
 
@@ -28,22 +28,10 @@ export interface BusinessProfile {
 export interface InvoiceSettings {
   defaultPreviewType: DefaultPreviewType;
   paperSize: PaperSize;
-  showLogo: boolean;
-  showBusinessName: boolean;
-  showAddress: boolean;
-  showGstin: boolean;
-  showInvoiceNumber: boolean;
-  columns: {
-    item: boolean;
-    rate: boolean;
-    qty: boolean;
-    amount: boolean;
-  };
   taxDisplay: TaxDisplay;
   footerMessage: string;
   showSignature: boolean;
   showTerms: boolean;
-  showCustomerInfo: boolean;
   showBankDetails: boolean;
   showQrCode: boolean;
   printColorMode: 'bw' | 'color';
@@ -53,7 +41,6 @@ export interface InvoiceSettings {
 interface InvoiceSettingsState {
   settings: InvoiceSettings;
   updateSetting: <K extends keyof InvoiceSettings>(key: K, value: InvoiceSettings[K]) => void;
-  updateColumn: (columnKey: keyof InvoiceSettings['columns'], value: boolean) => void;
   updateBusinessProfile: (updates: Partial<BusinessProfile>) => void;
   setDefaultPreviewType: (type: DefaultPreviewType) => void;
 }
@@ -65,7 +52,7 @@ const defaultBusinessProfile: BusinessProfile = {
   phone: '+91 9732513820 / 8617633023',
   email: 'taramaenterprise41@gmail.com',
   gstin: '19BOBPP9698M1ZR',
-  pan: 'AABCM1234F',
+  pan: 'BOBPP9698M',
   state: 'West Bengal',
   stateCode: '19',
   bankName: 'SBI Bank',
@@ -75,25 +62,19 @@ const defaultBusinessProfile: BusinessProfile = {
   upiId: '8617633023@okbizaxis',
 };
 
+/** PAN and state code are part of the GSTIN, so a printed bill can never show ones that contradict it. */
+export const taxIdsOf = (b: BusinessProfile): { pan: string; stateCode: string } =>
+  /^\d{2}[A-Z]{5}\d{4}[A-Z]/i.test(b.gstin || '')
+    ? { pan: b.gstin.slice(2, 12).toUpperCase(), stateCode: b.gstin.slice(0, 2) }
+    : { pan: b.pan || '', stateCode: b.stateCode || '' };
+
 const defaultSettings: InvoiceSettings = {
   defaultPreviewType: '140x210mm',
   paperSize: '140x210mm',
-  showLogo: true,
-  showBusinessName: true,
-  showAddress: true,
-  showGstin: true,
-  showInvoiceNumber: true,
-  columns: {
-    item: true,
-    rate: true,
-    qty: true,
-    amount: true,
-  },
   taxDisplay: 'exclusive',
   footerMessage: 'Thank you for your business! Visit Again.',
   showSignature: true,
   showTerms: true,
-  showCustomerInfo: true,
   showBankDetails: true,
   showQrCode: true,
   printColorMode: 'bw',
@@ -114,9 +95,9 @@ export const useInvoiceSettingsStore = create<InvoiceSettingsState>()(
             const paperVal = value as PaperSize;
             if (paperVal === '140x210mm') {
               newSettings.defaultPreviewType = '140x210mm';
-            } else if (paperVal === 'halfA4Landscape' || paperVal === 'A4' || paperVal === 'A5') {
+            } else if (paperVal === 'halfA4Landscape') {
               newSettings.defaultPreviewType = 'halfA4Landscape';
-            } else if (paperVal === '80mm' || paperVal === '58mm') {
+            } else if (paperVal === '80mm') {
               newSettings.defaultPreviewType = 'receipt';
             }
             settingRepository.set('paper_size', String(value)).catch(console.error);
@@ -137,16 +118,6 @@ export const useInvoiceSettingsStore = create<InvoiceSettingsState>()(
           }
           return { settings: newSettings };
         }),
-      updateColumn: (columnKey, value) =>
-        set((state) => ({
-          settings: {
-            ...state.settings,
-            columns: {
-              ...state.settings.columns,
-              [columnKey]: value,
-            },
-          },
-        })),
       updateBusinessProfile: (updates) =>
         set((state) => ({
           settings: {

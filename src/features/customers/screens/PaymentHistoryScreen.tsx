@@ -181,6 +181,8 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
 
     payments.forEach((p) => {
       const amt = Number(p.amount) || 0;
+      // A balance correction changes the ledger only, no money moved
+      if (String(p.method || '').toLowerCase() === 'adjustment') return;
       if (p.type === 'receive') {
         totalIn += amt;
         inCount += 1;
@@ -253,31 +255,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
   const handleDeletePayment = (payment: Payment) => {
     const doDelete = async () => {
       try {
-        // Rollback balance on deletion
-        if (payment.customerId) {
-          const cust = await customerRepository.getById(payment.customerId);
-          if (cust) {
-            const rollbackDelta = payment.type === 'receive' ? payment.amount : -payment.amount;
-            await customerRepository.update({
-              ...cust,
-              outstandingBalance: (cust.outstandingBalance || 0) + rollbackDelta,
-              updatedAt: new Date().toISOString(),
-              syncStatus: 'pending_update',
-            });
-          }
-        } else if (payment.supplierId) {
-          const supp = await supplierRepository.getById(payment.supplierId);
-          if (supp) {
-            const rollbackDelta = payment.type === 'pay' ? payment.amount : -payment.amount;
-            await supplierRepository.update({
-              ...supp,
-              outstandingBalance: (supp.outstandingBalance || 0) + rollbackDelta,
-              updatedAt: new Date().toISOString(),
-              syncStatus: 'pending_update',
-            });
-          }
-        }
-
+        // Puts the balance of the customer / supplier back as well
         await paymentRepository.delete(payment.id);
         loadData();
       } catch (e) {

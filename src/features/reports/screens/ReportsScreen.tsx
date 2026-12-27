@@ -13,6 +13,7 @@ import { ReportsService, ReportFilters } from '../services/reports.service';
 import { AdvancedTable } from '../../../shared/components/data-display/AdvancedTable';
 import { ProfitLossView } from '../components/ProfitLossView';
 import { AnnualReportView } from '../components/AnnualReportView';
+import { OfflineNote } from '../../../shared/components/data-display/OfflineNote';
 import { ReportExportModal } from '../components/ReportExportModal';
 import { useInvoiceSettingsStore } from '../../settings/store/invoiceSettings.store';
 import { DateFilterBar, DateRangeState, computePresetDates } from '../components/DateFilterBar';
@@ -82,6 +83,11 @@ const REPORT_TABS: ReportTabConfig[] = [
   { id: 'profit_loss', label: 'Profit & Loss', subtitle: 'Gross revenue, cost of goods, overhead expenses, and net profit', icon: PieChart, category: 'strategic' },
   { id: 'annual_report', label: 'Annual Report', subtitle: '12-month comparative financial statement and YoY business growth', icon: Calendar, category: 'strategic' },
 ];
+
+const largestCategory = (byCategory?: Record<string, { total: number }>) =>
+  Object.entries(byCategory || {})
+    .map(([name, group]) => ({ name, amount: Number(group.total || 0) }))
+    .sort((a, b) => b.amount - a.amount)[0];
 
 export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   initialReport = 'sales_report',
@@ -257,7 +263,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           break;
         }
         case 'annual_report': {
-          const res = await ReportsService.getAnnualReport(filters);
+          // The year of the chosen period
+          const year = dateRange.endDate ? Number(dateRange.endDate.slice(0, 4)) : undefined;
+          const res = await ReportsService.getAnnualReport({ year });
           setStatementData(res);
           break;
         }
@@ -272,6 +280,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       }
     } catch (e) {
       console.error('Error loading report', e);
+      setStatementData(null);
     } finally {
       setIsLoading(false);
     }
@@ -283,6 +292,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
   const handleSelectTab = (tabId: string) => {
     setActiveReportId(tabId);
+    setStatementData(null);
     setSearchQuery('');
     setPage(1);
     setSelectedFilterStatus(undefined);
@@ -315,7 +325,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   const reportKPIs = useMemo(() => {
     if (activeReportId === 'sales_report') {
       const invoiceCount = totalItems || filteredData.length;
-      const totalSales = invoiceCount === 0 ? 0 : (summaryData?.totalSales ?? filteredData.reduce((sum, i) => sum + Number(i.total || 0), 0));
+      const totalSales = invoiceCount === 0 ? 0 : (summaryData?.totalGrandTotal ?? filteredData.reduce((sum, i) => sum + Number(i.total || 0), 0));
       const totalPaid = invoiceCount === 0 ? 0 : (summaryData?.totalPaid ?? filteredData.reduce((sum, i) => sum + Number(i.paid || 0), 0));
       const totalDue = invoiceCount === 0 ? 0 : (summaryData?.totalDue ?? filteredData.reduce((sum, i) => sum + Number(i.due || 0), 0));
       const avgValue = invoiceCount > 0 ? Math.round(totalSales / invoiceCount) : 0;
@@ -330,7 +340,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
     if (activeReportId === 'purchase_report') {
       const orderCount = totalItems || filteredData.length;
-      const totalPurchase = orderCount === 0 ? 0 : (summaryData?.totalPurchases ?? filteredData.reduce((sum, i) => sum + Number(i.total || 0), 0));
+      const totalPurchase = orderCount === 0 ? 0 : (summaryData?.totalGrandTotal ?? filteredData.reduce((sum, i) => sum + Number(i.total || 0), 0));
       const totalPaid = orderCount === 0 ? 0 : (summaryData?.totalPaid ?? filteredData.reduce((sum, i) => sum + Number(i.paid || 0), 0));
       const totalDue = orderCount === 0 ? 0 : (summaryData?.totalDue ?? filteredData.reduce((sum, i) => sum + Number(i.due || 0), 0));
 
@@ -346,7 +356,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       const totalSKUs = totalItems || filteredData.length;
       const totalUnits = totalSKUs === 0 ? 0 : (summaryData?.totalQuantity ?? filteredData.reduce((sum, i) => sum + Number(i.stockQuantity || 0), 0));
       const totalValuation = totalSKUs === 0 ? 0 : (summaryData?.estimatedStockValue ?? filteredData.reduce((sum, i) => sum + Number(i.stockValuation || 0), 0));
-      const lowStockCount = totalSKUs === 0 ? 0 : filteredData.filter((i) => i.status === 'LOW_STOCK' || i.status === 'OUT_OF_STOCK').length;
+      const lowStockCount = totalSKUs === 0 ? 0 : summaryData?.lowStockCount ?? filteredData.filter((i) => i.status === 'LOW_STOCK' || i.status === 'OUT_OF_STOCK').length;
 
       return [
         { title: 'Total Active SKUs', value: String(totalSKUs), sub: 'Catalogued products', icon: Box, color: '#2563EB', bg: '#EFF6FF' },
@@ -358,9 +368,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
     if (activeReportId === 'customer_report') {
       const totalCust = totalItems || filteredData.length;
-      const totalBilled = totalCust === 0 ? 0 : filteredData.reduce((sum, i) => sum + Number(i.totalBilled || 0), 0);
+      const totalBilled = totalCust === 0 ? 0 : summaryData?.totalBilled ?? filteredData.reduce((sum, i) => sum + Number(i.totalBilled || 0), 0);
       const totalDue = totalCust === 0 ? 0 : (summaryData?.totalOutstanding ?? filteredData.reduce((sum, i) => sum + Number(i.outstandingBalance || 0), 0));
-      const overdueCust = totalCust === 0 ? 0 : filteredData.filter((i) => Number(i.outstandingBalance || 0) > 0).length;
+      const overdueCust = totalCust === 0 ? 0 : summaryData?.customersWithOutstanding ?? filteredData.filter((i) => Number(i.outstandingBalance || 0) > 0).length;
 
       return [
         { title: 'Total Customers', value: String(totalCust), sub: 'Registered accounts', icon: Users, color: '#2563EB', bg: '#EFF6FF' },
@@ -372,9 +382,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
     if (activeReportId === 'supplier_report') {
       const totalSupp = totalItems || filteredData.length;
-      const totalPurchased = totalSupp === 0 ? 0 : filteredData.reduce((sum, i) => sum + Number(i.totalPurchased || 0), 0);
-      const totalDue = totalSupp === 0 ? 0 : (summaryData?.totalOutstanding ?? filteredData.reduce((sum, i) => sum + Number(i.outstandingBalance || 0), 0));
-      const pendingSupp = totalSupp === 0 ? 0 : filteredData.filter((i) => Number(i.outstandingBalance || 0) > 0).length;
+      const totalPurchased = totalSupp === 0 ? 0 : summaryData?.totalPurchased ?? filteredData.reduce((sum, i) => sum + Number(i.totalPurchased || 0), 0);
+      const totalDue = totalSupp === 0 ? 0 : (summaryData?.totalOutstandingPayable ?? summaryData?.totalOutstanding ?? filteredData.reduce((sum, i) => sum + Number(i.outstandingBalance || 0), 0));
+      const pendingSupp = totalSupp === 0 ? 0 : summaryData?.suppliersWithPayable ?? filteredData.filter((i) => Number(i.outstandingBalance || 0) > 0).length;
 
       return [
         { title: 'Total Suppliers', value: String(totalSupp), sub: 'Active vendors', icon: UserCheck, color: '#2563EB', bg: '#EFF6FF' },
@@ -388,7 +398,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       const prodCount = totalItems || filteredData.length;
       const totalRevenue = prodCount === 0 ? 0 : (summaryData?.totalRevenue ?? filteredData.reduce((sum, i) => sum + Number(i.revenue || 0), 0));
       const totalProfit = prodCount === 0 ? 0 : (summaryData?.totalProfit ?? filteredData.reduce((sum, i) => sum + Number(i.profit || 0), 0));
-      const totalUnits = prodCount === 0 ? 0 : (summaryData?.totalQuantitySold ?? filteredData.reduce((sum, i) => sum + Number(i.unitsSold || 0), 0));
+      const totalUnits = prodCount === 0 ? 0 : (summaryData?.totalUnitsSold ?? filteredData.reduce((sum, i) => sum + Number(i.unitsSold || 0), 0));
       const avgMargin = totalRevenue > 0 ? Number(((totalProfit / totalRevenue) * 100).toFixed(1)) : 0;
 
       return [
@@ -401,10 +411,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
     if (activeReportId === 'invoice_report') {
       const invCount = totalItems || filteredData.length;
-      const grandTotal = invCount === 0 ? 0 : (summaryData?.totalAmount ?? filteredData.reduce((sum, i) => sum + Number(i.grandTotal || 0), 0));
+      const grandTotal = invCount === 0 ? 0 : (summaryData?.totalGrandTotal ?? filteredData.reduce((sum, i) => sum + Number(i.grandTotal || 0), 0));
       const taxAmount = invCount === 0 ? 0 : (summaryData?.totalTax ?? filteredData.reduce((sum, i) => sum + Number(i.taxAmount || 0), 0));
-      const paidCount = invCount === 0 ? 0 : filteredData.filter((i) => i.paymentStatus === 'Paid').length;
-      const unpaidCount = invCount === 0 ? 0 : filteredData.filter((i) => i.paymentStatus !== 'Paid').length;
+      const paidCount = invCount === 0 ? 0 : summaryData?.paidCount ?? filteredData.filter((i) => i.paymentStatus === 'Paid').length;
+      const unpaidCount = Math.max(0, invCount - paidCount);
 
       return [
         { title: 'Invoiced Amount', value: `₹${grandTotal.toLocaleString()}`, sub: `${invCount} tax bills`, icon: FileText, color: '#2563EB', bg: '#EFF6FF' },
@@ -416,8 +426,8 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
     if (activeReportId === 'payment_report') {
       const txCount = totalItems || filteredData.length;
-      const totalInflow = txCount === 0 ? 0 : (summaryData?.totalAmount ?? filteredData.reduce((sum, i) => sum + Number(i.inflow || 0), 0));
-      const totalOutflow = txCount === 0 ? 0 : filteredData.reduce((sum, i) => sum + Number(i.outflow || 0), 0);
+      const totalInflow = txCount === 0 ? 0 : (summaryData?.totalReceived ?? filteredData.reduce((sum, i) => sum + Number(i.inflow || 0), 0));
+      const totalOutflow = txCount === 0 ? 0 : summaryData?.totalPaid ?? filteredData.reduce((sum, i) => sum + Number(i.outflow || 0), 0);
       const netCash = totalInflow - totalOutflow;
 
       return [
@@ -430,8 +440,8 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
     if (activeReportId === 'expense_report') {
       const expCount = totalItems || filteredData.length;
-      const totalExp = expCount === 0 ? 0 : (summaryData?.totalExpenses ?? filteredData.reduce((sum, i) => sum + Number(i.amount || 0), 0));
-      const topCat = expCount === 0 ? 'None' : (filteredData[0]?.category || 'General');
+      const totalExp = expCount === 0 ? 0 : (summaryData?.totalAmount ?? filteredData.reduce((sum, i) => sum + Number(i.amount || 0), 0));
+      const topCat = expCount === 0 ? 'None' : (largestCategory(summaryData?.byCategory)?.name || filteredData[0]?.category || 'General');
 
       return [
         { title: 'Total Expenses', value: `₹${totalExp.toLocaleString()}`, sub: `${expCount} cost vouchers`, icon: FileMinus, color: '#EF4444', bg: '#FEF2F2' },
@@ -442,9 +452,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
     if (activeReportId === 'income_report') {
       const incCount = totalItems || filteredData.length;
-      const totalInc = incCount === 0 ? 0 : filteredData.reduce((sum, i) => sum + Number(i.amount || 0), 0);
-      const primarySource = incCount === 0 ? 'None' : (filteredData[0]?.source || filteredData[0]?.category || 'Sales Operations');
-      const otherInc = incCount === 0 ? 0 : Math.max(0, totalInc - Number(filteredData[0]?.amount || 0));
+      const totalInc = incCount === 0 ? 0 : summaryData?.totalAmount ?? filteredData.reduce((sum, i) => sum + Number(i.amount || 0), 0);
+      const topSource = largestCategory(summaryData?.byCategory);
+      const primarySource = incCount === 0 ? 'None' : (topSource?.name || filteredData[0]?.source || filteredData[0]?.category || 'Sales Operations');
+      const otherInc = incCount === 0 ? 0 : Math.max(0, totalInc - Number(topSource?.amount ?? filteredData[0]?.amount ?? 0));
 
       return [
         { title: 'Total Inflow Recorded', value: `₹${totalInc.toLocaleString()}`, sub: `${incCount} credit entries`, icon: FilePlus, color: '#10B981', bg: '#ECFDF5' },
@@ -455,16 +466,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
     if (activeReportId === 'tax_report') {
       const taxCount = totalItems || filteredData.length;
-      const totalTax = taxCount === 0 ? 0 : summaryData?.totalTax;
-      const salesTax = taxCount === 0 ? 0 : filteredData.filter((i) => i.type === 'SALE').reduce((sum, i) => sum + Number(i.totalGst || 0), 0);
-      const purchaseTax = taxCount === 0 ? 0 : filteredData.filter((i) => i.type === 'PURCHASE').reduce((sum, i) => sum + Number(i.totalGst || 0), 0);
-      const netTaxPayable = totalTax !== undefined ? totalTax : Math.max(0, salesTax - purchaseTax);
+      const salesTax = summaryData?.outputGst ? Number(summaryData.outputGst.totalTax || 0) : filteredData.filter((i) => i.type?.startsWith('SALE')).reduce((sum, i) => sum + Number(i.totalGst || 0), 0);
+      const purchaseTax = summaryData?.inputGst ? Number(summaryData.inputGst.totalTax || 0) : filteredData.filter((i) => i.type?.startsWith('PURCHASE')).reduce((sum, i) => sum + Number(i.totalGst || 0), 0);
+      const netTaxPayable = Number((salesTax - purchaseTax).toFixed(2));
 
       return [
-        { title: 'Output GST (Sales)', value: `₹${salesTax.toLocaleString()}`, sub: 'Collected from buyers', icon: ArrowUpRight, color: '#2563EB', bg: '#EFF6FF' },
-        { title: 'Input Tax Credit (ITC)', value: `₹${purchaseTax.toLocaleString()}`, sub: 'Paid to suppliers', icon: ArrowDownLeft, color: '#10B981', bg: '#ECFDF5' },
+        { title: 'Output GST (Sales)', value: `₹${salesTax.toLocaleString()}`, sub: 'Sales less returns', icon: ArrowUpRight, color: '#2563EB', bg: '#EFF6FF' },
+        { title: 'Input Tax Credit (ITC)', value: `₹${purchaseTax.toLocaleString()}`, sub: 'Purchases less returns', icon: ArrowDownLeft, color: '#10B981', bg: '#ECFDF5' },
         { title: 'Net GST Payable', value: `₹${netTaxPayable.toLocaleString()}`, sub: 'Government tax liability', icon: Activity, color: '#EF4444', bg: '#FEF2F2' },
-        { title: 'Tax Invoices Logged', value: String(taxCount), sub: 'GSTR compliance ready', icon: FileText, color: '#7C3AED', bg: '#F5F3FF' },
+        { title: 'Tax Documents', value: String(taxCount), sub: 'Bills and returns', icon: FileText, color: '#7C3AED', bg: '#F5F3FF' },
       ];
     }
 
@@ -747,8 +757,8 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             },
           },
           { key: 'description', title: 'Description', flex: 2, minWidth: 200, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || '-'}</Text> },
-          { key: 'vendor', title: 'Paid To', width: 160, render: (val: string) => <Text style={{ color: theme.colors.text }}>{val || 'Vendor'}</Text> },
-          { key: 'paymentMethod', title: 'Mode', width: 120, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'Cash'}</Text> },
+          { key: 'userName', title: 'Entered By', width: 160, render: (val: string) => <Text style={{ color: theme.colors.text }}>{val || '-'}</Text> },
+          { key: 'reference', title: 'Reference', width: 120, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || '-'}</Text> },
           { key: 'amount', title: 'Amount (₹)', width: 120, render: (val: number) => <Text style={{ color: '#EF4444', fontWeight: '700' }}>₹{Number(val || 0).toLocaleString()}</Text> },
         ];
 
@@ -758,8 +768,8 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           { key: 'date', title: 'Date', width: 110, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val}</Text> },
           { key: 'category', title: 'Category', width: 160, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.text }}>{val || 'Revenue'}</Text> },
           { key: 'description', title: 'Description', flex: 2, minWidth: 200, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || '-'}</Text> },
-          { key: 'receivedFrom', title: 'Received From', width: 170, render: (val: string) => <Text style={{ color: theme.colors.text }}>{val || 'Customer'}</Text> },
-          { key: 'paymentMethod', title: 'Mode', width: 130, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || 'Cash'}</Text> },
+          { key: 'userName', title: 'Entered By', width: 170, render: (val: string) => <Text style={{ color: theme.colors.text }}>{val || '-'}</Text> },
+          { key: 'reference', title: 'Reference', width: 130, render: (val: string) => <Text style={{ color: theme.colors.textSecondary }}>{val || '-'}</Text> },
           { key: 'amount', title: 'Amount (₹)', width: 120, render: (val: number) => <Text style={{ color: '#10B981', fontWeight: '700' }}>₹{Number(val || 0).toLocaleString()}</Text> },
         ];
 
@@ -774,7 +784,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             flex: 2,
             minWidth: 180,
             render: (val: string, item: any) => {
-              const name = (val && String(val).trim()) || (item.partyName && String(item.partyName).trim()) || (item.customerName && String(item.customerName).trim()) || (item.supplierName && String(item.supplierName).trim()) || (item.type === 'PURCHASE' ? 'Supplier' : 'Customer');
+              const name = (val && String(val).trim()) || (item.partyName && String(item.partyName).trim()) || (item.customerName && String(item.customerName).trim()) || (item.supplierName && String(item.supplierName).trim()) || (item.type?.startsWith('PURCHASE') ? 'Supplier' : 'Customer');
               return <Text style={{ fontWeight: '500', color: theme.colors.text }}>{name}</Text>;
             },
           },
@@ -1019,7 +1029,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
         const voucher = item.voucherNo || `VOUCH-${item.id || ''}`;
         const date = item.date || '';
         const cat = item.category || 'General';
-        const party = item.vendor || item.receivedFrom || '';
+        const party = item.userName || '';
         const amount = Number(item.amount || 0);
         const isIncome = activeReportId === 'income_report';
 
@@ -1035,7 +1045,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               </Text>
             </View>
             <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
-              <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>{date} • {item.paymentMethod || 'Cash'}</Text>
+              <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>{date}{item.reference ? ` • ${item.reference}` : ''}</Text>
               {item.description ? (
                 <Text style={{ fontSize: 11, color: theme.colors.textSecondary, maxWidth: 140 }} numberOfLines={1}>{item.description}</Text>
               ) : null}
@@ -1145,19 +1155,62 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     }
   };
 
+  // Rows and columns of the two statement reports, which have no table of their own
+  const statementExport = () => {
+    if (activeReportId === 'profit_loss') {
+      return {
+        columns: [
+          { key: 'metric', title: 'Particulars' },
+          { key: 'category', title: 'Category' },
+          { key: 'notes', title: 'Notes' },
+          { key: 'amount', title: 'Amount (₹)' },
+        ],
+        data: statementData.items.map((i: any) => ({ ...i, amount: i.type === 'debit' ? -i.amount || 0 : i.amount })),
+      };
+    }
+    const { summary, months } = statementData;
+    return {
+      columns: [
+        { key: 'month', title: 'Month' },
+        { key: 'sales', title: 'Sales (₹)' },
+        { key: 'purchases', title: 'Purchases (₹)' },
+        { key: 'expenses', title: 'Expenses (₹)' },
+        { key: 'netProfit', title: 'Net Profit (₹)' },
+        { key: 'margin', title: 'Margin %' },
+        { key: 'orders', title: 'Orders' },
+      ],
+      data: [
+        ...months,
+        {
+          month: 'TOTAL',
+          sales: summary.totalTurnover,
+          purchases: summary.totalPurchases,
+          expenses: summary.totalExpenses,
+          netProfit: summary.totalNetProfit,
+          margin: summary.avgNetMargin,
+          orders: summary.totalOrders,
+        },
+      ],
+    };
+  };
+
   const handleExportAction = async (action: 'pdf' | 'excel' | 'whatsapp' | 'print') => {
     if (isExporting) return;
     setIsExporting(true);
     try {
-      const fullData = await fetchFullReportData();
+      const isStatement = activeReportId === 'profit_loss' || activeReportId === 'annual_report';
       const exportOptions = {
         title: activeTabConfig.label,
         dateRangeLabel,
         startDate: dateRange.startDate,
         endDate: dateRange.endDate,
-        columns: tableColumns.map((c) => ({ key: c.key, title: c.title })),
-        data: fullData,
-        summary: summaryData,
+        ...(isStatement
+          ? statementExport()
+          : {
+              columns: tableColumns.map((c) => ({ key: c.key, title: c.title })),
+              data: await fetchFullReportData(),
+              summary: summaryData,
+            }),
         businessName: business?.businessName,
       };
 
@@ -1303,6 +1356,8 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       {/* Main Content Area */}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.scrollContent, isMobile && styles.scrollContentMobile]} showsVerticalScrollIndicator={false}>
         
+        <OfflineNote />
+
         {/* 2. Contextual KPI Cards Bar (Reduced height up to 50%) */}
         {reportKPIs.length > 0 &&
           activeReportId !== 'profit_loss' &&
@@ -1372,10 +1427,21 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             onSelectSupplier={setSelectedSupplierId}
             onOpenExport={() => setIsExportModalVisible(true)}
           />
-        ) : activeReportId === 'profit_loss' ? (
-          <ProfitLossView data={statementData} dateRangeLabel={dateRangeLabel} />
-        ) : activeReportId === 'annual_report' ? (
-          <AnnualReportView data={statementData} dateRangeLabel={dateRangeLabel} />
+        ) : activeReportId === 'profit_loss' || activeReportId === 'annual_report' ? (
+          !statementData ? (
+            <Text style={{ padding: 24, textAlign: 'center', color: theme.colors.textSecondary }}>
+              {isLoading ? 'Loading...' : 'Could not be loaded. It needs the server: check the connection and try again.'}
+            </Text>
+          ) : (
+            <View style={{ gap: 12 }}>
+              <View style={{ alignItems: 'flex-end' }}>{headerActions}</View>
+              {activeReportId === 'profit_loss' ? (
+                <ProfitLossView data={statementData} dateRangeLabel={dateRangeLabel} />
+              ) : (
+                <AnnualReportView data={statementData} dateRangeLabel={`Year ${statementData.summary?.year}`} />
+              )}
+            </View>
+          )
         ) : (
           <View style={styles.tableWrapper}>
             <AdvancedTable

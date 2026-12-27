@@ -20,6 +20,68 @@ export interface OutboxItem {
   lastError?: string;
 }
 
+/** Where the id of a record is used: when the server gives its own id, these follow. */
+const REFERENCES: Record<string, { fields: string[]; columns: Array<[table: string, column: string]> }> = {
+  suppliers: {
+    fields: ['supplierId'],
+    columns: [
+      ['purchases', 'supplierId'],
+      ['payments', 'supplierId'],
+      ['purchase_orders', 'supplierId'],
+      ['purchase_returns', 'supplierId'],
+    ],
+  },
+  customers: {
+    fields: ['customerId'],
+    columns: [
+      ['sales', 'customerId'],
+      ['payments', 'customerId'],
+      ['quotations', 'customerId'],
+      ['sale_returns', 'customerId'],
+    ],
+  },
+  categories: {
+    fields: ['categoryId'],
+    columns: [
+      ['products', 'categoryId'],
+      ['sub_categories', 'categoryId'],
+    ],
+  },
+  sub_categories: { fields: ['subCategoryId'], columns: [['products', 'subCategoryId']] },
+  brands: { fields: ['brandId'], columns: [['products', 'brandId']] },
+  units: {
+    fields: ['unitId', 'baseUnitId', 'parentUnitId'],
+    columns: [
+      ['products', 'unitId'],
+      ['sub_units', 'parentUnitId'],
+    ],
+  },
+  sub_units: { fields: ['subUnitId', 'subunitId'], columns: [['products', 'subunitId']] },
+  products: {
+    fields: ['productId'],
+    columns: [
+      ['sale_items', 'productId'],
+      ['purchase_items', 'productId'],
+      ['sale_return_items', 'productId'],
+      ['purchase_return_items', 'productId'],
+      ['quotation_items', 'productId'],
+      ['purchase_order_items', 'productId'],
+      ['stock_transactions', 'productId'],
+    ],
+  },
+  bank_accounts: {
+    fields: ['fromAccountId', 'toAccountId'],
+    columns: [
+      ['money_transfers', 'fromAccountId'],
+      ['money_transfers', 'toAccountId'],
+    ],
+  },
+};
+
+/** Never sent, or refused. After a lost answer the server can have the record all the same. */
+export const isSurelyUnsent = (create: OutboxItem): boolean =>
+  create.status === 'FAILED' || (create.status === 'PENDING' && !create.lastError);
+
 export const outboxRepo = {
   add: async (
     entityType: string,
@@ -65,6 +127,11 @@ export const outboxRepo = {
     return (res.rows as unknown as OutboxItem[]) || [];
   },
 
+  getById: async (id: number): Promise<OutboxItem | null> => {
+    const res = await db.execute(`SELECT * FROM outbox WHERE id = ?`, [id]);
+    return (res.rows?.[0] as unknown as OutboxItem) || null;
+  },
+
   getAll: async (): Promise<OutboxItem[]> => {
     const res = await db.execute(`SELECT * FROM outbox ORDER BY createdAt ASC`);
     return (res.rows as unknown as OutboxItem[]) || [];
@@ -97,9 +164,31 @@ export const outboxRepo = {
     await db.execute(`UPDATE outbox SET status = 'PENDING', retryCount = 0, lastError = NULL WHERE id = ?`, [id]);
   },
 
+  /** The waiting CREATE of a record that is not known to be on the server yet */
+  getCreate: async (entityType: string, entityId: number): Promise<OutboxItem | null> => {
+    const res = await db.execute(
+      `SELECT * FROM outbox WHERE entityType = ? AND entityId = ? AND operation = 'CREATE' LIMIT 1`,
+      [entityType, entityId],
+    );
+    return (res.rows?.[0] as unknown as OutboxItem) || null;
+  },
+
+  /** Edit of a record the server surely does not have: its CREATE now sends the new version. */
+  replaceCreate: async (create: OutboxItem, payload: any) => {
+    await db.execute(`DELETE FROM outbox WHERE entityType = ? AND entityId = ? AND id != ?`, [
+      create.entityType,
+      create.entityId,
+      create.id,
+    ]);
+    await db.execute(`UPDATE outbox SET payload = ?, status = 'PENDING', retryCount = 0, lastError = NULL WHERE id = ?`, [
+      JSON.stringify(payload),
+      create.id,
+    ]);
+  },
+
   /** Items left IN_FLIGHT by a crash or app kill are sent again (audit MOB-03). */
   resetInFlight: async () => {
-    await db.execute(`UPDATE outbox SET status = 'PENDING' WHERE status = 'IN_FLIGHT'`);
+    await db.execute(`UPDATE outbox SET status = 'PENDING', lastError = 'Sending was interrupted' WHERE status = 'IN_FLIGHT'`);
   },
 
   /** Items that need the user's attention (gave up retrying). */
@@ -146,75 +235,26 @@ export const outboxRepo = {
       );
     }
 
-    // Rebase foreign keys in dependent tables & outbox payloads
-    if (entityType === 'suppliers') {
+    // Records on this device, and changes still waiting to be sent, that point at it
+    const reference = REFERENCES[entityType];
+    if (!reference) return;
+    for (const [table, column] of reference.columns) {
       try {
-        await db.execute(`UPDATE purchases SET supplierId = ? WHERE supplierId = ?`, [newId, oldId]);
-        await db.execute(`UPDATE payments SET supplierId = ? WHERE supplierId = ?`, [newId, oldId]);
-        await db.execute(`UPDATE purchase_orders SET supplierId = ? WHERE supplierId = ?`, [newId, oldId]);
-        await db.execute(`UPDATE purchase_returns SET supplierId = ? WHERE supplierId = ?`, [newId, oldId]);
+        await db.execute(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`, [newId, oldId]);
       } catch (e) {
-        console.warn('Failed to update SQLite supplierId references on rebase:', e);
+        console.warn(`Failed to update ${table}.${column} on rebase:`, e);
       }
-
+    }
+    const waiting = await db.execute(`SELECT id, payload FROM outbox WHERE payload LIKE ?`, [`%${oldId}%`]);
+    for (const row of (waiting.rows as any[]) || []) {
       try {
-        const depRes = await db.execute(
-          `SELECT id, entityType, payload FROM outbox WHERE entityType IN ('purchases', 'payments', 'purchase_orders', 'purchase_returns')`
+        const payload = JSON.stringify(JSON.parse(row.payload), (key, value) =>
+          reference.fields.includes(key) && Number(value) === Number(oldId) ? newId : value,
         );
-        const depRows = (depRes.rows as any[]) || [];
-        for (const d of depRows) {
-          if (!d.payload) continue;
-          try {
-            const p = JSON.parse(d.payload);
-            let modified = false;
-            if (p.purchase && Number(p.purchase.supplierId) === Number(oldId)) {
-              p.purchase.supplierId = newId;
-              modified = true;
-            }
-            if (p.supplierId && Number(p.supplierId) === Number(oldId)) {
-              p.supplierId = newId;
-              modified = true;
-            }
-            if (modified) {
-              await db.execute(`UPDATE outbox SET payload = ? WHERE id = ?`, [JSON.stringify(p), d.id]);
-            }
-          } catch {}
-        }
-      } catch {}
-    } else if (entityType === 'customers') {
-      try {
-        await db.execute(`UPDATE sales SET customerId = ? WHERE customerId = ?`, [newId, oldId]);
-        await db.execute(`UPDATE payments SET customerId = ? WHERE customerId = ?`, [newId, oldId]);
-        await db.execute(`UPDATE quotations SET customerId = ? WHERE customerId = ?`, [newId, oldId]);
-        await db.execute(`UPDATE sale_returns SET customerId = ? WHERE customerId = ?`, [newId, oldId]);
-      } catch (e) {
-        console.warn('Failed to update SQLite customerId references on rebase:', e);
+        await db.execute(`UPDATE outbox SET payload = ? WHERE id = ?`, [payload, row.id]);
+      } catch {
+        // Keep invalid legacy payload unchanged.
       }
-
-      try {
-        const depRes = await db.execute(
-          `SELECT id, entityType, payload FROM outbox WHERE entityType IN ('sales', 'payments', 'quotations', 'sale_returns')`
-        );
-        const depRows = (depRes.rows as any[]) || [];
-        for (const d of depRows) {
-          if (!d.payload) continue;
-          try {
-            const p = JSON.parse(d.payload);
-            let modified = false;
-            if (p.sale && Number(p.sale.customerId) === Number(oldId)) {
-              p.sale.customerId = newId;
-              modified = true;
-            }
-            if (p.customerId && Number(p.customerId) === Number(oldId)) {
-              p.customerId = newId;
-              modified = true;
-            }
-            if (modified) {
-              await db.execute(`UPDATE outbox SET payload = ? WHERE id = ?`, [JSON.stringify(p), d.id]);
-            }
-          } catch {}
-        }
-      } catch {}
     }
   },
 
@@ -231,6 +271,16 @@ export const outboxRepo = {
     );
   },
   
+  /** A bill, return or stock adjustment is still on its way to the server (refused ones do not count). */
+  hasUnsentStockChange: async (): Promise<boolean> => {
+    const res = await db.execute(
+      `SELECT COUNT(*) as count FROM outbox
+       WHERE entityType IN ('sales', 'purchases', 'sale_returns', 'purchase_returns', 'stock_adjustments') AND retryCount < ?`,
+      [MAX_TOTAL_ATTEMPTS]
+    );
+    return Number(res.rows?.[0]?.count || 0) > 0;
+  },
+
   getPendingCount: async (): Promise<number> => {
     const res = await db.execute(`SELECT COUNT(*) as count FROM outbox WHERE status IN ('PENDING', 'FAILED', 'IN_FLIGHT')`);
     return (res.rows?.[0]?.count as number) || 0;
@@ -258,6 +308,10 @@ export const tombstoneRepo = {
       `INSERT OR IGNORE INTO tombstones (entityType, entityId, deletedAt) VALUES (?, ?, ?)`,
       [entityType, entityId, new Date().toISOString()]
     );
+  },
+  /** The server refused the delete: the record still exists and must be shown again. */
+  remove: async (entityType: string, entityId: number) => {
+    await db.execute(`DELETE FROM tombstones WHERE entityType = ? AND entityId = ?`, [entityType, entityId]);
   },
   isDeleted: async (entityType: string, entityId: number): Promise<boolean> => {
     try {

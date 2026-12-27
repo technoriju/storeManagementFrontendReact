@@ -14,15 +14,13 @@ import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { 
-  FileText, 
-  FileSpreadsheet, 
   RefreshCw, 
-  ChevronUp, 
   PlusCircle, 
   Edit, 
   Trash2, 
   ChevronDown 
 } from 'lucide-react-native';
+import { ExportButtons } from '../../../shared/components/data-display/ExportButtons';
 
 const formatDate = (value?: string) => {
   if (!value) return '-';
@@ -134,12 +132,11 @@ export const SubUnitListScreen = () => {
     <View style={[styles.headerActionsWrapper, isMobile && styles.headerActionsWrapperMobile]}>
       {!isMobile && (
         <>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileText size={16} color="#E11D48" />
-          </Pressable>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileSpreadsheet size={16} color="#10B981" />
-          </Pressable>
+          <ExportButtons
+            title="Sub Units"
+            columns={[{ key: 'name', title: 'Sub Unit' }, { key: 'multiplier', title: 'Conversion', align: 'right' }, { key: 'parentUnitName', title: 'Parent Unit' }, { key: 'status', title: 'Status' }]}
+            getRows={() => filteredSubUnits.map((su) => ({ ...su, parentUnitName: units.find(u => String(u.id) === String(su.parentUnitId) || (u.backendId && String(u.backendId) === String(su.parentUnitId)))?.name || '' }))}
+          />
         </>
       )}
       <Pressable 
@@ -153,11 +150,6 @@ export const SubUnitListScreen = () => {
       >
         <RefreshCw size={actionIconSize} color={theme.colors.textSecondary} />
       </Pressable>
-      {!isMobile && (
-        <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-          <ChevronUp size={16} color={theme.colors.textSecondary} />
-        </Pressable>
-      )}
       <Pressable 
         style={[
           styles.primaryActionBtn, 

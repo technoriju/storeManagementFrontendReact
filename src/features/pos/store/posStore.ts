@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import { Product } from '../../products/types';
 import { PriceType, getProductPriceByType } from '../utils/priceUtils';
+import { billGst } from '../../../shared/utils/billGst';
 
 export interface CartItem {
   id: number; // unique id for the cart item
@@ -141,7 +142,7 @@ export const usePOSStore = create<POSState>((set, get) => ({
         unitCost,
         price,
         discount: 0,
-        gstRate: product.gst || 0,
+        gstRate: billGst(product),
         wholesalePrice: wholesaleP,
         retailPrice: retailP,
       };

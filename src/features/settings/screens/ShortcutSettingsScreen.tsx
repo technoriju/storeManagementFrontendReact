@@ -303,12 +303,12 @@ export const ShortcutSettingsScreen: React.FC = () => {
       >
         {/* Header Section */}
         <View style={styles.header}>
-          <View style={{ flex: 1 }}>
+          <View style={isMobile ? { width: '100%' } : { flex: 1 }}>
             <View style={styles.titleRow}>
               <View style={[styles.iconBox, { backgroundColor: theme.colors.primary + '18' }]}>
                 <Keyboard size={24} color={theme.colors.primary} />
               </View>
-              <View>
+              <View style={{ flexShrink: 1 }}>
                 <Text style={[styles.title, { color: theme.colors.text }]}>
                   Keyboard Shortcuts
                 </Text>

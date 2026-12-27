@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { usePermissions } from '../../../core/auth/usePermissions';
 import { View, StyleSheet, Text, Pressable, Modal, ScrollView } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { PurchaseScreenType } from '../PurchasesModule';
@@ -6,10 +8,10 @@ import { AdvancedTable } from '../../../shared/components/data-display/AdvancedT
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { AddPurchaseModal } from '../components/AddPurchaseModal';
-import { ImportPurchaseModal } from '../components/ImportPurchaseModal';
 import { useDeletePurchase, fetchPaginatedPurchases } from '../api/usePurchases';
 import { purchaseRepository } from '../../../core/repositories/PurchaseRepository';
 import { supplierRepository } from '../../../core/repositories/SupplierRepository';
+import { receivedOnBill } from '../../../core/repositories/partyLedger';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../../pos/components/ReceiptPrintPreviewModal';
 import { SharePurchaseModal } from '../components/SharePurchaseModal';
 import { resolveRealPurchaseUnit, resolveRealPurchaseSubUnit, resolveActivePurchaseUnit } from '../utils/purchaseUnitUtils';
@@ -17,11 +19,8 @@ import { SweetConfirmModal } from '../../../shared/components/feedback/SweetConf
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import {
-  FileText,
-  FileSpreadsheet,
   RefreshCw,
   PlusCircle,
-  Download,
   Eye,
   Edit,
   Trash2,
@@ -31,6 +30,7 @@ import {
   MoreVertical,
   ExternalLink,
 } from 'lucide-react-native';
+import { ExportButtons, loadAllPages } from '../../../shared/components/data-display/ExportButtons';
 
 interface Props {
   onNavigate: (screen: PurchaseScreenType, id?: string) => void;
@@ -60,6 +60,7 @@ const ActionMenu = ({
   onPrint: (item: any) => void;
   onShare: (item: any) => void;
 }) => {
+  const { can } = usePermissions();
   const [visible, setVisible] = useState(false);
   const [layout, setLayout] = useState({ x: 0, y: 0, width: 0, height: 0 });
   const buttonRef = useRef<any>(null);
@@ -110,22 +111,26 @@ const ActionMenu = ({
                 onShare(item);
               }}
             />
-            <MenuItem
-              icon={<Edit size={16} color="#F59E0B" />}
-              label="Edit Purchase"
-              onPress={() => {
-                setVisible(false);
-                onEdit(item);
-              }}
-            />
-            <MenuItem
-              icon={<Trash2 size={16} color="#EF4444" />}
-              label="Delete Purchase"
-              onPress={() => {
-                setVisible(false);
-                onDelete(item);
-              }}
-            />
+            {can('purchases:edit') && (
+              <MenuItem
+                icon={<Edit size={16} color="#F59E0B" />}
+                label="Edit Purchase"
+                onPress={() => {
+                  setVisible(false);
+                  onEdit(item);
+                }}
+              />
+            )}
+            {can('purchases:delete') && (
+              <MenuItem
+                icon={<Trash2 size={16} color="#EF4444" />}
+                label="Delete Purchase"
+                onPress={() => {
+                  setVisible(false);
+                  onDelete(item);
+                }}
+              />
+            )}
           </View>
         </Pressable>
       </Modal>
@@ -147,7 +152,6 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editPurchaseId, setEditPurchaseId] = useState<number | string | null>(null);
   const [dismissedPurchaseIds, setDismissedPurchaseIds] = useState<string[]>([]);
-  const [showImportModal, setShowImportModal] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
@@ -278,13 +282,13 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
       biller: purchase.biller || 'Purchase Officer',
       subtotal: Number(purchase.subtotal || purchase.total || 0),
       discount: Number(purchase.discount || 0),
-      gst: Number(purchase.gst || purchase.orderTax || 0),
+      gst: Number((purchase.orderTax || 0) + (purchase.gst || 0)),
       shipping: Number(purchase.shipping || 0),
       total: Number(purchase.total || purchase.grandTotal || 0),
-      paid: Number(purchase.paid !== undefined ? purchase.paid : (purchase.total || 0)),
+      paid: purchase.paid !== undefined ? receivedOnBill(purchase) : Number(purchase.total || 0),
       due: Number(purchase.due !== undefined ? purchase.due : 0),
       paymentMethod: purchase.paymentMethod || 'Cash',
-      previousDue: purchase.previousDue !== undefined ? Number(purchase.previousDue) : (supplierDetails ? Number(supplierDetails.outstandingBalance || 0) : undefined),
+      previousDue: purchase.previousDue !== undefined ? Number(purchase.previousDue) : undefined,
       advancePayment: purchase.advancePayment !== undefined ? Number(purchase.advancePayment) : undefined,
       showPreviousBalance: purchase.showPreviousBalance !== undefined ? Boolean(purchase.showPreviousBalance) : (Number(purchase.previousDue || 0) > 0 || Number(purchase.advancePayment || 0) > 0),
       docTitle: 'PURCHASE BILL',
@@ -351,7 +355,7 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
     supplierGstin: p.supplierGstin || p.supplier?.taxNumber || p.supplier?.taxId || p.supplier?.gstin || '',
     reference: p.reference || p.invoiceNumber || `PO-${p.id}`,
     invoiceNumber: p.invoiceNumber || p.reference || `PO-${p.id}`,
-    date: p.date || p.purchaseDate?.split('T')[0] || p.createdAt?.split('T')[0] || '',
+    date: p.date || p.purchaseDate || p.createdAt ? getLocalDateString(p.date || p.purchaseDate || p.createdAt) : '',
     createdAt: p.createdAt || p.purchaseDate || p.date || '',
     status: p.status || 'Received',
     subtotal: Number(p.subtotal || 0),
@@ -362,6 +366,7 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
     total: Number(p.grandTotal ?? p.total ?? 0),
     paid: Number(p.paid || 0),
     due: Number(p.due || 0),
+    cashReceived: p.cashReceived,
     paymentStatus: p.paymentStatus || 'Unpaid',
     paymentMethod: p.paymentMethod || 'Cash',
     items: p.items || [],
@@ -557,7 +562,6 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
   const isSmallMobile = isMobile && windowWidth < 380;
   const actionIconSize = isMobile ? (isSmallMobile ? 14 : 15) : 16;
   const addBtnLabel = !isMobile ? 'Add Purchase' : (windowWidth >= 480 ? 'Add Purchase' : 'Add');
-  const importBtnLabel = !isMobile ? 'Import Purchase' : (windowWidth >= 480 ? 'Import Purchase' : 'Import');
 
   const filteredPurchases = useMemo(() => {
     let list = tablePurchases;
@@ -592,12 +596,12 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
     ]}>
       {!isMobile && (
         <>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileText size={16} color="#E11D48" />
-          </Pressable>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileSpreadsheet size={16} color="#10B981" />
-          </Pressable>
+          <ExportButtons
+            title="Purchases"
+            columns={[{ key: 'supplierName', title: 'Supplier Name' }, { key: 'reference', title: 'Reference' }, { key: 'date', title: 'Date' }, { key: 'status', title: 'Status' }, { key: 'total', title: 'Total', align: 'right' }, { key: 'paid', title: 'Paid', align: 'right' }, { key: 'due', title: 'Due', align: 'right' }, { key: 'paymentStatus', title: 'Payment Status' }]}
+            getRows={async () =>
+              (await loadAllPages((p, limit) => fetchPaginatedPurchases({ page: p, limit, search: searchQuery }))).map(mapPurchaseToRow)}
+          />
         </>
       )}
       <Pressable 
@@ -626,22 +630,6 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
           isMobile && styles.primaryActionTextMobile,
           isSmallMobile && styles.primaryActionTextSmall,
         ]}>{addBtnLabel}</Text>
-      </Pressable>
-      <Pressable 
-        style={[
-          styles.primaryActionBtn, 
-          { backgroundColor: '#1E3A8A' },
-          isMobile && styles.primaryActionBtnMobile,
-          isSmallMobile && styles.primaryActionBtnSmall,
-        ]} 
-        onPress={() => setShowImportModal(true)}
-      >
-        <Download size={actionIconSize} color="white" />
-        <Text style={[
-          styles.primaryActionText,
-          isMobile && styles.primaryActionTextMobile,
-          isSmallMobile && styles.primaryActionTextSmall,
-        ]}>{importBtnLabel}</Text>
       </Pressable>
     </View>
   );
@@ -823,10 +811,10 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
                       <Text style={{ color: '#EF4444' }}>-₹{Number(selectedPurchase.discount).toFixed(2)}</Text>
                     </View>
                   )}
-                  {Number(selectedPurchase.gst || 0) > 0 && (
+                  {Number((selectedPurchase.orderTax || 0) + (selectedPurchase.gst || 0)) > 0 && (
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                       <Text style={{ color: theme.colors.textSecondary }}>Taxes & GST:</Text>
-                      <Text style={{ color: theme.colors.text }}>₹{Number(selectedPurchase.gst).toFixed(2)}</Text>
+                      <Text style={{ color: theme.colors.text }}>₹{Number((selectedPurchase.orderTax || 0) + (selectedPurchase.gst || 0)).toFixed(2)}</Text>
                     </View>
                   )}
                   {Number(selectedPurchase.shipping || 0) > 0 && (
@@ -930,7 +918,6 @@ export const PurchaseListScreen: React.FC<Props> = ({ onNavigate }) => {
           loadData(page, rowsPerPage, searchQuery);
         }}
       />
-      <ImportPurchaseModal visible={showImportModal} onClose={() => setShowImportModal(false)} />
 
       <SweetConfirmModal
         visible={!!deleteTarget}

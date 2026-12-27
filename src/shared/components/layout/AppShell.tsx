@@ -177,7 +177,7 @@ export const AppShell = ({ children, activeTab = 'dashboard', onTabChange = () =
     const found = TABS.find(t => t.id === tab);
     if (found) return found.label;
     if (tab === 'shortcuts') return 'Keyboard Shortcuts';
-    if (tab === 'profit_loss' || tab === 'balance_sheet' || tab === 'balancesheet') return 'Balance Sheet';
+    if (tab === 'profit_loss') return 'Profit & Loss';
     if (tab === 'add_product' || tab === 'create_product') return 'Add Product';
     if (tab === 'customer_payment' || tab === 'payment') return 'Customer Payments';
     if (tab === 'manage_stock' || tab === 'stock') return 'Manage Stock';

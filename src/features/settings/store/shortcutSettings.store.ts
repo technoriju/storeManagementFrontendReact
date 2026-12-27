@@ -39,7 +39,6 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
   { id: 'products', label: 'Products', category: 'Inventory', description: 'Product list and inventory items' },
   { id: 'add_product', label: 'Add Product', category: 'Inventory', description: 'Create new product item' },
   { id: 'low_stocks', label: 'Low Stocks', category: 'Inventory', description: 'Items needing replenishment' },
-  { id: 'expired_products', label: 'Expired Products', category: 'Inventory', description: 'Expired inventory alerts' },
   { id: 'category', label: 'Category', category: 'Inventory', description: 'Product categories' },
   { id: 'sub_category', label: 'Sub Category', category: 'Inventory', description: 'Product subcategories' },
   { id: 'brands', label: 'Brands', category: 'Inventory', description: 'Product brands' },
@@ -51,7 +50,6 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
   // Stock
   { id: 'manage_stock', label: 'Manage Stock', category: 'Stock', description: 'Stock levels and tracking' },
   { id: 'stock_adjustment', label: 'Stock Adjustment', category: 'Stock', description: 'Manual stock corrections' },
-  { id: 'stock_transfer', label: 'Stock Transfer', category: 'Stock', description: 'Transfer stock between locations' },
   
   // Purchases
   { id: 'purchases', label: 'Purchases', category: 'Purchases', description: 'Purchase orders and receipts' },
@@ -63,8 +61,6 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
   { id: 'customer_payment', label: 'Customer Payment', category: 'Peoples', description: 'Record customer receipt payments' },
   { id: 'suppliers', label: 'Suppliers', category: 'Peoples', description: 'Supplier/vendor directory' },
   { id: 'supplier_payment', label: 'Supplier Payment', category: 'Peoples', description: 'Record payments to suppliers' },
-  { id: 'stores', label: 'Stores', category: 'Peoples', description: 'Store branches' },
-  { id: 'warehouses', label: 'Warehouses', category: 'Peoples', description: 'Warehouse locations' },
   
   // Finance & Accounts
   { id: 'expenses', label: 'Expenses', category: 'Finance', description: 'Business expense tracker' },

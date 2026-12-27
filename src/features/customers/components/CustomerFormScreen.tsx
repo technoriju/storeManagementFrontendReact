@@ -7,7 +7,6 @@ import { useCustomerStore } from '../store/customerStore';
 import { CUSTOMER_QUERY_KEY } from '../api/useCustomer';
 import { Customer } from '../../../types/models';
 import { X } from 'lucide-react-native';
-import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 
 interface CustomerFormScreenProps {
@@ -125,9 +124,9 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
       queryClient.invalidateQueries({ queryKey: CUSTOMER_QUERY_KEY });
       resetForm();
       onNavigate('list');
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
-      Alert.alert('Failed to save customer');
+      Alert.alert('Failed to save customer', e?.message);
     }
   };
 
@@ -151,44 +150,44 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
                 <TextInput style={styles.input} value={firstName} onChangeText={setFirstName} />
               </View>
               <View style={[styles.halfCol, isMobile && { paddingHorizontal: 0 }]}>
-                <Text style={styles.label}>Last Name <Text style={styles.asterisk}>*</Text></Text>
+                <Text style={styles.label}>Last Name</Text>
                 <TextInput style={styles.input} value={lastName} onChangeText={setLastName} />
               </View>
             </View>
 
             <View style={styles.fullCol}>
-              <Text style={styles.label}>Email <Text style={styles.asterisk}>*</Text></Text>
+              <Text style={styles.label}>Email</Text>
               <TextInput style={styles.input} value={email} onChangeText={setEmail} keyboardType="email-address" />
             </View>
 
             <View style={styles.fullCol}>
-              <Text style={styles.label}>Phone <Text style={styles.asterisk}>*</Text></Text>
+              <Text style={styles.label}>Phone</Text>
               <TextInput style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
             </View>
 
             <View style={styles.fullCol}>
-              <Text style={styles.label}>Address <Text style={styles.asterisk}>*</Text></Text>
+              <Text style={styles.label}>Address</Text>
               <TextInput style={styles.input} value={address} onChangeText={setAddress} />
             </View>
 
             <View style={[styles.row, isMobile && { flexDirection: 'column', marginHorizontal: 0, gap: 12 }]}>
               <View style={[styles.halfCol, isMobile && { paddingHorizontal: 0 }]}>
-                <Text style={styles.label}>City <Text style={styles.asterisk}>*</Text></Text>
-                <AppSelect options={[]} placeholder="Select" containerStyle={{ marginBottom: 0 }} />
+                <Text style={styles.label}>City</Text>
+                <TextInput style={styles.input} value={city} onChangeText={setCity} />
               </View>
               <View style={[styles.halfCol, isMobile && { paddingHorizontal: 0 }]}>
-                <Text style={styles.label}>State <Text style={styles.asterisk}>*</Text></Text>
-                <AppSelect options={[]} placeholder="Select" containerStyle={{ marginBottom: 0 }} />
+                <Text style={styles.label}>State</Text>
+                <TextInput style={styles.input} value={state} onChangeText={setState} />
               </View>
             </View>
 
             <View style={[styles.row, isMobile && { flexDirection: 'column', marginHorizontal: 0, gap: 12 }]}>
               <View style={[styles.halfCol, isMobile && { paddingHorizontal: 0 }]}>
-                <Text style={styles.label}>Country <Text style={styles.asterisk}>*</Text></Text>
-                <AppSelect options={[]} placeholder="Select" containerStyle={{ marginBottom: 0 }} />
+                <Text style={styles.label}>Country</Text>
+                <TextInput style={styles.input} value={country} onChangeText={setCountry} />
               </View>
               <View style={[styles.halfCol, isMobile && { paddingHorizontal: 0 }]}>
-                <Text style={styles.label}>Postal Code <Text style={styles.asterisk}>*</Text></Text>
+                <Text style={styles.label}>Postal Code</Text>
                 <TextInput style={styles.input} value={postalCode} onChangeText={setPostalCode} />
               </View>
             </View>

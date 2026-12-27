@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { usePermissions } from '../../../core/auth/usePermissions';
 import { View, StyleSheet, Text, Pressable, Modal, ScrollView } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
@@ -20,6 +21,7 @@ import {
   PlusCircle,
   Share2,
 } from 'lucide-react-native';
+import { receivedOnBill } from '../../../core/repositories/partyLedger';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../components/ReceiptPrintPreviewModal';
 import { AddSalesModal } from '../components/AddSalesModal';
 import { ShareSaleModal } from '../components/ShareSaleModal';
@@ -32,6 +34,7 @@ interface Props {
 }
 
 export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => {
+  const { can } = usePermissions();
   const theme = useTheme();
   const { isMobile, windowWidth } = useResponsive();
   const [page, setPage] = useState(1);
@@ -66,14 +69,9 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
       });
 
       if (res.data.length > 0 || targetSearch) {
-        const seen = new Set<string>();
         const list: any[] = [];
         for (const s of res.data) {
           if (dismissedInvoiceIds.includes(s.id)) continue;
-          const invNum = (s.invoiceNumber || s.reference || String(s.id)).trim();
-          if (invNum && seen.has(invNum)) continue;
-          if (invNum) seen.add(invNum);
-
           const total = Number(s.total || 0);
           const paid = Number(s.paid || 0);
           const due = Number(s.due !== undefined ? s.due : Math.max(0, total - paid));
@@ -95,11 +93,12 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
             subtotal: Number(s.subtotal || 0),
             discount: Number(s.discount || 0),
             orderTax: Number(s.orderTax || 0),
-            gst: Number((s.orderTax || 0) + (s.gst || 0)),
+            gst: Number(s.gst || 0),
             shipping: Number(s.shipping || 0),
             total,
             paid,
             due,
+            cashReceived: s.cashReceived,
             status: s.status || 'Completed',
             paymentStatus: payStatus,
             biller: s.biller || 'Admin',
@@ -244,7 +243,7 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
             quantity: 1,
             unitPrice: Number(invoice.total || 0),
             discount: 0,
-            gst: Number(invoice.orderTax || invoice.gst || 0),
+            gst: Number((invoice.orderTax || 0) + (invoice.gst || 0)),
             total: Number(invoice.total || 0),
             unit: 'Unit',
           },
@@ -265,7 +264,7 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
       gst: Number((invoice.orderTax || 0) + (invoice.gst || 0)),
       shipping: Number(invoice.shipping || 0),
       total: Number(invoice.total || 0),
-      paid: Number(invoice.paid !== undefined ? invoice.paid : invoice.total || 0),
+      paid: invoice.paid !== undefined ? receivedOnBill(invoice) : Number(invoice.total || 0),
       due: Number(invoice.due !== undefined ? invoice.due : 0),
       previousDue: invoice.previousDue !== undefined ? Number(invoice.previousDue) : undefined,
       advancePayment: invoice.advancePayment !== undefined ? Number(invoice.advancePayment) : undefined,
@@ -382,21 +381,25 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
           <Pressable onPress={() => handleOpenShare(item)} style={{ padding: 4 }}>
             <Share2 size={16} color="#10B981" />
           </Pressable>
-          <Pressable
-            onPress={() => {
-              setEditSaleId(item.id);
-              setShowAddModal(true);
-            }}
-            style={{ padding: 4 }}
-          >
-            <Edit size={16} color="#F59E0B" />
-          </Pressable>
+          {can('sales:edit') && (
+            <Pressable
+              onPress={() => {
+                setEditSaleId(item.id);
+                setShowAddModal(true);
+              }}
+              style={{ padding: 4 }}
+            >
+              <Edit size={16} color="#F59E0B" />
+            </Pressable>
+          )}
           <Pressable onPress={() => handleViewInvoice(item)} style={{ padding: 4 }}>
             <Eye size={16} color={theme.colors.textSecondary} />
           </Pressable>
-          <Pressable onPress={() => handleDelete(item)} style={{ padding: 4 }}>
-            <Trash2 size={16} color="#EF4444" />
-          </Pressable>
+          {can('sales:delete') && (
+            <Pressable onPress={() => handleDelete(item)} style={{ padding: 4 }}>
+              <Trash2 size={16} color="#EF4444" />
+            </Pressable>
+          )}
         </View>
       )
     }
@@ -486,21 +489,25 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
             <Pressable onPress={() => handleOpenShare(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
               <Share2 size={15} color="#10B981" />
             </Pressable>
-            <Pressable
-              onPress={() => {
-                setEditSaleId(item.id);
-                setShowAddModal(true);
-              }}
-              style={[styles.actionBtn, { borderColor: theme.colors.border }]}
-            >
-              <Edit size={15} color="#F59E0B" />
-            </Pressable>
+            {can('sales:edit') && (
+              <Pressable
+                onPress={() => {
+                  setEditSaleId(item.id);
+                  setShowAddModal(true);
+                }}
+                style={[styles.actionBtn, { borderColor: theme.colors.border }]}
+              >
+                <Edit size={15} color="#F59E0B" />
+              </Pressable>
+            )}
             <Pressable onPress={() => handleViewInvoice(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
               <Eye size={15} color={theme.colors.textSecondary} />
             </Pressable>
-            <Pressable onPress={() => handleDelete(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
-              <Trash2 size={15} color="#EF4444" />
-            </Pressable>
+            {can('sales:delete') && (
+              <Pressable onPress={() => handleDelete(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
+                <Trash2 size={15} color="#EF4444" />
+              </Pressable>
+            )}
           </View>
         </View>
       </View>
@@ -626,11 +633,11 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
                       </View>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                         <Text style={{ color: '#10B981', fontWeight: '600' }}>Amount Paid:</Text>
-                        <Text style={{ color: '#10B981', fontWeight: '600' }}>₹{Number(viewInvoice.paid).toFixed(2)}</Text>
+                        <Text style={{ color: '#10B981', fontWeight: '600' }}>₹{receivedOnBill(viewInvoice).toFixed(2)}</Text>
                       </View>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                         <Text style={{ color: '#EF4444', fontWeight: '700' }}>Net Balance Due:</Text>
-                        <Text style={{ color: '#EF4444', fontWeight: '700' }}>₹{Math.max(0, Number(viewInvoice.total) + Number(viewInvoice.previousDue) - Number(viewInvoice.paid)).toFixed(2)}</Text>
+                        <Text style={{ color: '#EF4444', fontWeight: '700' }}>₹{Math.max(0, Number(viewInvoice.total) + Number(viewInvoice.previousDue) - receivedOnBill(viewInvoice)).toFixed(2)}</Text>
                       </View>
                     </>
                   ) : viewInvoice.showPreviousBalance && Number(viewInvoice.advancePayment || 0) > 0 ? (
@@ -660,12 +667,6 @@ export const InvoicesScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) => 
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                           <Text style={{ color: '#10B981', fontWeight: '600' }}>Balance Advance:</Text>
                           <Text style={{ color: '#10B981', fontWeight: '600' }}>₹{Math.max(0, Number(viewInvoice.advancePayment || 0) - Math.min(Number(viewInvoice.advancePayment || 0), Number(viewInvoice.total || 0))).toFixed(2)}</Text>
-                        </View>
-                      )}
-                      {Number(viewInvoice.advancePayment) > Number(viewInvoice.total) && (
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                          <Text style={{ color: '#3B82F6', fontWeight: '600' }}>Remaining Advance:</Text>
-                          <Text style={{ color: '#3B82F6', fontWeight: '600' }}>₹{(Number(viewInvoice.advancePayment) - Number(viewInvoice.total)).toFixed(2)}</Text>
                         </View>
                       )}
                     </>

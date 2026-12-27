@@ -69,16 +69,16 @@ export const UsersListScreen: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [selectedRoleId, setSelectedRoleId] = useState<number | undefined>(undefined);
-  const [selectedBranchId, setSelectedBranchId] = useState<number>(1);
+  const [selectedBranchId, setSelectedBranchId] = useState<number | undefined>(undefined);
   const [isActive, setIsActive] = useState(true);
   const [formError, setFormError] = useState('');
 
-  // Branch mock options
-  const branchOptions = [
-    { label: 'Main Branch / Head Office', value: 1 },
-    { label: 'Downtown Store', value: 2 },
-    { label: 'Warehouse Logistics Center', value: 3 },
-  ];
+  // Branches the users of this company work in
+  const branchOptions = useMemo(() => {
+    const names = new Map<number, string>();
+    users.forEach((u) => u.branch && names.set(u.branch.id, u.branch.name));
+    return [...names].map(([value, label]) => ({ label, value }));
+  }, [users]);
 
   // KPIs
   const kpis = useMemo(() => {
@@ -137,7 +137,7 @@ export const UsersListScreen: React.FC = () => {
     setPhone('');
     setPassword('');
     setSelectedRoleId(roles.length > 0 ? roles[0].id : undefined);
-    setSelectedBranchId(1);
+    setSelectedBranchId(branchOptions[0]?.value);
     setIsActive(true);
     setFormError('');
     setIsModalVisible(true);
@@ -152,7 +152,7 @@ export const UsersListScreen: React.FC = () => {
     setPassword('');
     const matchedRole = roles.find((r) => r.name === user.role || r.id === user.roleId);
     setSelectedRoleId(matchedRole?.id || roles[0]?.id);
-    setSelectedBranchId(user.branchId || 1);
+    setSelectedBranchId(user.branchId ?? undefined);
     setIsActive(user.isActive !== false);
     setFormError('');
     setIsModalVisible(true);
@@ -215,7 +215,9 @@ export const UsersListScreen: React.FC = () => {
 
   const handleDeleteUser = (user: User) => {
     const confirmDelete = () => {
-      deleteUserMutation.mutate(user.id);
+      deleteUserMutation.mutate(user.id, {
+        onError: (err: any) => Alert.alert('Cannot delete user', err?.message || 'Failed to delete user.'),
+      });
     };
 
     if (Platform.OS === 'web') {
@@ -236,7 +238,10 @@ export const UsersListScreen: React.FC = () => {
 
   const handleToggleStatus = (user: User) => {
     const nextStatus = !user.isActive;
-    toggleStatusMutation.mutate({ id: user.id, isActive: nextStatus });
+    toggleStatusMutation.mutate(
+      { id: user.id, isActive: nextStatus },
+      { onError: (err: any) => Alert.alert('Cannot change status', err?.message || 'Failed to change the user status.') }
+    );
   };
 
   // Table Columns
@@ -313,12 +318,12 @@ export const UsersListScreen: React.FC = () => {
       flex: 1.5,
       minWidth: 130,
       render: (_, u) => {
-        const branchName = branchOptions.find((b) => b.value === u.branchId)?.label || 'Main Branch';
+        const branchName = u.branch?.name || '-';
         return (
           <View style={styles.branchRow}>
             <Building size={12} color={theme.colors.textSecondary} style={{ marginRight: 4 }} />
             <Text style={[styles.branchText, { color: theme.colors.text }]} numberOfLines={1}>
-              {branchName.split('/')[0].trim()}
+              {branchName}
             </Text>
           </View>
         );

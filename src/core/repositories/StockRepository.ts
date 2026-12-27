@@ -38,6 +38,7 @@ export interface StockTransactionRecord {
   productName: string;
   sku?: string;
   type: string;
+  /** Change of the stock: negative when goods went out */
   quantity: number;
   previousStock: number;
   newStock: number;
@@ -187,12 +188,13 @@ class StockRepository {
       if (filters?.brandId) {
         items = items.filter((i) => i.brandId === Number(filters.brandId));
       }
+
+      // The cards count every product, also when only the low ones are listed
+      const summary = this.calculateSummary(items);
       if (filters?.status) {
         const s = filters.status.toUpperCase();
         items = items.filter((i) => i.status === s);
       }
-
-      const summary = this.calculateSummary(items);
       return { items, summary };
     } catch (e) {
       console.warn('Failed to query local products for stock:', e);
@@ -237,12 +239,16 @@ class StockRepository {
     const qtyToAdd = Number(payload.quantity);
     const nowIso = new Date().toISOString();
     const reference = payload.reference || `STK-${Date.now()}`;
+    // Idempotency key: the server applies a retried addition only once
+    const clientRequestId = `add:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`;
+    let before: any = null;
 
     // 1. Update local SQLite DB
     try {
       const getRes = await db.execute(`SELECT * FROM products WHERE id = ?`, [numProductId]);
       const rawRows = this.extractRows(getRes);
       const product = rawRows[0];
+      before = product;
       const prevStock = product ? Number(product.stockQuantity || 0) : 0;
       const newStock = prevStock + qtyToAdd;
 
@@ -291,10 +297,33 @@ class StockRepository {
           unitCost: payload.unitCost,
           notes: payload.notes,
           warehouseId: payload.warehouseId,
+          clientRequestId,
         });
         return apiRes.data?.data || apiRes.data;
-      } catch (apiErr) {
-        console.warn('Backend sync deferred for addStock (will sync later):', apiErr);
+      } catch (apiErr: any) {
+        if (apiErr?.response) {
+          // The server answered and refused: undo the local change and show the reason (as adjustStock does)
+          if (before) {
+            try {
+              await db.execute(`UPDATE products SET stockQuantity = ?, purchasePrice = ? WHERE id = ?`, [
+                before.stockQuantity,
+                before.purchasePrice,
+                numProductId,
+              ]);
+            } catch {
+              // best effort: the next product pull restores the server figure
+            }
+          }
+          throw apiErr;
+        }
+        console.warn('Backend sync deferred for addStock, queuing in outbox:', apiErr);
+        await outboxRepo.add('stock_adjustments', Date.now(), 'CREATE', {
+          ...payload,
+          reference,
+          clientRequestId,
+          isAddStock: true,
+        });
+        void import('../sync/SyncEngine').then(({ syncEngine }) => syncEngine.refreshPendingCount());
       }
     }
     return {
@@ -418,6 +447,19 @@ class StockRepository {
   async syncOutboxAdjustment(item: any): Promise<void> {
     const payload = typeof item.payload === 'string' ? JSON.parse(item.payload) : item.payload;
     if (!payload || !payload.productId) return;
+    if (payload.isAddStock) {
+      await apiClient.post(API_ENDPOINTS.INVENTORY.ADD_STOCK, {
+        productId: Number(payload.productId),
+        quantity: Number(payload.quantity),
+        reason: payload.reason,
+        reference: payload.reference,
+        unitCost: payload.unitCost,
+        notes: payload.notes,
+        warehouseId: payload.warehouseId,
+        clientRequestId: payload.clientRequestId,
+      });
+      return;
+    }
     await apiClient.post(API_ENDPOINTS.INVENTORY.ADJUST_STOCK, {
       productId: Number(payload.productId),
       adjustmentType: payload.adjustmentType,
@@ -444,7 +486,7 @@ class StockRepository {
             productName: tx.productName,
             sku: tx.sku,
             type: tx.transactionType,
-            quantity: Math.abs(Number(tx.unitQuantity || tx.baseQuantity || 0)),
+            quantity: Number(tx.baseQuantity || 0),
             previousStock: 0,
             newStock: 0,
             reason: tx.referenceId,
@@ -473,7 +515,7 @@ class StockRepository {
         productName: r.productName,
         sku: r.sku,
         type: r.type,
-        quantity: Math.abs(Number(r.quantity || 0)),
+        quantity: Number(r.newStock || 0) - Number(r.previousStock || 0),
         previousStock: Number(r.previousStock || 0),
         newStock: Number(r.newStock || 0),
         reason: r.reason,

@@ -2,6 +2,7 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Env } from '../env';
 import { API_ENDPOINTS } from './api-urls';
+import { useServerStatus } from './serverStatus';
 
 export const apiClient = axios.create({
   baseURL: Env.API_URL,
@@ -46,12 +47,17 @@ export const setupInterceptors = (onUnauthorized: () => void) => {
   );
 
   apiClient.interceptors.response.use(
-    (response) => response,
+    (response) => {
+      useServerStatus.setState({ reachable: true });
+      return response;
+    },
     async (error) => {
+      if (!axios.isCancel(error)) useServerStatus.setState({ reachable: !!error.response });
       const originalRequest = error.config;
 
-      // Handle 401 Unauthorized
-      if (error.response?.status === 401 && !originalRequest._retry) {
+      // Handle 401 Unauthorized. On the login itself it means a wrong password, not an old token
+      const isLogin = String(originalRequest?.url || '').includes('/auth/login');
+      if (error.response?.status === 401 && !originalRequest._retry && !isLogin) {
         if (isRefreshing) {
           return new Promise(function (resolve, reject) {
             failedQueue.push({ resolve, reject });
@@ -111,6 +117,8 @@ export const setupInterceptors = (onUnauthorized: () => void) => {
           return apiClient(originalRequest);
         } catch (refreshError) {
           processQueue(refreshError, null);
+          // Server not reached: the login may still be good, so stay logged in and try again later
+          if (axios.isAxiosError(refreshError) && !refreshError.response) return Promise.reject(refreshError);
           // Refresh token failed
           await Promise.all([
             AsyncStorage.removeItem('accessToken'),
@@ -124,6 +132,9 @@ export const setupInterceptors = (onUnauthorized: () => void) => {
         }
       }
 
+      // Screens show error.message: use the reason given by the server, not "status code 400"
+      const reason = error.response?.data?.message;
+      if (reason) error.message = Array.isArray(reason) ? reason.join('\n') : String(reason);
       return Promise.reject(error);
     }
   );

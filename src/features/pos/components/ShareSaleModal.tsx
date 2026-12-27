@@ -12,7 +12,6 @@ import {
   Platform,
   Alert,
   TouchableOpacity,
-  Image,
   ActivityIndicator,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
@@ -30,7 +29,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react-native';
 import { useInvoiceSettingsStore } from '../../settings/store/invoiceSettings.store';
-import { QR_CODE_DATA_URI } from '../../../assets/qrCodeAsset';
+import { UpiQr } from '../../../shared/components/data-display/UpiQr';
 import {
   shareInvoiceImage,
   downloadInvoiceImage,
@@ -48,6 +47,7 @@ import {
   printHtmlViaIframe,
   amountToWords,
 } from './ReceiptPrintPreviewModal';
+import { receivedOnBill } from '../../../core/repositories/partyLedger';
 
 function toReceiptPrintData(sale: any): ReceiptPrintData {
   const invNumber = sale.invoiceNumber || sale.reference || (sale.supplierName ? `PUR-${sale.id || ''}` : `INV-${sale.id || ''}`);
@@ -55,9 +55,10 @@ function toReceiptPrintData(sale: any): ReceiptPrintData {
   const subtotal = Number(sale.subtotal || sale.grandTotal || sale.total || 0);
   const total = Number(sale.grandTotal || sale.total || 0);
   const discount = Number(sale.discount || 0);
-  const gst = Number(sale.orderTax || sale.gst || 0);
-  const paid = Number(sale.paid !== undefined ? sale.paid : total);
-  const due = Number(sale.due !== undefined ? sale.due : Math.max(0, total - paid));
+  const gst = Number(sale.orderTax || 0) + Number(sale.gst || 0);
+  const billPaid = Number(sale.paid !== undefined ? sale.paid : total);
+  const paid = receivedOnBill({ ...sale, total, paid: billPaid });
+  const due = Number(sale.due !== undefined ? sale.due : Math.max(0, total - billPaid));
 
   const items = Array.isArray(sale.items) && sale.items.length > 0
     ? sale.items.map((it: any, idx: number) => ({
@@ -142,18 +143,7 @@ export const ShareSaleModal: React.FC<ShareSaleModalProps> = ({
   const theme = useTheme();
   const { isMobile } = useResponsive();
   const invoiceSettings = useInvoiceSettingsStore((state) => state.settings);
-  const business = useMemo(
-    () =>
-      invoiceSettings?.businessProfile || {
-        businessName: 'Tarama Enterprise',
-        tagline: 'Wholesale & Retail Distributors',
-        address: 'Near Old Bus Stand, Main Market',
-        phone: '+91 98765 43210',
-        email: 'contact@store.com',
-        gstin: '19ABCDE1234F1Z5',
-      },
-    [invoiceSettings?.businessProfile],
-  );
+  const business = invoiceSettings.businessProfile;
 
   const [paperFormat, setPaperFormat] = useState<ReceiptPaperFormat>('80mm');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -188,7 +178,7 @@ export const ShareSaleModal: React.FC<ShareSaleModalProps> = ({
         if (custId) {
           customerRepository.getById(Number(custId)).then((cust) => {
             if (cust) {
-              setCustomerBalance(Number((cust as any).currentBalance ?? (cust as any).balance ?? 0));
+              setCustomerBalance(Number(cust.outstandingBalance || 0));
             }
           }).catch((err) => console.warn('Could not fetch customer balance', err));
         } else if ((sale as any).customer?.currentBalance !== undefined) {
@@ -224,7 +214,8 @@ export const ShareSaleModal: React.FC<ShareSaleModalProps> = ({
 
   const adjustedAdvance = Math.min(advancePayment, receiptData?.total || 0);
   const netPayable = Math.max(0, (receiptData?.total || 0) - adjustedAdvance);
-  const netDue = Math.max(0, netPayable - paidAmt);
+  const cashPaid = Math.max(0, paidAmt - adjustedAdvance);
+  const netDue = Number(receiptData?.due ?? Math.max(0, netPayable - cashPaid));
   const remainingAdvance = Math.max(0, advancePayment - adjustedAdvance);
 
   const htmlContent = useMemo(() => {
@@ -237,11 +228,11 @@ export const ShareSaleModal: React.FC<ShareSaleModalProps> = ({
       customerType: receiptData.customerType || 'retail',
       colorMode: 'bw',
       showBusinessInfo: true,
-      showTaxBreakdown: true,
-      showBankDetails: true,
-      showQrCode: true,
-      showTerms: true,
-      showSignatures: true,
+      showTaxBreakdown: invoiceSettings.taxDisplay !== 'none',
+      showBankDetails: invoiceSettings.showBankDetails,
+      showQrCode: invoiceSettings.showQrCode,
+      showTerms: invoiceSettings.showTerms,
+      showSignatures: invoiceSettings.showSignature,
       showPreviousBalance: isBalanceActive,
     });
   }, [receiptData, business, invoiceSettings, paperFormat, isBalanceActive]);
@@ -666,11 +657,11 @@ export const ShareSaleModal: React.FC<ShareSaleModalProps> = ({
                   {(receiptData.gst ?? 0) > 0 && (
                     <>
                       <View style={styles.sumRow}>
-                        <Text style={styles.sumLabel}>CGST ({((receiptData.gst ?? 0) / 2).toFixed(1)}%):</Text>
+                        <Text style={styles.sumLabel}>CGST:</Text>
                         <Text style={styles.sumVal}>₹{((receiptData.gst ?? 0) / 2).toFixed(2)}</Text>
                       </View>
                       <View style={styles.sumRow}>
-                        <Text style={styles.sumLabel}>SGST ({((receiptData.gst ?? 0) / 2).toFixed(1)}%):</Text>
+                        <Text style={styles.sumLabel}>SGST:</Text>
                         <Text style={styles.sumVal}>₹{((receiptData.gst ?? 0) / 2).toFixed(2)}</Text>
                       </View>
                     </>
@@ -763,7 +754,7 @@ export const ShareSaleModal: React.FC<ShareSaleModalProps> = ({
                       <View style={styles.sumRow}>
                         <Text style={styles.sumLabel}>Paid Amount:</Text>
                         <Text style={[styles.sumVal, { color: '#059669', fontWeight: 'bold' }]}>
-                          ₹{paidAmt.toFixed(2)}
+                          ₹{cashPaid.toFixed(2)}
                         </Text>
                       </View>
 
@@ -851,17 +842,15 @@ export const ShareSaleModal: React.FC<ShareSaleModalProps> = ({
                 <View style={styles.dashedDivider} />
 
                 {/* QR Code Section */}
-                <View style={styles.qrCodeSection}>
-                  <Image
-                    source={{ uri: QR_CODE_DATA_URI }}
-                    style={styles.qrCodeImg}
-                    resizeMode="contain"
-                  />
-                  <Text style={styles.qrCodeText}>Scan with UPI to Pay / Verify</Text>
-                  {!!business.phone && (
-                    <Text style={styles.qrCodeSub}>UPI / PhonePe / GPay: {business.phone}</Text>
-                  )}
-                </View>
+                {invoiceSettings.showQrCode && !!business.upiId && (
+                  <View style={styles.qrCodeSection}>
+                    <UpiQr payee={business} style={styles.qrCodeImg} />
+                    <Text style={styles.qrCodeText}>Scan with UPI to Pay / Verify</Text>
+                    {!!business.phone && (
+                      <Text style={styles.qrCodeSub}>UPI / PhonePe / GPay: {business.phone}</Text>
+                    )}
+                  </View>
+                )}
 
                 <View style={styles.dashedDivider} />
 

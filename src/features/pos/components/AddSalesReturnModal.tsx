@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
-import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import {
   View,
   StyleSheet,
@@ -34,7 +33,9 @@ import { enrichSaleItemsWithProductMeta } from '../utils/enrichSaleItems';
 import { Sale } from '../../../types/models';
 import { saleRepository } from '../../../core/repositories/SaleRepository';
 import { saleReturnRepository } from '../../../core/repositories/SaleReturnRepository';
+import { returnableLines, returnLineTotal } from '../../../shared/utils/returnLines';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from './ReceiptPrintPreviewModal';
+import { generateBillNumber } from '../../../shared/utils/documentNumber';
 
 export interface ReturnItemRow {
   productId: number;
@@ -51,6 +52,8 @@ export interface ReturnItemRow {
   unitPrice: number;
   unitDiscount: number;
   unitTax: number;
+  unitNet: number;
+  fullTotal: number;
   total: number;
 }
 
@@ -81,9 +84,10 @@ export const AddSalesReturnModal: React.FC<Props> = ({
   const [isLoadingInvoice, setIsLoadingInvoice] = useState<boolean>(false);
 
   const [date, setDate] = useState<string>(() => getLocalDateString());
-  const [returnNumber, setReturnNumber] = useState<string>(() => `SRT-${Math.floor(100000 + Math.random() * 900000)}`);
+  const [returnNumber, setReturnNumber] = useState<string>(() => generateBillNumber('SR'));
   const [reason, setReason] = useState<string>('');
-  const [status, setStatus] = useState<'Received' | 'Pending'>('Received');
+  // Money handed back right now; the rest of the return stays as credit
+  const [refundAmount, setRefundAmount] = useState<string>('');
 
   const [items, setItems] = useState<ReturnItemRow[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -128,8 +132,9 @@ export const AddSalesReturnModal: React.FC<Props> = ({
   useEffect(() => {
     if (visible) {
       setDate(getLocalDateString());
-      setReturnNumber(`SRT-${Math.floor(100000 + Math.random() * 900000)}`);
+      setReturnNumber(generateBillNumber('SR'));
       setErrorMessage(null);
+      setRefundAmount('');
       setItems([]);
       setSelectedSale(null);
       setSaleId('');
@@ -158,11 +163,6 @@ export const AddSalesReturnModal: React.FC<Props> = ({
   const selectedCustomer = useMemo(() => {
     return customers.find((c) => String(c.id) === String(customerId));
   }, [customers, customerId]);
-
-  const statusOptions = [
-    { label: 'Received (Restock to inventory)', value: 'Received' },
-    { label: 'Pending Inspection', value: 'Pending' },
-  ];
 
   // Core loader: Retrieves verified sale directly from server API or local SQLite with productStore cross-validation
   const loadSaleForReturn = async (targetIdOrInvoice: string) => {
@@ -235,23 +235,27 @@ export const AddSalesReturnModal: React.FC<Props> = ({
       }
 
       // 3. Fetch previously returned quantities for this sale
-      const returnedMap = await saleReturnRepository.getReturnedQuantitiesForSale(sale.id);
+      const returned = await saleReturnRepository.getReturnedForSale(sale.id);
 
       // 4. Cross-reference with global productStore to guarantee 100% accurate product names
       const productStoreList = useProductStore.getState().products || [];
 
-      const mappedRows: ReturnItemRow[] = enrichedItems.map((si: any) => {
+      const unitOf = (si: any): { unitType: 'base' | 'sub'; conversionRate: number } => {
+        const prod = productStoreList.find((p) => Number(p.id) === Number(si.productId));
+        return {
+          unitType: si.unitType || (si.unit && prod?.subUnitName && si.unit === prod.subUnitName ? 'sub' : 'base'),
+          conversionRate: Number(si.conversionRate || prod?.conversionRate || 1),
+        };
+      };
+      const returnable = returnableLines(sale, enrichedItems.map((si: any) => ({ ...si, ...unitOf(si) })), returned);
+
+      const mappedRows: ReturnItemRow[] = enrichedItems.map((si: any, idx: number) => {
+        const line = returnable[idx];
         const pId = Number(si.productId);
         const rawPuId = si.productUnitId || si.product_unit_id || (si.productUnit && si.productUnit.id);
         const resolvedPuId = rawPuId ? Number(rawPuId) : undefined;
         const soldQty = Number(si.quantity || 0);
-        const alreadyReturned = Number(returnedMap[pId] || 0);
-        const maxReturnable = Math.max(0, Number((soldQty - alreadyReturned).toFixed(4)));
         const unitPrice = Number(si.unitPrice || 0);
-        const discount = Number(si.discount || 0);
-        const taxAmount = Number(si.taxAmount || 0);
-        const unitDiscount = soldQty > 0 ? discount / soldQty : 0;
-        const unitTax = soldQty > 0 ? taxAmount / soldQty : 0;
 
         // Guaranteed accurate product name: product object -> product store by ID -> item.productName
         const matchedProd = productStoreList.find((p) => Number(p.id) === pId);
@@ -262,12 +266,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
           `Product #${pId}`;
         const resolvedSku = si.sku || si.product?.sku || matchedProd?.sku || (si as any).productSku || '';
 
-        const resolvedUnitType = (si.unitType as any) || (si.unit && matchedProd?.subUnitName && si.unit === matchedProd.subUnitName ? 'sub' : 'base');
-        const resolvedConvRate = Number(si.conversionRate || matchedProd?.conversionRate || 1);
-
-        const defaultQty = maxReturnable;
-        const netUnitPrice = Math.max(0, unitPrice - unitDiscount);
-        const rowTotal = defaultQty > 0 ? Number((defaultQty * netUnitPrice + defaultQty * unitTax).toFixed(2)) : 0;
+        const { unitType: resolvedUnitType, conversionRate: resolvedConvRate } = unitOf(si);
 
         return {
           productId: pId,
@@ -278,13 +277,15 @@ export const AddSalesReturnModal: React.FC<Props> = ({
           unitType: resolvedUnitType,
           conversionRate: resolvedConvRate,
           soldQuantity: soldQty,
-          alreadyReturnedQuantity: alreadyReturned,
-          maxReturnableQuantity: maxReturnable,
-          quantity: defaultQty,
+          alreadyReturnedQuantity: line.alreadyReturned,
+          maxReturnableQuantity: line.maxReturnable,
+          quantity: line.maxReturnable,
           unitPrice,
-          unitDiscount,
-          unitTax,
-          total: rowTotal,
+          unitDiscount: line.unitDiscount,
+          unitTax: line.unitTax,
+          unitNet: line.unitNet,
+          fullTotal: line.fullTotal,
+          total: line.fullTotal,
         };
       });
 
@@ -306,10 +307,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
   };
 
   // Recalculate row total
-  const computeRowTotal = (row: ReturnItemRow, qty: number): number => {
-    const netUnitPrice = Math.max(0, row.unitPrice - row.unitDiscount);
-    return Number((qty * netUnitPrice + qty * row.unitTax).toFixed(2));
-  };
+  const computeRowTotal = (row: ReturnItemRow, qty: number): number => returnLineTotal(row, qty);
 
   // Update quantity with strict boundary check (0 <= qty <= maxReturnableQuantity)
   const handleUpdateQuantityRaw = (index: number, val: string) => {
@@ -427,6 +425,12 @@ export const AddSalesReturnModal: React.FC<Props> = ({
       }
     }
 
+    const refund = parseFloat(refundAmount) || 0;
+    if (refund > totalReturnAmount + 0.005) {
+      setErrorMessage(`The cash amount ₹${refund.toFixed(2)} is more than the return total ₹${totalReturnAmount.toFixed(2)}.`);
+      return;
+    }
+
     try {
       const returnTotal = totalReturnAmount;
       const subtotalTotal = validReturnItems.reduce((acc, i) => acc + (parseFloat(String(i.quantity)) * i.unitPrice), 0);
@@ -436,7 +440,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
       await createSaleReturnMutation.mutateAsync({
         saleReturn: {
           saleId: Number(saleId),
-          returnNumber: returnNumber || generateDocumentNumber('SRT'),
+          returnNumber: returnNumber || generateBillNumber('SR'),
           reference: returnNumber,
           customerId: customerId ? Number(customerId) : (selectedSale?.customerId || undefined),
           customerName: selectedSale?.customerName || selectedCustomer?.name || 'Walk-in Customer',
@@ -445,7 +449,8 @@ export const AddSalesReturnModal: React.FC<Props> = ({
           taxTotal: Number(taxTotal.toFixed(2)),
           discountTotal: Number(discountTotal.toFixed(2)),
           totalAmount: returnTotal,
-          status,
+          status: 'Received',
+          refundAmount: refund || undefined,
           reason,
         },
         items: validReturnItems.map((i) => ({
@@ -493,6 +498,9 @@ export const AddSalesReturnModal: React.FC<Props> = ({
         discount: discountTotal,
         gst: taxTotal,
         total: returnTotal,
+        docTitle: 'SALES RETURN',
+        paid: refund,
+        due: 0,
         notes: `Sales Return against Invoice #${selectedSale?.invoiceNumber || saleId}.${reason ? ` Reason: ${reason}` : ''}`,
       };
 
@@ -646,11 +654,12 @@ export const AddSalesReturnModal: React.FC<Props> = ({
                   />
                 </View>
                 <View style={styles.formCol}>
-                  <AppSelect
-                    label="Return Status"
-                    options={statusOptions}
-                    value={status}
-                    onSelect={(v: any) => setStatus(v)}
+                  <AppInput
+                    label="Cash refunded now (₹)"
+                    value={refundAmount}
+                    onChangeText={(v: string) => setRefundAmount(v.replace(/[^0-9.]/g, ''))}
+                    keyboardType="decimal-pad"
+                    placeholder="0.00"
                   />
                 </View>
                 <View style={styles.formCol}>
@@ -729,7 +738,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
                                   {row.productName}
                                 </Text>
                                 <Text style={{ color: theme.colors.textSecondary, fontSize: 11 }}>
-                                  SKU: {row.sku || 'N/A'}{row.unit ? ` • ${row.unit}` : ''}
+                                  {[row.sku && `SKU: ${row.sku}`, row.unit].filter(Boolean).join(' • ')}
                                 </Text>
                               </View>
 
@@ -877,7 +886,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
                     <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 6 }} />
 
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Text style={{ color: theme.colors.text, fontWeight: '700', fontSize: 15 }}>Total Refund Amount:</Text>
+                      <Text style={{ color: theme.colors.text, fontWeight: '700', fontSize: 15 }}>Return Total:</Text>
                       <Text style={{ color: '#0EA5E9', fontWeight: '800', fontSize: 20 }}>
                         ₹{totalReturnAmount.toFixed(2)}
                       </Text>

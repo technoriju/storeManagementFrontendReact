@@ -181,7 +181,7 @@ const AuthenticatedApp = () => {
       await AuthService.loadPermissions();
       setLoadingPermissions(false);
     };
-    loadPerms();
+    loadPerms().then(() => syncEngine.pullMasters());
   }, []);
 
   if (loadingPermissions) {
@@ -238,12 +238,9 @@ const AuthenticatedApp = () => {
       activeTab === 'income_report' ||
       activeTab === 'tax_report' ||
       activeTab === 'profit_loss' ||
-      activeTab === 'annual_report' ||
-      activeTab === 'balance_sheet' ||
-      activeTab === 'balancesheet'
+      activeTab === 'annual_report'
     ) {
-      const reportId = activeTab === 'balance_sheet' || activeTab === 'balancesheet' ? 'profit_loss' : activeTab;
-      return <ReportsModule initialReport={reportId} onNavigateReport={setActiveTab} />;
+      return <ReportsModule initialReport={activeTab} onNavigateReport={setActiveTab} />;
     }
     if (activeTab === 'products' || activeTab === 'create_product' || activeTab === 'add_product') {
       return <ProductsModule initialScreen={activeTab} onNavigateTab={setActiveTab} />;
@@ -299,6 +296,7 @@ const AuthenticatedApp = () => {
       activeTab === 'income_category' ||
       activeTab === 'bank_accounts' ||
       activeTab === 'money_transfer' ||
+      activeTab === 'balance_sheet' ||
       activeTab === 'trial_balance' ||
       activeTab === 'cash_flow' ||
       activeTab === 'account_statement'
@@ -352,7 +350,13 @@ const AuthenticatedApp = () => {
       return <SettingsModule initialRoute={activeTab} />;
     }
     if (activeTab === 'print_barcode' || activeTab === 'print_qr_code') {
-      return <PrintBarcodeScreen onNavigateTab={handleNavigateTab} />;
+      return (
+        <PrintBarcodeScreen
+          key={activeTab}
+          initialSymbology={activeTab === 'print_qr_code' ? 'QR' : undefined}
+          onNavigateTab={handleNavigateTab}
+        />
+      );
     }
     if (
       activeTab === 'users' ||
@@ -452,8 +456,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const queryClient = new QueryClient({
   defaultOptions: {
+    // Offline-first: reads and saves work on the device database and the sync queue. The default
+    // ('online') would hold every one of them back until the browser is online again.
     queries: {
       refetchOnWindowFocus: false,
+      networkMode: 'always',
+      refetchOnReconnect: true,
+    },
+    mutations: {
+      networkMode: 'always',
     },
   },
 });

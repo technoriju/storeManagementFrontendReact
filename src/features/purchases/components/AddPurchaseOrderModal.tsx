@@ -27,6 +27,8 @@ import { useSuppliers } from '../../suppliers/api/useSupplier';
 import { useProductStore } from '../../products/store/productStore';
 import { useCreatePurchaseOrder } from '../api/usePurchaseOrders';
 import { Product } from '../../products/types';
+import { billGst } from '../../../shared/utils/billGst';
+import { generateBillNumber } from '../../../shared/utils/documentNumber';
 
 interface OrderItemRow {
   productId: number;
@@ -56,7 +58,7 @@ export const AddPurchaseOrderModal: React.FC<Props> = ({ visible, onClose }) => 
   const [supplierId, setSupplierId] = useState<string>('');
   const [orderDate, setOrderDate] = useState<string>(() => getLocalDateString());
   const [expectedDate, setExpectedDate] = useState<string>('');
-  const [orderNumber, setOrderNumber] = useState<string>(() => `PO-${Math.floor(100000 + Math.random() * 900000)}`);
+  const [orderNumber, setOrderNumber] = useState<string>(() => generateBillNumber('PO'));
   const [status, setStatus] = useState<'Ordered' | 'Pending' | 'Received'>('Ordered');
   const [shipping, setShipping] = useState<string>('0');
   const [discountTotal, setDiscountTotal] = useState<string>('0');
@@ -104,7 +106,7 @@ export const AddPurchaseOrderModal: React.FC<Props> = ({ visible, onClose }) => 
   useEffect(() => {
     if (visible) {
       setOrderDate(getLocalDateString());
-      setOrderNumber(`PO-${Math.floor(100000 + Math.random() * 900000)}`);
+      setOrderNumber(generateBillNumber('PO'));
       setErrorMessage(null);
     }
   }, [visible]);
@@ -131,7 +133,7 @@ export const AddPurchaseOrderModal: React.FC<Props> = ({ visible, onClose }) => 
   const handleSelectProduct = (product: Product) => {
     const existingIndex = items.findIndex((i) => i.productId === product.id);
     const unitPrice = Number(product.purchasePrice || product.cost || 0);
-    const taxRate = Number(product.gst || 0);
+    const taxRate = billGst(product);
 
     if (existingIndex >= 0) {
       const updated = [...items];
@@ -239,7 +241,7 @@ export const AddPurchaseOrderModal: React.FC<Props> = ({ visible, onClose }) => 
     try {
       await createPOMutation.mutateAsync({
         order: {
-          orderNumber: orderNumber || `PO-${Date.now().toString().slice(-6)}`,
+          orderNumber: orderNumber || generateBillNumber('PO'),
           supplierId: Number(supplierId) || 1,
           supplierName: selectedSupplier?.name || 'Supplier',
           orderDate: orderDate || getLocalDateString(),

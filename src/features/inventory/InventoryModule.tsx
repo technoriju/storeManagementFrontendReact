@@ -65,7 +65,7 @@ export const InventoryModule: React.FC<Props> = ({ initialScreen = 'manage_stock
         return <StockTransferScreen onNavigate={navigateTo} />;
       case 'low_stock':
       case 'low_stocks':
-        return <ManageStockScreen onNavigate={navigateTo} />;
+        return <ManageStockScreen key="low_stock" initialStatus="LOW_STOCK" onNavigate={navigateTo} />;
       case 'movement':
         return <StockMovementScreen onNavigate={navigateTo} />;
       default:

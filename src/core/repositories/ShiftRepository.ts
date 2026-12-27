@@ -1,11 +1,13 @@
-import { BaseRepository } from './BaseRepository';
+import { HrmRepository } from './HrmRepository';
 import { Shift } from '../../types/models';
-import { db } from '../database/db';
-import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 
-export class ShiftRepository extends BaseRepository<Shift> {
+export class ShiftRepository extends HrmRepository<Shift> {
   protected tableName = 'shifts';
+  protected endpoint = { BASE: API_ENDPOINTS.HRM.SHIFTS, BY_ID: API_ENDPOINTS.HRM.SHIFT_BY_ID };
+  protected override references = [
+    { table: 'employees', column: 'shiftId' },
+  ];
 
   async getAll(): Promise<Shift[]> {
     const items = await super.getAll();
@@ -14,87 +16,34 @@ export class ShiftRepository extends BaseRepository<Shift> {
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   }
 
-  async insert(entity: Shift): Promise<void> {
-    try {
-      const res = await apiClient.post(API_ENDPOINTS.HRM.SHIFTS, {
-        name: entity.name,
-        code: entity.code,
-        startTime: entity.startTime,
-        endTime: entity.endTime,
-        lateToleranceMinutes: entity.lateToleranceMinutes,
-        breakDurationMinutes: entity.breakDurationMinutes,
-        status: entity.status,
-      });
-      const data = res.data?.data || res.data;
-      if (data?.id) {
-        entity.id = data.id;
-        entity.backendId = data.id;
-      }
-    } catch {}
-    await super.insert(entity, false);
+  protected payload(entity: Shift): Record<string, unknown> {
+    return {
+      name: entity.name,
+      code: entity.code,
+      startTime: entity.startTime,
+      endTime: entity.endTime,
+      lateToleranceMinutes: entity.lateToleranceMinutes,
+      breakDurationMinutes: entity.breakDurationMinutes,
+      status: entity.status,
+    };
   }
 
-  async update(entity: Shift): Promise<void> {
-    const targetId = entity.backendId || entity.id;
-    try {
-      if (targetId && targetId > 0) {
-        await apiClient.patch(API_ENDPOINTS.HRM.SHIFT_BY_ID(targetId), {
-          name: entity.name,
-          code: entity.code,
-          startTime: entity.startTime,
-          endTime: entity.endTime,
-          lateToleranceMinutes: entity.lateToleranceMinutes,
-          breakDurationMinutes: entity.breakDurationMinutes,
-          status: entity.status,
-        });
-      }
-    } catch {}
-    await super.update(entity, false);
-  }
-
-  async delete(itemOrId: number | Shift): Promise<void> {
-    const id = typeof itemOrId === 'number' ? itemOrId : itemOrId.id;
-    const existing = typeof itemOrId === 'number' ? await this.getById(id) : itemOrId;
-    const targetId = existing?.backendId || id;
-    try {
-      if (targetId && targetId > 0) {
-        await apiClient.delete(API_ENDPOINTS.HRM.SHIFT_BY_ID(targetId));
-      }
-    } catch {}
-    await db.execute(`DELETE FROM shifts WHERE id = ?`, [id]);
-  }
-
-  public async fetchFromApi(): Promise<Shift[]> {
-    try {
-      const res = await apiClient.get(API_ENDPOINTS.HRM.SHIFTS);
-      const items = res.data?.data || res.data || [];
-      if (Array.isArray(items)) {
-        for (const item of items) {
-          const normalized: Shift = {
-            id: Number(item.id),
-            backendId: Number(item.id),
-            name: item.name || '',
-            code: item.code || '',
-            startTime: item.startTime || '09:00',
-            endTime: item.endTime || '18:00',
-            lateToleranceMinutes: item.lateToleranceMinutes ?? 15,
-            breakDurationMinutes: item.breakDurationMinutes ?? 60,
-            status: item.status || 'ACTIVE',
-            createdAt: item.createdAt || new Date().toISOString(),
-            updatedAt: item.updatedAt || new Date().toISOString(),
-            deletedAt: item.deletedAt || null,
-            syncStatus: 'synced',
-          };
-          const local = await this.getById(normalized.id);
-          if (local) {
-            await super.update(normalized, false);
-          } else {
-            await super.insert(normalized, false);
-          }
-        }
-      }
-    } catch {}
-    return this.getAll();
+  protected normalize(item: any): Shift {
+    return {
+      id: Number(item.id),
+      backendId: Number(item.id),
+      name: item.name || '',
+      code: item.code || '',
+      startTime: item.startTime || '09:00',
+      endTime: item.endTime || '18:00',
+      lateToleranceMinutes: item.lateToleranceMinutes ?? 15,
+      breakDurationMinutes: item.breakDurationMinutes ?? 60,
+      status: item.status || 'ACTIVE',
+      createdAt: item.createdAt || new Date().toISOString(),
+      updatedAt: item.updatedAt || new Date().toISOString(),
+      deletedAt: item.deletedAt || null,
+      syncStatus: 'synced',
+    };
   }
 
   protected getInsertColumns(): string {

@@ -4,6 +4,7 @@ import { useTheme } from '../../../shared/theme/theme';
 import { useInvoiceSettingsStore } from '../store/invoiceSettings.store';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../../pos/components/ReceiptPrintPreviewModal';
 import { Printer, FileText, Building2, User, CheckCircle2, Eye, Sliders } from 'lucide-react-native';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const PrinterSettingsScreen = () => {
   const theme = useTheme();
@@ -18,7 +19,7 @@ export const PrinterSettingsScreen = () => {
   const sampleRetailSale: ReceiptPrintData = {
     invoiceNumber: 'RET-2026-0891',
     reference: 'SL-884912',
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalDateString(),
     customerName: 'Aakash Verma (Walk-in)',
     customerPhone: '+91 98765 43210',
     customerType: 'retail',
@@ -75,7 +76,7 @@ export const PrinterSettingsScreen = () => {
   const sampleWholesaleSale: ReceiptPrintData = {
     invoiceNumber: 'WHL-2026-0142',
     reference: 'SL-993812',
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalDateString(),
     customerName: 'Metro Departmental Stores Pvt Ltd',
     customerPhone: '+91 91234 56789',
     customerEmail: 'accounts@metrostores.in',

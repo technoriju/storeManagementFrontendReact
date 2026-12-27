@@ -4,6 +4,7 @@ import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { db } from '../database/db';
 import { outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
+import { getLocalDateString } from '../../shared/utils/dateUtils';
 
 export class ExpenseRepository extends BaseRepository<Expense> {
   protected tableName = 'expenses';
@@ -69,7 +70,7 @@ export class ExpenseRepository extends BaseRepository<Expense> {
       entity.backendId || null,
       entity.category || 'General',
       Number(entity.amount) || 0,
-      entity.date || new Date().toISOString().slice(0, 10),
+      entity.date || getLocalDateString(),
       entity.description || null,
       entity.reference || null,
       entity.createdAt || new Date().toISOString(),
@@ -107,13 +108,19 @@ export class ExpenseRepository extends BaseRepository<Expense> {
       let syncSuccess = false;
 
       if (operation === 'insert') {
-        const response = await apiClient.post(API_ENDPOINTS.EXPENSES.BASE, apiPayload);
+        const response = await apiClient.post(API_ENDPOINTS.EXPENSES.BASE, {
+          ...apiPayload,
+          clientRequestId: `expense:${entity.createdAt}:${entity.id}`,
+        });
         const serverId = response.data?.id || (response.data?.data && response.data.data.id);
         if (serverId && serverId.toString() !== entity.id.toString()) {
+          // The list can have loaded the same record in between
+          await db.execute(`DELETE FROM expenses WHERE id = ?`, [Number(serverId)]);
           await db.execute(
             `UPDATE expenses SET id = ?, syncStatus = 'synced' WHERE id = ?`,
             [serverId.toString(), entity.id]
           );
+          await outboxRepo.rebaseEntity('expenses', entity.id, Number(serverId), Number(serverId));
           syncSuccess = true;
         } else if (response.status >= 200 && response.status < 300) {
           syncSuccess = true;
@@ -179,7 +186,7 @@ export class ExpenseRepository extends BaseRepository<Expense> {
         const id = item.id;
         if (!id) continue;
         const rawDate = item.expenseDate || item.date;
-        const dateStr = rawDate ? String(rawDate).slice(0, 10) : new Date().toISOString().slice(0, 10);
+        const dateStr = rawDate ? getLocalDateString(rawDate) : getLocalDateString();
 
         const normalized: Expense = {
           id: Number(id),

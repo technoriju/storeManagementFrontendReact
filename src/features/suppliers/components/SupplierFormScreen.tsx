@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, StyleSheet, TouchableOpacity, ScrollView, Alert, Platform, Modal } from 'react-native';
 
 import { supplierRepository } from '../../../core/repositories/SupplierRepository';
+import { useQueryClient } from '@tanstack/react-query';
+import { SUPPLIER_QUERY_KEY } from '../api/useSupplier';
 import { useSupplierStore } from '../store/supplierStore';
 import { Supplier } from '../../../types/models';
 import { X } from 'lucide-react-native';
-import { AppSelect } from '../../../shared/components/forms/AppSelect';
 
 interface SupplierFormScreenProps {
   supplierId?: number | string | null;
@@ -14,6 +15,7 @@ interface SupplierFormScreenProps {
 
 export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplierId, onNavigate }) => {
   const { addSupplier, updateSupplier } = useSupplierStore();
+  const queryClient = useQueryClient();
   
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -57,6 +59,7 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
         setEmail(supplier.email || '');
         setPhone(supplier.phone || '');
         setAddress(supplier.address || '');
+        setIsActive(String(supplier.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
         // In a real app we'd parse city/state from address if not in DB
       }
     } catch (e) {
@@ -76,6 +79,7 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
     }
 
     const fullName = lastName.trim() ? `${firstName} ${lastName}` : firstName;
+    const status = isActive ? 'ACTIVE' : 'INACTIVE';
     const fullAddress = [address, city, state, country, postalCode].filter(Boolean).join(', ');
 
     try {
@@ -89,6 +93,7 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
             email,
             phone,
             address: fullAddress,
+            status,
             updatedAt: now,
             syncStatus: 'pending_update'
           };
@@ -101,15 +106,17 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
           email,
           phone,
           address: fullAddress,
+          status,
           outstandingBalance: 0,
         });
         addSupplier(newSupplier);
       }
+      queryClient.invalidateQueries({ queryKey: SUPPLIER_QUERY_KEY });
       resetForm();
       onNavigate('list');
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
-      Alert.alert('Failed to save supplier');
+      Alert.alert('Failed to save supplier', e?.message);
     }
   };
 
@@ -133,44 +140,44 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
                 <TextInput style={styles.input} value={firstName} onChangeText={setFirstName} />
               </View>
               <View style={styles.halfCol}>
-                <Text style={styles.label}>Last Name <Text style={styles.asterisk}>*</Text></Text>
+                <Text style={styles.label}>Last Name</Text>
                 <TextInput style={styles.input} value={lastName} onChangeText={setLastName} />
               </View>
             </View>
 
             <View style={styles.fullCol}>
-              <Text style={styles.label}>Email <Text style={styles.asterisk}>*</Text></Text>
+              <Text style={styles.label}>Email</Text>
               <TextInput style={styles.input} value={email} onChangeText={setEmail} keyboardType="email-address" />
             </View>
 
             <View style={styles.fullCol}>
-              <Text style={styles.label}>Phone <Text style={styles.asterisk}>*</Text></Text>
+              <Text style={styles.label}>Phone</Text>
               <TextInput style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
             </View>
 
             <View style={styles.fullCol}>
-              <Text style={styles.label}>Address <Text style={styles.asterisk}>*</Text></Text>
+              <Text style={styles.label}>Address</Text>
               <TextInput style={styles.input} value={address} onChangeText={setAddress} />
             </View>
 
             <View style={styles.row}>
               <View style={styles.halfCol}>
-                <Text style={styles.label}>City <Text style={styles.asterisk}>*</Text></Text>
-                <AppSelect options={[]} placeholder="Select" containerStyle={{ marginBottom: 0 }} />
+                <Text style={styles.label}>City</Text>
+                <TextInput style={styles.input} value={city} onChangeText={setCity} />
               </View>
               <View style={styles.halfCol}>
-                <Text style={styles.label}>State <Text style={styles.asterisk}>*</Text></Text>
-                <AppSelect options={[]} placeholder="Select" containerStyle={{ marginBottom: 0 }} />
+                <Text style={styles.label}>State</Text>
+                <TextInput style={styles.input} value={state} onChangeText={setState} />
               </View>
             </View>
 
             <View style={styles.row}>
               <View style={styles.halfCol}>
-                <Text style={styles.label}>Country <Text style={styles.asterisk}>*</Text></Text>
-                <AppSelect options={[]} placeholder="Select" containerStyle={{ marginBottom: 0 }} />
+                <Text style={styles.label}>Country</Text>
+                <TextInput style={styles.input} value={country} onChangeText={setCountry} />
               </View>
               <View style={styles.halfCol}>
-                <Text style={styles.label}>Postal Code <Text style={styles.asterisk}>*</Text></Text>
+                <Text style={styles.label}>Postal Code</Text>
                 <TextInput style={styles.input} value={postalCode} onChangeText={setPostalCode} />
               </View>
             </View>

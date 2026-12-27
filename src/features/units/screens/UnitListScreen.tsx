@@ -12,15 +12,13 @@ import { formatApiErrorMessage } from '../../../shared/utils/errorUtils';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { 
-  FileText, 
-  FileSpreadsheet, 
   RefreshCw, 
-  ChevronUp, 
   PlusCircle, 
   Edit, 
   Trash2, 
   ChevronDown 
 } from 'lucide-react-native';
+import { ExportButtons } from '../../../shared/components/data-display/ExportButtons';
 
 const formatDate = (value?: string) => {
   if (!value) return '-';
@@ -110,12 +108,11 @@ export const UnitListScreen = () => {
     <View style={[styles.headerActionsWrapper, isMobile && styles.headerActionsWrapperMobile]}>
       {!isMobile && (
         <>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileText size={16} color="#E11D48" />
-          </Pressable>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileSpreadsheet size={16} color="#10B981" />
-          </Pressable>
+          <ExportButtons
+            title="Units"
+            columns={[{ key: 'name', title: 'Unit' }, { key: 'shortName', title: 'Short name' }, { key: 'status', title: 'Status' }]}
+            getRows={() => filteredUnits}
+          />
         </>
       )}
       <Pressable 
@@ -129,11 +126,6 @@ export const UnitListScreen = () => {
       >
         <RefreshCw size={actionIconSize} color={theme.colors.textSecondary} />
       </Pressable>
-      {!isMobile && (
-        <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-          <ChevronUp size={16} color={theme.colors.textSecondary} />
-        </Pressable>
-      )}
       <Pressable 
         style={[
           styles.primaryActionBtn, 

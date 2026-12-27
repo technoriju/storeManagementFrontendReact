@@ -102,6 +102,9 @@ export const SalesReturnScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) 
         discount: Number(full.discountTotal || 0),
         gst: Number(full.taxTotal || 0),
         total: Number(full.totalAmount || 0),
+        docTitle: 'SALES RETURN',
+        paid: await saleReturnRepository.cashRefunded(full),
+        due: 0,
         notes: `Sales Return against ${full.saleInvoiceNumber || full.saleId || 'Sale'}.${full.reason ? ` Reason: ${full.reason}` : ''}`,
       };
       setPrintData(receipt);

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { holidayRepository } from '../../../core/repositories/HolidayRepository';
 import { Holiday } from '../../../types/models';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const HOLIDAYS_QUERY_KEY = ['hrm_holidays'];
 
@@ -21,7 +22,7 @@ export const useAddHoliday = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (data: Partial<Holiday>) => {
-      const dateStr = data.date || new Date().toISOString().split('T')[0];
+      const dateStr = data.date || getLocalDateString();
       const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
       const dayOfWeek = days[new Date(dateStr).getDay()] || 'Monday';
 

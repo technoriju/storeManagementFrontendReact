@@ -30,6 +30,7 @@ import {
   useDeleteMoneyTransfer,
 } from '../api/useMoneyTransfers';
 import { useBankAccounts } from '../api/useBankAccounts';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const MoneyTransferListScreen = () => {
   const theme = useTheme();
@@ -67,7 +68,7 @@ export const MoneyTransferListScreen = () => {
 
   // KPI calculations
   const kpis = useMemo(() => {
-    const thisMonthStr = new Date().toISOString().slice(0, 7);
+    const thisMonthStr = getLocalDateString().slice(0, 7);
     let total = 0;
     let thisMonth = 0;
 
@@ -108,7 +109,7 @@ export const MoneyTransferListScreen = () => {
     setFromAccountId(accounts[0]?.id || null);
     setToAccountId(accounts[1]?.id || null);
     setAmount('');
-    setTransferDate(new Date().toISOString().slice(0, 10));
+    setTransferDate(getLocalDateString());
     setReference('');
     setDescription('');
     setFormError('');
@@ -140,7 +141,7 @@ export const MoneyTransferListScreen = () => {
         fromAccountName: fromAcc?.accountName || `Account #${fromAccountId}`,
         toAccountName: toAcc?.accountName || `Account #${toAccountId}`,
         amount: numAmount,
-        transferDate: transferDate || new Date().toISOString().slice(0, 10),
+        transferDate: transferDate || getLocalDateString(),
         reference: reference.trim() || undefined,
         description: description.trim() || undefined,
       });
