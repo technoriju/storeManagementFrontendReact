@@ -60,7 +60,7 @@ export const LocationsScreen = () => {
   return (
     <SettingsPage
       title="Branches & Warehouses"
-      description="All branches share the same customers, GSTIN and bill numbers. Stock is counted for each warehouse."
+      description="All branches share the same customers and GSTIN. Every device counts its own bill numbers. Stock is counted for each warehouse."
     >
       {can('warehouses:manage') && (
         <SettingsCard

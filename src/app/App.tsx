@@ -47,6 +47,7 @@ const SETTINGS_TABS = [
   'branches',
   'warehouses',
   'payment_accounts',
+  'financial_year',
   'shortcuts',
 ];
 
@@ -206,7 +207,10 @@ const AuthenticatedApp = () => {
       });
       setLoadingPermissions(false);
     };
-    loadPerms().then(() => syncEngine.pullServerChanges());
+    loadPerms().then(() => {
+      void registerDevice();
+      return syncEngine.pullServerChanges();
+    });
   }, []);
 
   if (loadingPermissions) {
@@ -426,6 +430,7 @@ const AuthenticatedApp = () => {
 };
 
 import { syncEngine } from '../core/sync/SyncEngine';
+import { registerDevice } from '../core/device/billSeries';
 import { initSettingsFromDb } from '../features/settings/store/invoiceSettings.store';
 import { PWAInstallBanner } from '../shared/components/PWAInstallBanner';
 

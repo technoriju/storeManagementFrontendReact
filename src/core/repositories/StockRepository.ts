@@ -165,7 +165,7 @@ class StockRepository {
         const lowStockThreshold = Number(row.lowStockThreshold || 10);
         const purchasePrice = Number(row.purchasePrice ?? row.cost ?? 0);
         const retailPrice = Number(row.retailPrice ?? row.price ?? 0);
-        const stockValue = Number((currentStock * purchasePrice).toFixed(2));
+        const stockValue = Number((currentStock * Number(row.averageCost ?? purchasePrice)).toFixed(2));
 
         let status: 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' = 'IN_STOCK';
         if (currentStock <= 0) {

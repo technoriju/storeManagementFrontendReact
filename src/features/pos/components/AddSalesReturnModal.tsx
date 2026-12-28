@@ -35,7 +35,7 @@ import { saleRepository } from '../../../core/repositories/SaleRepository';
 import { saleReturnRepository } from '../../../core/repositories/SaleReturnRepository';
 import { returnableLines, returnLineTotal } from '../../../shared/utils/returnLines';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from './ReceiptPrintPreviewModal';
-import { generateBillNumber } from '../../../shared/utils/documentNumber';
+import { useBillNumber } from '../../../core/device/useBillNumber';
 
 export interface ReturnItemRow {
   productId: number;
@@ -84,7 +84,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
   const [isLoadingInvoice, setIsLoadingInvoice] = useState<boolean>(false);
 
   const [date, setDate] = useState<string>(() => getLocalDateString());
-  const [returnNumber, setReturnNumber] = useState<string>(() => generateBillNumber('SR'));
+  const { number: returnNumber, setNumber: setReturnNumber, reset: offerNextNumber, take: takeNumber } = useBillNumber('SR', date, visible);
   const [reason, setReason] = useState<string>('');
   // Money handed back right now; the rest of the return stays as credit
   const [refundAmount, setRefundAmount] = useState<string>('');
@@ -132,7 +132,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
   useEffect(() => {
     if (visible) {
       setDate(getLocalDateString());
-      setReturnNumber(generateBillNumber('SR'));
+      offerNextNumber();
       setErrorMessage(null);
       setRefundAmount('');
       setItems([]);
@@ -442,11 +442,12 @@ export const AddSalesReturnModal: React.FC<Props> = ({
       const discountTotal = validReturnItems.reduce((acc, i) => acc + (parseFloat(String(i.quantity)) * i.unitDiscount), 0);
       const taxTotal = validReturnItems.reduce((acc, i) => acc + (parseFloat(String(i.quantity)) * i.unitTax), 0);
 
+      const docNumber = await takeNumber();
       await createSaleReturnMutation.mutateAsync({
         saleReturn: {
           saleId: Number(saleId),
-          returnNumber: returnNumber || generateBillNumber('SR'),
-          reference: returnNumber,
+          returnNumber: docNumber,
+          reference: docNumber,
           customerId: customerId ? Number(customerId) : (selectedSale?.customerId || undefined),
           customerName: selectedSale?.customerName || selectedCustomer?.name || 'Walk-in Customer',
           date: date || getLocalDateString(),
@@ -479,8 +480,8 @@ export const AddSalesReturnModal: React.FC<Props> = ({
 
       // Prepare receipt data for thermal / PDF / share
       const receiptPayload: ReceiptPrintData = {
-        invoiceNumber: returnNumber,
-        reference: selectedSale?.invoiceNumber ? `Invoice: ${selectedSale.invoiceNumber}` : returnNumber,
+        invoiceNumber: docNumber,
+        reference: selectedSale?.invoiceNumber ? `Invoice: ${selectedSale.invoiceNumber}` : docNumber,
         date: date || getLocalDateString(),
         customerName: selectedSale?.customerName || selectedCustomer?.name || 'Walk-in Customer',
         customerPhone: (selectedSale as any)?.customerPhone || selectedCustomer?.phone || '',
@@ -515,7 +516,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
 
       Alert.alert(
         'Return Processed',
-        `Sales return ${returnNumber} created successfully. Products restocked to inventory and sale balance adjusted.`
+        `Sales return ${docNumber} created successfully. Products restocked to inventory and sale balance adjusted.`
       );
     } catch (err: any) {
       console.error('Failed to submit sales return:', err);
@@ -571,7 +572,7 @@ export const AddSalesReturnModal: React.FC<Props> = ({
                             color: theme.colors.text,
                           },
                         ]}
-                        placeholder="e.g. SL-464480 or SL-730267"
+                        placeholder="e.g. S1/26-27/00001"
                         placeholderTextColor={theme.colors.textSecondary}
                         value={invoiceSearchInput}
                         onChangeText={setInvoiceSearchInput}

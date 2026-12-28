@@ -1,9 +1,10 @@
 import { db } from '../../../core/database/db';
+import { financialYearDates, financialYearLabel } from '../../../shared/utils/financialYear';
 
 /**
  * Profit & Loss and Annual Report from the records of this device, with the rules of the server
  * (reports.service.ts, profitRows / getProfitReport / getAnnualReport). The cost of a sold line comes
- * from the server; a bill that was not sent yet uses today's purchase price and counts as estimated.
+ * from the server; a bill that was not sent yet uses today's average cost and counts as estimated.
  */
 
 const rowsOf = (res: any): any[] => (Array.isArray(res?.rows) ? res.rows : res?.rows?._array || []);
@@ -27,7 +28,7 @@ async function profitRows(from: string, to: string) {
   const [sales, items, returns, returnItems] = await Promise.all([
     query(`SELECT id, ${DAY} as day, total, COALESCE(gst, 0) + COALESCE(orderTax, 0) as tax FROM sales WHERE ${POSTED} AND ${DAY} BETWEEN ? AND ?`, [from, to]),
     query(
-      `SELECT i.*, COALESCE(p.purchasePrice, p.cost) as todaysCost FROM sale_items i LEFT JOIN products p ON p.id = i.productId WHERE i.saleId IN (${inPeriod})`,
+      `SELECT i.*, COALESCE(p.averageCost, p.purchasePrice, p.cost) as todaysCost FROM sale_items i LEFT JOIN products p ON p.id = i.productId WHERE i.saleId IN (${inPeriod})`,
       [from, to],
     ),
     query(`SELECT id, saleId, totalAmount, taxTotal FROM sale_returns WHERE saleId IN (${inPeriod})`, [from, to]),
@@ -106,11 +107,12 @@ export async function offlineProfitSummary(startDate?: string, endDate?: string)
   };
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
 
+/** One financial year: 2026 is April 2026 to March 2027. */
 export async function offlineAnnualReport(year: number) {
-  const from = `${year}-01-01`;
-  const to = `${year}-12-31`;
+  const { startDate: from, endDate: to } = financialYearDates(year);
+  const before = financialYearDates(year - 1);
   const monthly = (table: string, column: string, where: string, day: string) =>
     query(`SELECT SUBSTR(${day}, 6, 2) as m, SUM(${column}) as v FROM ${table} WHERE ${where} AND ${day} BETWEEN ? AND ? GROUP BY m`, [from, to]);
   const [{ rows, estimatedLines }, purchases, purchaseReturns, expenses, incomes, lastYear] = await Promise.all([
@@ -125,10 +127,10 @@ export async function offlineAnnualReport(year: number) {
     ),
     monthly('expenses', 'amount', 'deletedAt IS NULL', 'SUBSTR(date, 1, 10)'),
     monthly('incomes', 'amount', 'deletedAt IS NULL', 'SUBSTR(date, 1, 10)'),
-    query(`SELECT COALESCE(SUM(total), 0) as v FROM sales WHERE ${POSTED} AND ${DAY} BETWEEN ? AND ?`, [`${year - 1}-01-01`, `${year - 1}-12-31`]),
+    query(`SELECT COALESCE(SUM(total), 0) as v FROM sales WHERE ${POSTED} AND ${DAY} BETWEEN ? AND ?`, [before.startDate, before.endDate]),
   ]);
   const months = MONTHS.map((name, idx) => {
-    const m = String(idx + 1).padStart(2, '0');
+    const m = String(((idx + 3) % 12) + 1).padStart(2, '0');
     const of = (list: any[]) => r2(Number(list.find((x) => x.m === m)?.v || 0));
     const sold = rows.filter((r) => r.day.slice(5, 7) === m);
     const sales = r2(sold.reduce((a, r) => a + r.total, 0));
@@ -136,7 +138,7 @@ export async function offlineAnnualReport(year: number) {
     const grossProfit = r2(sold.reduce((a, r) => a + r.grossProfit, 0));
     const netProfit = r2(grossProfit + of(incomes) - of(expenses));
     return {
-      month: `${name} ${year}`,
+      month: `${name} ${idx < 9 ? year : year + 1}`,
       sales,
       salesReturned,
       purchases: of(purchases),
@@ -151,10 +153,11 @@ export async function offlineAnnualReport(year: number) {
     };
   });
   const add = (key: 'sales' | 'salesReturned' | 'purchases' | 'purchasesReturned' | 'expenses' | 'netProfit' | 'orders') => r2(months.reduce((a, m) => a + m[key], 0));
-  const before = Number(lastYear[0]?.v || 0);
+  const salesBefore = Number(lastYear[0]?.v || 0);
   return {
     summary: {
       year,
+      yearLabel: financialYearLabel(year),
       totalTurnover: add('sales'),
       totalSalesReturned: add('salesReturned'),
       totalPurchases: add('purchases'),
@@ -163,7 +166,7 @@ export async function offlineAnnualReport(year: number) {
       totalNetProfit: add('netProfit'),
       totalOrders: add('orders'),
       avgNetMargin: percent(add('netProfit'), add('sales') - add('salesReturned'), 1),
-      growthRate: percent(add('sales') - before, before, 1),
+      growthRate: percent(add('sales') - salesBefore, salesBefore, 1),
       estimatedCostLines: estimatedLines,
     },
     months,

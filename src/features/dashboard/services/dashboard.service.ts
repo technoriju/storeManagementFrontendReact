@@ -177,7 +177,7 @@ export class DashboardService {
 
       db.execute(`
         SELECT 
-          SUM(stockQuantity * cost) as totalValue,
+          SUM(stockQuantity * COALESCE(averageCost, cost)) as totalValue,
           COUNT(*) as count,
           SUM(CASE WHEN lowStockThreshold IS NOT NULL AND stockQuantity <= lowStockThreshold THEN 1 ELSE 0 END) as lowCount
         FROM products

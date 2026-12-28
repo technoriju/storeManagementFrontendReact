@@ -23,15 +23,15 @@ export class ProductRepository extends BaseRepository<Product> {
   }
 
   protected getInsertColumns(): string {
-    return 'id, name, sku, barcode, hsn, gst, description, price, cost, purchasePrice, wholesalePrice, retailPrice, mrp, categoryId, subCategoryId, brandId, categoryName, brandName, unitId, subunitId, conversionRate, openingStock, stockQuantity, lowStockThreshold, createdAt, updatedAt, syncStatus, isPriceInclusive';
+    return 'id, name, sku, barcode, hsn, gst, description, price, cost, purchasePrice, wholesalePrice, retailPrice, mrp, categoryId, subCategoryId, brandId, categoryName, brandName, unitId, subunitId, conversionRate, openingStock, stockQuantity, lowStockThreshold, createdAt, updatedAt, syncStatus, isPriceInclusive, averageCost';
   }
 
   protected getInsertPlaceholders(): string {
-    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
   }
 
   protected getUpdateSet(): string {
-    return 'name = ?, sku = ?, barcode = ?, hsn = ?, gst = ?, description = ?, price = ?, cost = ?, purchasePrice = ?, wholesalePrice = ?, retailPrice = ?, mrp = ?, categoryId = ?, subCategoryId = ?, brandId = ?, categoryName = ?, brandName = ?, unitId = ?, subunitId = ?, conversionRate = ?, openingStock = ?, stockQuantity = ?, lowStockThreshold = ?, createdAt = ?, updatedAt = ?, syncStatus = ?, isPriceInclusive = ?';
+    return 'name = ?, sku = ?, barcode = ?, hsn = ?, gst = ?, description = ?, price = ?, cost = ?, purchasePrice = ?, wholesalePrice = ?, retailPrice = ?, mrp = ?, categoryId = ?, subCategoryId = ?, brandId = ?, categoryName = ?, brandName = ?, unitId = ?, subunitId = ?, conversionRate = ?, openingStock = ?, stockQuantity = ?, lowStockThreshold = ?, createdAt = ?, updatedAt = ?, syncStatus = ?, isPriceInclusive = ?, averageCost = ?';
   }
 
   protected toRow(entity: Product): any[] {
@@ -63,7 +63,8 @@ export class ProductRepository extends BaseRepository<Product> {
       entity.createdAt,
       entity.updatedAt,
       entity.syncStatus || 'synced',
-      entity.isPriceInclusive ? 1 : 0
+      entity.isPriceInclusive ? 1 : 0,
+      entity.averageCost ?? null,
     ];
   }
 
@@ -80,6 +81,7 @@ export class ProductRepository extends BaseRepository<Product> {
       price: row.price,
       cost: row.cost,
       purchasePrice: row.purchasePrice !== null && row.purchasePrice !== undefined ? Number(row.purchasePrice) : Number(row.cost ?? 0),
+      averageCost: row.averageCost ?? undefined,
       wholesalePrice: row.wholesalePrice !== null && row.wholesalePrice !== undefined ? Number(row.wholesalePrice) : 0,
       retailPrice: row.retailPrice !== null && row.retailPrice !== undefined ? Number(row.retailPrice) : Number(row.price ?? 0),
       mrp: row.mrp,
@@ -285,6 +287,7 @@ export class ProductRepository extends BaseRepository<Product> {
         price: retailPrice,
         cost: purchasePrice,
         purchasePrice,
+        averageCost: item.averageCost !== undefined && item.averageCost !== null ? Number(item.averageCost) : undefined,
         wholesalePrice,
         retailPrice,
         categoryId: item.categoryId ? Number(item.categoryId) : undefined,

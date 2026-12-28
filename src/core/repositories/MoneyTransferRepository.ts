@@ -5,6 +5,7 @@ import { API_ENDPOINTS } from '../api/api-urls';
 import { db } from '../database/db';
 import { outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
 import { getLocalDateString } from '../../shared/utils/dateUtils';
+import { assertYearOpen } from './yearLock';
 
 export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
   protected tableName = 'money_transfers';
@@ -21,6 +22,7 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
   }
 
   async insert(entity: MoneyTransfer, shouldSync = true): Promise<void> {
+    if (shouldSync) await assertYearOpen(entity.transferDate);
     const localEntity: MoneyTransfer = { ...entity, syncStatus: shouldSync ? 'pending_insert' : 'synced' };
     await super.insert(localEntity, false);
 
@@ -57,6 +59,7 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
   async delete(itemOrId: number | MoneyTransfer, shouldSync = true): Promise<void> {
     const id = typeof itemOrId === 'number' ? itemOrId : itemOrId.id;
     const entity = typeof itemOrId === 'number' ? await this.getById(id) : itemOrId;
+    if (shouldSync) await assertYearOpen(entity?.transferDate);
     const syncEntity = entity || ({ id, backendId: id } as MoneyTransfer);
 
     // Reverse local balances if entity found

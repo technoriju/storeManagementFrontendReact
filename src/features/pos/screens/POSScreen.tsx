@@ -26,7 +26,7 @@ import { getProductPriceByType } from '../utils/priceUtils';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
 import { discountError } from '../../../shared/utils/discountCheck';
 import { contactError } from '../../../shared/utils/contactCheck';
-import { generateBillNumber } from '../../../shared/utils/documentNumber';
+import { takeBillNumber } from '../../../core/device/billSeries';
 import { useAuthStore } from '../../../core/auth/auth.store';
 import { usePermissions } from '../../../core/auth/usePermissions';
 import { describeShortages, findOversold, OVERSELL_PERMISSION } from '../utils/oversell';
@@ -248,7 +248,6 @@ export const POSScreen = () => {
 
     try {
       setIsSubmitting(true);
-      const invNum = generateBillNumber('PS');
       const sub = getSubtotal();
       const disc = Number((getTotalDiscount() + discountOnBill).toFixed(2));
       const gTax = getTotalGST();
@@ -304,6 +303,7 @@ export const POSScreen = () => {
       const billPaid = Number((gTotal - leftDue).toFixed(2));
       const billStatus: 'Paid' | 'Partial' | 'Unpaid' = leftDue < 0.005 ? 'Paid' : billPaid > 0 ? 'Partial' : 'Unpaid';
 
+      const invNum = await takeBillNumber('S', getLocalDateString());
       const savedSale = await createSaleMutation.mutateAsync({
         sale: {
           invoiceNumber: invNum,

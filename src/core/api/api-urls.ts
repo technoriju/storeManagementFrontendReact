@@ -25,6 +25,7 @@ export const API_ENDPOINTS = {
   SETTINGS: {
     BASE: '/settings',
     BY_KEY: (key: string) => `/settings/${key}`,
+    YEAR_LOCK: '/settings/year-lock',
   },
   SUBCATEGORIES: {
     BASE: '/subcategories',
@@ -98,6 +99,9 @@ export const API_ENDPOINTS = {
   WAREHOUSES: {
     BASE: '/warehouses',
     BY_ID: (id: string | number) => `/warehouses/${id}`,
+  },
+  DEVICES: {
+    REGISTER: '/devices/register',
   },
   STOCK_TRANSFERS: {
     BASE: '/stock-transfers',

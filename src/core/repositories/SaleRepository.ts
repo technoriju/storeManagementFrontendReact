@@ -21,7 +21,9 @@ import {
   setPartyBalanceFromServer,
 } from './partyLedger';
 import { changeWarehouseStock, warehouseRef } from './warehouseStock';
+import { idOnServer } from './idOnServer';
 import { isInterStateBill } from './interState';
+import { assertYearOpen } from './yearLock';
 
 /**
  * Cost of a sold line for the profit reports of this device: the cost the server stored with the sale.
@@ -952,7 +954,9 @@ export class SaleRepository extends BaseRepository<Sale> {
 
   public async fetchByIdFromApi(id: number | string): Promise<Sale | null> {
     try {
-      const response = await apiClient.get<any>(API_ENDPOINTS.SALES.BY_ID(encodeURIComponent(String(id))));
+      const serverId = await idOnServer(API_ENDPOINTS.SALES.BASE, id);
+      if (!serverId) return null;
+      const response = await apiClient.get<any>(API_ENDPOINTS.SALES.BY_ID(serverId));
       const raw = response.data?.data || response.data;
       if (!raw || !raw.id) {
         if (/^\d+$/.test(String(id))) return await this.getById(Number(id));
@@ -1022,6 +1026,7 @@ export class SaleRepository extends BaseRepository<Sale> {
     saleData: Omit<Sale, 'id' | 'createdAt' | 'updatedAt' | 'syncStatus'>,
     items: Array<Omit<SaleItem, 'id' | 'saleId' | 'createdAt' | 'updatedAt' | 'syncStatus'>>
   ): Promise<Sale> {
+    await assertYearOpen(saleData.date);
     const now = new Date().toISOString();
     const saleId = nextLocalId();
 
@@ -1212,6 +1217,7 @@ export class SaleRepository extends BaseRepository<Sale> {
           String(s.id) === String(saleId) ||
           (saleData.invoiceNumber && s.invoiceNumber === saleData.invoiceNumber)
       );
+    await assertYearOpen(isPosted(existingSale?.status) ? existingSale?.date : null, saleData.date);
 
     let oldItems = await this.getItemsForSale(saleId);
     if ((!oldItems || oldItems.length === 0) && existingSale?.items && existingSale.items.length > 0) {

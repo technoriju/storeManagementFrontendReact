@@ -209,6 +209,7 @@ export const menuSections: MenuSection[] = [
           { id: 'business', label: 'Business Profile', permission: 'settings:general' },
           { id: 'warehouses', label: 'Branches & Warehouses', permission: 'warehouses:manage' },
           { id: 'payment_accounts', label: 'Payment Accounts', permission: 'settings:general' },
+          { id: 'financial_year', label: 'Financial Year', permission: '*' },
           { id: 'shortcuts', label: 'Shortcuts', permission: 'settings:general' },
         ]
       }

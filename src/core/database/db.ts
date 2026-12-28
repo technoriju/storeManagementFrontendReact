@@ -1031,6 +1031,10 @@ export const initializeDatabase = () => {
       'ALTER TABLE suppliers ADD COLUMN gstin TEXT',
       'ALTER TABLE bank_accounts ADD COLUMN linkStartAt TEXT',
       'ALTER TABLE bank_accounts ADD COLUMN linkStartBalance REAL',
+      'ALTER TABLE payments ADD COLUMN purchaseId INTEGER',
+      'ALTER TABLE customers ADD COLUMN openingBalance REAL DEFAULT 0',
+      'ALTER TABLE suppliers ADD COLUMN openingBalance REAL DEFAULT 0',
+      'ALTER TABLE products ADD COLUMN averageCost REAL',
     ]) {
       // Fails when the column is already there
       db.execute(statement).catch(() => undefined);

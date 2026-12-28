@@ -9,6 +9,7 @@ import { getLocalDateString } from '../../shared/utils/dateUtils';
 import { Returned, NOTHING_RETURNED, returnLineUnit, sumReturned } from '../../shared/utils/returnLines';
 import { billState, changePartyBalance } from './partyLedger';
 import { changeWarehouseStock, warehouseOfBill } from './warehouseStock';
+import { assertYearOpen } from './yearLock';
 
 export class SaleReturnRepository extends BaseRepository<SaleReturn> {
   protected tableName = 'sale_returns';
@@ -571,6 +572,7 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
     returnData: Omit<SaleReturn, 'id' | 'createdAt' | 'updatedAt' | 'syncStatus'>,
     items: Array<Omit<SaleReturnItem, 'id' | 'saleReturnId' | 'createdAt' | 'updatedAt' | 'syncStatus'>>
   ): Promise<SaleReturn> {
+    await assertYearOpen(returnData.date);
     const now = new Date().toISOString();
     const returnId = nextLocalId();
 
@@ -697,6 +699,7 @@ export class SaleReturnRepository extends BaseRepository<SaleReturn> {
   public override async delete(id: number, shouldSync = true): Promise<void> {
     const existing = shouldSync ? await this.getById(id) : null;
     if (existing) {
+      await assertYearOpen(existing.date);
       await this.revertLocally(existing);
     }
     await db.execute('DELETE FROM sale_return_items WHERE saleReturnId = ?', [id]);

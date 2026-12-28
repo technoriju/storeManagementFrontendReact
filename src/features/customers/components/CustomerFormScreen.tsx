@@ -9,6 +9,9 @@ import { Customer } from '../../../types/models';
 import { gstStateCode } from '../../settings/store/invoiceSettings.store';
 import { contactError } from '../../../shared/utils/contactCheck';
 import { useOnce } from '../../../shared/hooks/useOnce';
+import { NO_OPENING, OpeningBalanceField, openingFrom, openingValue } from '../../../shared/components/forms/OpeningBalanceField';
+import { usePermissions } from '../../../core/auth/usePermissions';
+import { assertYearOpen } from '../../../core/repositories/yearLock';
 import { X } from 'lucide-react-native';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 
@@ -35,6 +38,8 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
   const [savedGstin, setSavedGstin] = useState('');
   const [savedContact, setSavedContact] = useState({ phone: '', email: '' });
   const [isActive, setIsActive] = useState(true);
+  const [opening, setOpening] = useState(NO_OPENING);
+  const { can } = usePermissions();
 
   const resetForm = () => {
     setFirstName('');
@@ -50,6 +55,7 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
     setSavedGstin('');
     setSavedContact({ phone: '', email: '' });
     setIsActive(true);
+    setOpening(NO_OPENING);
   };
 
   useEffect(() => {
@@ -73,6 +79,7 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
         setGstin(customer.gstin || '');
         setSavedGstin(customer.gstin || '');
         setSavedContact({ phone: customer.phone || '', email: customer.email || '' });
+        setOpening(openingFrom(customer.openingBalance));
         setIsActive(customer.status ? customer.status.toUpperCase() === 'ACTIVE' : true);
       }
     } catch (e) {
@@ -114,12 +121,19 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
     const customerStatus = isActive ? 'ACTIVE' : 'INACTIVE';
 
     try {
+      const openingBalance = openingValue(opening);
       const now = new Date().toISOString();
       if (customerId) {
         const existing = await customerRepository.getById(Number(customerId));
         if (existing) {
+          const openingChange = openingBalance - (existing.openingBalance || 0);
+          // It is part of the balance of the year in which the customer was added
+          if (openingChange) await assertYearOpen(existing.createdAt);
           const updated: Customer = {
             ...existing,
+            openingBalance,
+            openingChanged: openingChange !== 0,
+            outstandingBalance: Number(((existing.outstandingBalance || 0) + openingChange).toFixed(2)),
             name: fullName,
             email: email.trim(),
             phone: phone.trim(),
@@ -141,6 +155,9 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
           address: fullAddress,
           gstin: gstin.trim().toUpperCase(),
           status: customerStatus,
+          openingBalance,
+          openingChanged: openingBalance !== 0,
+          outstandingBalance: openingBalance,
           createdAt: now,
           updatedAt: now,
           syncStatus: 'pending_insert'
@@ -223,6 +240,17 @@ export const CustomerFormScreen: React.FC<CustomerFormScreenProps> = ({ customer
               <Text style={styles.label}>GSTIN</Text>
               <TextInput style={styles.input} value={gstin} onChangeText={setGstin} autoCapitalize="characters" />
             </View>
+
+            {can('customers:adjust_balance') && (
+              <OpeningBalanceField
+                value={opening}
+                onChange={setOpening}
+                dueLabel="Customer owes us"
+                advanceLabel="We owe the customer (advance)"
+                labelStyle={styles.label}
+                inputStyle={styles.input}
+              />
+            )}
 
             {/* Status Toggle */}
             <View style={styles.statusRow}>

@@ -1,6 +1,7 @@
 import { db } from '../../../core/database/db';
 import { apiClient } from '../../../core/api/api-client';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { financialYearOf } from '../../../shared/utils/financialYear';
 import { offlineAnnualReport, offlineProfitSummary } from './offlineProfit';
 
 export interface ReportFilters {
@@ -432,9 +433,9 @@ export class ReportsService {
           COALESCE(u.shortName, u.name, 'Unit') as baseUnit,
           p.conversionRate,
           COALESCE(su.name, 'Pcs') as subUnit,
-          COALESCE(p.cost, 0) as cost,
+          COALESCE(p.averageCost, p.cost, 0) as cost,
           COALESCE(p.price, 0) as price,
-          ROUND(p.stockQuantity * COALESCE(p.cost, 0), 2) as stockValuation,
+          ROUND(p.stockQuantity * COALESCE(p.averageCost, p.cost, 0), 2) as stockValuation,
           CASE 
             WHEN p.stockQuantity <= 0 THEN 'OUT_OF_STOCK'
             WHEN p.stockQuantity <= COALESCE(p.lowStockThreshold, 5) THEN 'LOW_STOCK'
@@ -1239,7 +1240,7 @@ export class ReportsService {
         const apiRes = await apiClient.get('/reports/annual', { params: filters });
         return apiRes.data?.data || apiRes.data;
       },
-      () => offlineAnnualReport(filters.year || new Date().getFullYear()),
+      () => offlineAnnualReport(filters.year || financialYearOf()),
     );
   }
 
@@ -1377,6 +1378,8 @@ export class ReportsService {
             gstin: found.gstin || '',
             customerCode: found.customerCode || `CU-${String(custIdStr).padStart(3, '0')}`,
             outstandingBalance: Number(found.outstandingBalance || 0),
+            openingBalance: Number(found.openingBalance || 0),
+            createdAt: found.createdAt,
           };
         }
       } catch {}
@@ -1393,6 +1396,8 @@ export class ReportsService {
               gstin: cData.gstin || '',
               customerCode: cData.customerCode || `CU-${String(custIdStr).padStart(3, '0')}`,
               outstandingBalance: Number(cData.outstandingBalance || 0),
+              openingBalance: Number(cData.openingBalance || 0),
+              createdAt: cData.createdAt,
             };
           }
         } catch {}
@@ -1488,7 +1493,7 @@ export class ReportsService {
 
     try {
       const custRes = await db.execute(`
-        SELECT id, name, phone, email, address, taxId as gstin, COALESCE(outstandingBalance, 0) as outstandingBalance,
+        SELECT id, name, phone, email, address, taxId as gstin, COALESCE(outstandingBalance, 0) as outstandingBalance, openingBalance, createdAt,
           ${this.returnedTotal('customer', 'x', filters)}
         FROM customers x WHERE id = '${custIdStr}' OR backendId = '${custIdStr}'
       `);
@@ -1636,6 +1641,8 @@ export class ReportsService {
             contactName: found.contactName || '',
             supplierCode: found.supplierCode || `SU-${String(suppIdStr).padStart(3, '0')}`,
             outstandingBalance: Number(found.outstandingBalance || 0),
+            openingBalance: Number(found.openingBalance || 0),
+            createdAt: found.createdAt,
           };
         }
       } catch {}
@@ -1652,6 +1659,8 @@ export class ReportsService {
               contactName: sData.contactName || '',
               supplierCode: sData.supplierCode || `SU-${String(suppIdStr).padStart(3, '0')}`,
               outstandingBalance: Number(sData.outstandingBalance || 0),
+              openingBalance: Number(sData.openingBalance || 0),
+              createdAt: sData.createdAt,
             };
           }
         } catch {}
@@ -1747,7 +1756,7 @@ export class ReportsService {
 
     try {
       const suppRes = await db.execute(`
-        SELECT id, name, phone, email, address, contactName, COALESCE(outstandingBalance, 0) as outstandingBalance,
+        SELECT id, name, phone, email, address, contactName, COALESCE(outstandingBalance, 0) as outstandingBalance, openingBalance, createdAt,
           ${this.returnedTotal('supplier', 'x', filters)}
         FROM suppliers x WHERE id = '${suppIdStr}' OR backendId = '${suppIdStr}'
       `);

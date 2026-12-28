@@ -28,6 +28,8 @@ const normalizePaginatedSale = (s: any): Sale => {
 
   return {
     ...s,
+    // The day of the bill, not the day it was typed in
+    date: s.date || s.saleDate,
     customerName: s.customer?.name || s.customerName || 'Walk-in Customer',
     customerPhone: (s as any).customer?.phone || (s as any).customerPhone || '',
     customerAddress: (s as any).customer?.address || (s as any).customerAddress || '',

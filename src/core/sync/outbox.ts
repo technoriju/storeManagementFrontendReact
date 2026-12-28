@@ -90,7 +90,13 @@ const REFERENCES: Record<string, { fields: string[]; columns: Array<[table: stri
   quotations: { fields: ['quotationId'], columns: [] },
   purchase_orders: { fields: ['purchaseOrderId'], columns: [] },
   sales: { fields: [], columns: [['quotations', 'saleId']] },
-  purchases: { fields: [], columns: [['purchase_orders', 'purchaseId']] },
+  purchases: {
+    fields: [],
+    columns: [
+      ['purchase_orders', 'purchaseId'],
+      ['payments', 'purchaseId'],
+    ],
+  },
 };
 
 /** Never sent, or refused. After a lost answer the server can have the record all the same. */

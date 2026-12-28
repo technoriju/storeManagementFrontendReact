@@ -8,6 +8,9 @@ import { OutboxItem, outboxRepo } from '../sync/outbox';
 export const SHARED_SETTINGS = ['business_profile', 'invoice_settings', 'gst_settings', 'payment_accounts'] as const;
 export type SharedSettingKey = (typeof SHARED_SETTINGS)[number];
 
+/** Closed financial years. Only the owner changes it, on the server; the devices just read it. */
+export const YEAR_LOCK_KEY = 'year_lock';
+
 /** The sync queue wants a number per record */
 const idOfKey = (key: string) => SHARED_SETTINGS.indexOf(key as SharedSettingKey) + 1;
 
@@ -81,6 +84,7 @@ export class SettingRepository {
     const list: any[] = response.data?.data || response.data || [];
     const waiting = new Set((await outboxRepo.getAll()).filter((i) => i.entityType === 'settings').map((i) => i.entityId));
     for (const { key, value } of list) {
+      if (key === YEAR_LOCK_KEY && value) await this.set(key, value);
       if (!SHARED_SETTINGS.includes(key) || !value || waiting.has(idOfKey(key))) continue;
       try {
         const parsed = JSON.parse(value);

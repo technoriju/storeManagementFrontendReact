@@ -4,15 +4,16 @@ import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
 import { isSurelyUnsent, outboxRepo, tombstoneRepo } from '../sync/outbox';
 import { isLocalId } from '../../shared/utils/localId';
+import { assertYearOpen } from './yearLock';
 import { PartyKind, changePartyBalance, payOpenBills, paymentImpact } from './partyLedger';
 
 const config: CrudConfig<Payment> = {
   tableName: 'payments',
   entityType: 'payments',
   endpoint: endpointFor('PAYMENTS'),
-  columns: 'id, backendId, amount, method, type, reference, notes, customerId, supplierId, paidAt, createdAt, updatedAt, syncStatus',
-  placeholders: '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?',
-  updateSet: 'backendId = ?, amount = ?, method = ?, type = ?, reference = ?, notes = ?, customerId = ?, supplierId = ?, paidAt = ?, createdAt = ?, updatedAt = ?, syncStatus = ?',
+  columns: 'id, backendId, amount, method, type, reference, notes, customerId, supplierId, purchaseId, paidAt, createdAt, updatedAt, syncStatus',
+  placeholders: '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?',
+  updateSet: 'backendId = ?, amount = ?, method = ?, type = ?, reference = ?, notes = ?, customerId = ?, supplierId = ?, purchaseId = ?, paidAt = ?, createdAt = ?, updatedAt = ?, syncStatus = ?',
   toRow: (e) => [
     e.id,
     e.backendId || null,
@@ -23,6 +24,7 @@ const config: CrudConfig<Payment> = {
     e.notes || null,
     e.customerId || null,
     e.supplierId || null,
+    e.purchaseId || null,
     e.paidAt || null,
     e.createdAt || now(),
     e.updatedAt || now(),
@@ -38,6 +40,7 @@ const config: CrudConfig<Payment> = {
     notes: r.notes || undefined,
     customerId: r.customerId || undefined,
     supplierId: r.supplierId || undefined,
+    purchaseId: r.purchaseId || undefined,
     paidAt: r.paidAt || undefined,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
@@ -53,6 +56,7 @@ const config: CrudConfig<Payment> = {
     notes: r.notes || undefined,
     customerId: r.customerId ? Number(r.customerId) : undefined,
     supplierId: r.supplierId ? Number(r.supplierId) : undefined,
+    purchaseId: r.purchaseId ? Number(r.purchaseId) : undefined,
     paidAt: r.paymentDate || undefined,
     createdAt: r.createdAt || r.paymentDate || now(),
     updatedAt: r.updatedAt || now(),
@@ -101,6 +105,7 @@ export class PaymentRepository extends OfflineCrudRepository<Payment> {
     if (!shouldSync) return super.update(entity, false);
     const stored = await this.getById(entity.id);
     if (!stored) throw new Error('This list is out of date. Refresh it and try again.');
+    await assertYearOpen(stored.paidAt || stored.createdAt);
     const create = await outboxRepo.getCreate(config.entityType, entity.id);
     if (create && !isSurelyUnsent(create)) {
       throw new Error('This payment is still being sent to the server. Change it after it is synced.');
@@ -126,7 +131,10 @@ export class PaymentRepository extends OfflineCrudRepository<Payment> {
     if (shouldSync) {
       const id = typeof entityOrId === 'object' ? entityOrId.id : Number(entityOrId);
       const stored = await this.getById(Number(id));
-      if (stored) await this.applyToLedger(stored, -1);
+      if (stored) {
+        await assertYearOpen(stored.paidAt || stored.createdAt);
+        await this.applyToLedger(stored, -1);
+      }
     }
     await super.delete(entityOrId, shouldSync);
   }

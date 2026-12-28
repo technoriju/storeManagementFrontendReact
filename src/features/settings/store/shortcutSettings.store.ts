@@ -102,6 +102,7 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
   { id: 'gst', label: 'GST', category: 'Settings', description: 'GST rates, HSN and IGST' },
   { id: 'warehouses', label: 'Branches & Warehouses', category: 'Settings', description: 'Places where goods are kept' },
   { id: 'payment_accounts', label: 'Payment Accounts', category: 'Settings', description: 'Account of each payment method' },
+  { id: 'financial_year', label: 'Financial Year', category: 'Settings', description: 'Close a year or open it again' },
   { id: 'business', label: 'Business Profile', category: 'Settings', description: 'Business name, address, tax details' },
   { id: 'printers', label: 'Printers', category: 'Settings', description: 'Receipt and thermal printer settings' },
   { id: 'shortcuts', label: 'Keyboard Shortcuts', category: 'Settings', description: 'Manage module keyboard shortcut hotkeys' },

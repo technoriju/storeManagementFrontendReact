@@ -58,7 +58,7 @@ import { Product } from '../../products/types';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from './ReceiptPrintPreviewModal';
 import { PriceType, getProductPriceByType } from '../utils/priceUtils';
 import { billGst } from '../../../shared/utils/billGst';
-import { generateBillNumber } from '../../../shared/utils/documentNumber';
+import { useBillNumber } from '../../../core/device/useBillNumber';
 
 interface SaleItemRow {
   productId: number;
@@ -121,7 +121,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
   const [warehouseId, setWarehouseId] = useState<number | undefined>(undefined);
   const { rows: warehouses } = useWarehouses();
   const [date, setDate] = useState<string>(() => getLocalDateString());
-  const [reference, setReference] = useState<string>(() => generateBillNumber('SL'));
+  const { number: reference, setNumber: setReference, reset: offerNextNumber, take: takeNumber } = useBillNumber('S', date, visible);
   const [status, setStatus] = useState<'Completed' | 'Pending' | 'Ordered'>('Completed');
   const [orderTax, setOrderTax] = useState<string>('0');
   const [orderDiscount, setOrderDiscount] = useState<string>('0');
@@ -278,7 +278,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
               setWarehouseId(existingSale.warehouseId);
               loadedWarehouseRef.current = existingSale.warehouseId;
               setDate(existingSale.date && !fromQuotation ? getLocalDateString(existingSale.date) : getLocalDateString());
-              setReference(fromQuotation ? generateBillNumber('SL') : existingSale.reference || existingSale.invoiceNumber || `SL-${numericId}`);
+              if (fromQuotation) offerNextNumber();
+              else setReference(existingSale.reference || existingSale.invoiceNumber || `SL-${numericId}`);
               setStatus(fromQuotation ? 'Completed' : (existingSale.status as any) || 'Completed');
               const oldStatus = String(existingSale.status || 'Completed').toUpperCase();
               editReleasedLinesRef.current =
@@ -452,7 +453,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
         })();
       } else {
         setDate(getLocalDateString());
-        setReference(generateBillNumber('SL'));
+        offerNextNumber();
         setItems([]);
         setCustomerId('');
         setSupplierId('');
@@ -1105,7 +1106,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
         }
       }
 
-      const docNumber = reference || generateBillNumber('SL');
+      const docNumber = await takeNumber();
       const salePayload = {
         invoiceNumber: docNumber,
         reference: docNumber,
@@ -1186,8 +1187,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
         selectedCustomer;
 
       const receiptData: ReceiptPrintData = {
-        invoiceNumber: reference,
-        reference,
+        invoiceNumber: docNumber,
+        reference: docNumber,
         date,
         customerName: customerObj?.name || 'Walk-in Customer',
         customerPhone: customerObj?.phone || '',

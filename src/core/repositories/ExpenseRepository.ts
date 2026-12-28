@@ -5,6 +5,7 @@ import { API_ENDPOINTS } from '../api/api-urls';
 import { db } from '../database/db';
 import { outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
 import { getLocalDateString } from '../../shared/utils/dateUtils';
+import { assertYearOpen } from './yearLock';
 
 export class ExpenseRepository extends BaseRepository<Expense> {
   protected tableName = 'expenses';
@@ -21,6 +22,7 @@ export class ExpenseRepository extends BaseRepository<Expense> {
   }
 
   async insert(entity: Expense, shouldSync = true): Promise<void> {
+    if (shouldSync) await assertYearOpen(entity.date);
     const localEntity: Expense = { ...entity, syncStatus: shouldSync ? 'pending_insert' : 'synced' };
     await super.insert(localEntity, false);
     if (shouldSync) {
@@ -30,6 +32,7 @@ export class ExpenseRepository extends BaseRepository<Expense> {
   }
 
   async update(entity: Expense, shouldSync = true): Promise<void> {
+    if (shouldSync) await assertYearOpen((await this.getById(entity.id))?.date, entity.date);
     const localEntity: Expense = { ...entity, syncStatus: shouldSync ? 'pending_update' : 'synced' };
     await super.update(localEntity, false);
     if (shouldSync) {
@@ -41,6 +44,7 @@ export class ExpenseRepository extends BaseRepository<Expense> {
   async delete(itemOrId: number | Expense, shouldSync = true): Promise<void> {
     const id = typeof itemOrId === 'number' ? itemOrId : itemOrId.id;
     const entity = typeof itemOrId === 'number' ? await this.getById(id) : itemOrId;
+    if (shouldSync) await assertYearOpen(entity?.date);
     const syncEntity = entity || ({ id, backendId: id } as Expense);
     await db.execute(`DELETE FROM expenses WHERE id = ?`, [id]);
     if (shouldSync) {

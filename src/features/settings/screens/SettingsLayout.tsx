@@ -9,6 +9,7 @@ import { RolesListScreen } from '../../users-roles/screens/RolesListScreen';
 import { InvoiceSettingsScreen } from './InvoiceSettingsScreen';
 import { BusinessSettingsScreen } from './BusinessSettingsScreen';
 import { GstSettingsScreen } from './GstSettingsScreen';
+import { FinancialYearScreen } from './FinancialYearScreen';
 import { LocationsScreen } from './LocationsScreen';
 import { PaymentAccountsScreen } from './PaymentAccountsScreen';
 import { PrinterSettingsScreen } from './PrinterSettingsScreen';
@@ -33,6 +34,8 @@ const ROUTES: SettingRoute[] = [
   { id: 'business', label: 'Business Profile', group: 'Shop', permissions: ['settings:general'], render: () => <BusinessSettingsScreen /> },
   { id: 'warehouses', label: 'Branches & Warehouses', group: 'Shop', permissions: ['warehouses:manage', 'branches:manage'], render: () => <LocationsScreen /> },
   { id: 'payment_accounts', label: 'Payment Accounts', group: 'Shop', permissions: ['settings:general'], render: () => <PaymentAccountsScreen /> },
+  // Only the owner has every permission
+  { id: 'financial_year', label: 'Financial Year', group: 'Shop', permissions: ['*'], render: () => <FinancialYearScreen /> },
   { id: 'users', label: 'Users', group: 'People', permissions: ['users:view'], render: () => <UsersListScreen /> },
   { id: 'roles', label: 'Roles', group: 'People', permissions: ['roles:view'], render: () => <RolesListScreen /> },
   { id: 'shortcuts', label: 'Keyboard Shortcuts', group: 'This device', permissions: ['settings:general'], render: () => <ShortcutSettingsScreen /> },

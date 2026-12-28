@@ -10,6 +10,9 @@ import { X } from 'lucide-react-native';
 import { gstStateCode } from '../../settings/store/invoiceSettings.store';
 import { contactError } from '../../../shared/utils/contactCheck';
 import { useOnce } from '../../../shared/hooks/useOnce';
+import { NO_OPENING, OpeningBalanceField, openingFrom, openingValue } from '../../../shared/components/forms/OpeningBalanceField';
+import { usePermissions } from '../../../core/auth/usePermissions';
+import { assertYearOpen } from '../../../core/repositories/yearLock';
 
 interface SupplierFormScreenProps {
   supplierId?: number | string | null;
@@ -33,6 +36,8 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
   const [savedGstin, setSavedGstin] = useState('');
   const [savedContact, setSavedContact] = useState({ phone: '', email: '' });
   const [isActive, setIsActive] = useState(true);
+  const [opening, setOpening] = useState(NO_OPENING);
+  const { can } = usePermissions();
 
   const resetForm = () => {
     setFirstName('');
@@ -48,6 +53,7 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
     setSavedGstin('');
     setSavedContact({ phone: '', email: '' });
     setIsActive(true);
+    setOpening(NO_OPENING);
   };
 
   useEffect(() => {
@@ -71,6 +77,7 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
         setGstin(supplier.gstin || '');
         setSavedGstin(supplier.gstin || '');
         setSavedContact({ phone: supplier.phone || '', email: supplier.email || '' });
+        setOpening(openingFrom(supplier.openingBalance));
         setIsActive(String(supplier.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
         // In a real app we'd parse city/state from address if not in DB
       }
@@ -109,12 +116,19 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
     const fullAddress = [address, city, state, country, postalCode].filter(Boolean).join(', ');
 
     try {
+      const openingBalance = openingValue(opening);
       const now = new Date().toISOString();
       if (supplierId) {
         const existing = await supplierRepository.getById(Number(supplierId));
         if (existing) {
+          const openingChange = openingBalance - (existing.openingBalance || 0);
+          // It is part of the balance of the year in which the supplier was added
+          if (openingChange) await assertYearOpen(existing.createdAt);
           const updated: Supplier = {
             ...existing,
+            openingBalance,
+            openingChanged: openingChange !== 0,
+            outstandingBalance: Number(((existing.outstandingBalance || 0) + openingChange).toFixed(2)),
             name: fullName,
             email: email.trim(),
             phone: phone.trim(),
@@ -135,7 +149,9 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
           address: fullAddress,
           gstin: gstin.trim().toUpperCase() || undefined,
           status,
-          outstandingBalance: 0,
+          openingBalance,
+          openingChanged: openingBalance !== 0,
+          outstandingBalance: openingBalance,
         });
         addSupplier(newSupplier);
       }
@@ -214,6 +230,17 @@ export const SupplierFormScreen: React.FC<SupplierFormScreenProps> = ({ supplier
               <Text style={styles.label}>GSTIN</Text>
               <TextInput style={styles.input} value={gstin} onChangeText={setGstin} autoCapitalize="characters" />
             </View>
+
+            {can('suppliers:adjust_balance') && (
+              <OpeningBalanceField
+                value={opening}
+                onChange={setOpening}
+                dueLabel="We owe the supplier"
+                advanceLabel="Supplier owes us (advance)"
+                labelStyle={styles.label}
+                inputStyle={styles.input}
+              />
+            )}
 
             {/* Status Toggle */}
             <View style={styles.statusRow}>

@@ -4,10 +4,10 @@ import { apiClient } from '../api/api-client';
 
 const config: CrudConfig<Customer> = {
   tableName: 'customers', entityType: 'customers', endpoint: endpointFor('CUSTOMERS'),
-  columns: 'id, backendId, name, email, phone, address, taxId, outstandingBalance, status, createdAt, updatedAt, syncStatus', placeholders: '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?',
-  updateSet: 'backendId = ?, name = ?, email = ?, phone = ?, address = ?, taxId = ?, outstandingBalance = ?, status = ?, createdAt = ?, updatedAt = ?, syncStatus = ?',
-  toRow: e => [e.id, (e as any).backendId || null, e.name, e.email || null, e.phone || null, e.address || null, e.gstin || null, e.outstandingBalance || 0, e.status || 'ACTIVE', e.createdAt || now(), e.updatedAt || now(), e.syncStatus || 'synced'],
-  fromRow: r => ({ id: r.id, backendId: r.backendId || undefined, name: r.name || 'Unnamed Customer', email: r.email || undefined, phone: r.phone || undefined, address: r.address || undefined, gstin: r.taxId || undefined, outstandingBalance: r.outstandingBalance !== undefined && r.outstandingBalance !== null ? Number(r.outstandingBalance) : 0, status: r.status || 'ACTIVE', createdAt: r.createdAt, updatedAt: r.updatedAt, syncStatus: r.syncStatus }),
+  columns: 'id, backendId, name, email, phone, address, taxId, outstandingBalance, openingBalance, status, createdAt, updatedAt, syncStatus', placeholders: '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?',
+  updateSet: 'backendId = ?, name = ?, email = ?, phone = ?, address = ?, taxId = ?, outstandingBalance = ?, openingBalance = ?, status = ?, createdAt = ?, updatedAt = ?, syncStatus = ?',
+  toRow: e => [e.id, (e as any).backendId || null, e.name, e.email || null, e.phone || null, e.address || null, e.gstin || null, e.outstandingBalance || 0, e.openingBalance || 0, e.status || 'ACTIVE', e.createdAt || now(), e.updatedAt || now(), e.syncStatus || 'synced'],
+  fromRow: r => ({ id: r.id, backendId: r.backendId || undefined, name: r.name || 'Unnamed Customer', email: r.email || undefined, phone: r.phone || undefined, address: r.address || undefined, gstin: r.taxId || undefined, outstandingBalance: r.outstandingBalance !== undefined && r.outstandingBalance !== null ? Number(r.outstandingBalance) : 0, openingBalance: Number(r.openingBalance || 0), status: r.status || 'ACTIVE', createdAt: r.createdAt, updatedAt: r.updatedAt, syncStatus: r.syncStatus }),
   normalize: r => {
     const rawBal = r.outstandingBalance !== undefined ? r.outstandingBalance : (r.outstanding_balance !== undefined ? r.outstanding_balance : r.balance);
     return {
@@ -19,13 +19,14 @@ const config: CrudConfig<Customer> = {
       address: r.address,
       gstin: r.gstin,
       outstandingBalance: rawBal !== undefined && rawBal !== null ? Number(rawBal) : (undefined as any),
+      openingBalance: Number(r.openingBalance || 0),
       status: r.status || 'ACTIVE',
       createdAt: r.createdAt || now(),
       updatedAt: r.updatedAt || now(),
       syncStatus: 'synced',
     };
   },
-  payload: e => ({ name: e.name, email: e.email, phone: e.phone, address: e.address, gstin: e.gstin, status: e.status || 'ACTIVE' }),
+  payload: e => ({ name: e.name, email: e.email, phone: e.phone, address: e.address, gstin: e.gstin, status: e.status || 'ACTIVE', ...(e.openingChanged && { openingBalance: e.openingBalance || 0 }) }),
 };
 
 export class CustomerRepository extends OfflineCrudRepository<Customer> {

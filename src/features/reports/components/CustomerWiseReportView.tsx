@@ -37,6 +37,7 @@ import {
   printOrSavePdfReport,
   shareReportToWhatsApp,
 } from '../utils/reportExportUtils';
+import { openingRow } from '../utils/openingRow';
 
 interface CustomerWiseReportViewProps {
   filters: ReportFilters;
@@ -240,6 +241,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
       if (a.date !== b.date) return a.date < b.date ? -1 : 1;
       return a.order - b.order;
     });
+    rows.unshift(...openingRow(statementData.customer, activeDateRange, 'debit'));
     if (!transactionSearchQuery.trim()) return rows;
     const q = transactionSearchQuery.toLowerCase().trim();
     return rows.filter(
@@ -249,7 +251,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
         String(r.debit ?? '').includes(q) ||
         String(r.credit ?? '').includes(q)
     );
-  }, [statementData, transactionSearchQuery]);
+  }, [statementData, transactionSearchQuery, activeDateRange]);
 
   // Money from the customer is positive, a refund to the customer negative
   const signedAmount = (p: any) => (['receive', 'received'].includes(String(p.type || 'receive').toLowerCase()) ? 1 : -1) * Number(p.amount || 0);

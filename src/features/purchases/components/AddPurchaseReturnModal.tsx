@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { dateError, getLocalDateString } from '../../../shared/utils/dateUtils';
-import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import {
   View,
   StyleSheet,
@@ -37,7 +36,7 @@ import { Purchase } from '../../../types/models';
 import { purchaseRepository } from '../../../core/repositories/PurchaseRepository';
 import { purchaseReturnRepository } from '../../../core/repositories/PurchaseReturnRepository';
 import { returnableLines, returnLineTotal } from '../../../shared/utils/returnLines';
-import { generateBillNumber } from '../../../shared/utils/documentNumber';
+import { useBillNumber } from '../../../core/device/useBillNumber';
 
 export interface ReturnItemRow {
   productId: number;
@@ -86,7 +85,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
   const [isLoadingInvoice, setIsLoadingInvoice] = useState<boolean>(false);
 
   const [date, setDate] = useState<string>(() => getLocalDateString());
-  const [returnNumber, setReturnNumber] = useState<string>(() => generateBillNumber('PR'));
+  const { number: returnNumber, setNumber: setReturnNumber, reset: offerNextNumber, take: takeNumber } = useBillNumber('PR', date, visible);
   const [reason, setReason] = useState<string>('');
   // Money handed back right now; the rest of the return stays as credit
   const [refundAmount, setRefundAmount] = useState<string>('');
@@ -130,7 +129,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
   useEffect(() => {
     if (visible) {
       setDate(getLocalDateString());
-      setReturnNumber(generateBillNumber('PR'));
+      offerNextNumber();
       setErrorMessage(null);
       setRefundAmount('');
       setItems([]);
@@ -466,11 +465,12 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
       const discountTotal = validReturnItems.reduce((acc, i) => acc + (parseFloat(String(i.quantity)) * i.unitDiscount), 0);
       const taxTotal = validReturnItems.reduce((acc, i) => acc + (parseFloat(String(i.quantity)) * i.unitTax), 0);
 
+      const docNumber = await takeNumber();
       await createPurchaseReturnMutation.mutateAsync({
         purchaseReturn: {
           purchaseId: purchaseId ? Number(purchaseId) : undefined,
-          returnNumber: returnNumber || generateDocumentNumber('PRT'),
-          reference: returnNumber,
+          returnNumber: docNumber,
+          reference: docNumber,
           supplierId: supplierId ? Number(supplierId) : (selectedPurchase?.supplierId || undefined),
           supplierName: selectedPurchase?.supplierName || selectedSupplier?.name || 'Supplier',
           date: date || getLocalDateString(),

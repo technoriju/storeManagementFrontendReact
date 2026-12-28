@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
+import { financialYearOf } from '../../../shared/utils/financialYear';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { ReportsService, ReportFilters } from '../services/reports.service';
 import { AdvancedTable } from '../../../shared/components/data-display/AdvancedTable';
@@ -264,8 +265,8 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           break;
         }
         case 'annual_report': {
-          // The year of the chosen period
-          const year = dateRange.endDate ? Number(dateRange.endDate.slice(0, 4)) : undefined;
+          // The financial year of the chosen period
+          const year = dateRange.endDate ? financialYearOf(dateRange.endDate) : undefined;
           const res = await ReportsService.getAnnualReport({ year });
           setStatementData(res);
           break;
@@ -1189,7 +1190,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     const { summary, months } = statementData;
     return {
       // The table is the whole year, whatever period is chosen
-      dateRangeLabel: `Year ${summary.year}`,
+      dateRangeLabel: `Year ${summary.yearLabel ?? summary.year}`,
       startDate: `${summary.year}-01-01`,
       endDate: `${summary.year}-12-31`,
       columns: [
@@ -1464,7 +1465,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               {activeReportId === 'profit_loss' ? (
                 <ProfitLossView data={statementData} dateRangeLabel={dateRangeLabel} />
               ) : (
-                <AnnualReportView data={statementData} dateRangeLabel={`Year ${statementData.summary?.year}`} />
+                <AnnualReportView data={statementData} dateRangeLabel={`Year ${statementData.summary?.yearLabel ?? statementData.summary?.year}`} />
               )}
             </View>
           )

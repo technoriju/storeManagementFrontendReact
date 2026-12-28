@@ -33,6 +33,10 @@ interface Props {
   onNavigate?: (screen: any, id?: any) => void;
 }
 
+/** Cost of one piece in the stock value: the average of what was paid */
+const unitCost = (item: StockItem) =>
+  (item.currentStock > 0 ? item.stockValue / item.currentStock : Number(item.purchasePrice || 0)).toFixed(2);
+
 export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: _onNavigate }) => {
   const theme = useTheme();
   const { isMobile, windowWidth } = useResponsive();
@@ -199,10 +203,10 @@ export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: 
     },
     {
       key: 'purchasePrice',
-      title: 'Cost (₹)',
-      width: 100,
-      render: (value: number) => (
-        <Text style={{ color: theme.colors.textSecondary }}>₹{Number(value || 0).toFixed(2)}</Text>
+      title: 'Avg Cost (₹)',
+      width: 110,
+      render: (_value: number, item: StockItem) => (
+        <Text style={{ color: theme.colors.textSecondary }}>₹{unitCost(item)}</Text>
       ),
     },
     {
@@ -461,8 +465,8 @@ export const ManageStockScreen: React.FC<Props> = ({ initialStatus, onNavigate: 
             <Text style={[styles.metaVal, { color: theme.colors.text }]}>{item.brandName || 'None'}</Text>
           </View>
           <View style={styles.metaCol}>
-            <Text style={styles.metaKey}>Cost</Text>
-            <Text style={[styles.metaVal, { color: theme.colors.text }]}>₹{Number(item.purchasePrice || 0).toFixed(2)}</Text>
+            <Text style={styles.metaKey}>Avg Cost</Text>
+            <Text style={[styles.metaVal, { color: theme.colors.text }]}>₹{unitCost(item)}</Text>
           </View>
           <View style={styles.metaCol}>
             <Text style={styles.metaKey}>Valuation</Text>

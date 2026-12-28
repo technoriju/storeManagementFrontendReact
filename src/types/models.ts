@@ -96,6 +96,8 @@ export interface Product extends BaseEntity {
   price: number;
   cost: number;
   purchasePrice?: number;
+  /** What the stock cost on average; the stock value uses it */
+  averageCost?: number;
   wholesalePrice?: number;
   retailPrice?: number;
   mrp?: number;
@@ -130,6 +132,10 @@ export interface Customer extends BaseEntity {
   taxId?: string;
   gstin?: string;
   outstandingBalance?: number;
+  /** Before the first entry: plus = owes us, minus = advance */
+  openingBalance?: number;
+  /** The user changed it in this edit; only then it is sent */
+  openingChanged?: boolean;
   status?: string;
 }
 
@@ -143,6 +149,10 @@ export interface Supplier extends BaseEntity {
   gstin?: string;
   status?: string;
   outstandingBalance?: number;
+  /** Before the first entry: plus = we owe, minus = advance */
+  openingBalance?: number;
+  /** The user changed it in this edit; only then it is sent */
+  openingChanged?: boolean;
 }
 
 export type PaymentMethod = 'cash' | 'card' | 'upi' | 'bank' | 'cheque' | 'other' | 'split';
@@ -157,6 +167,8 @@ export interface Payment extends BaseEntity {
   notes?: string;
   customerId?: number;
   supplierId?: number;
+  /** Purchase bill it was made with; a supplier uses the same number again next year */
+  purchaseId?: number;
   /** When the money was paid; `createdAt` is when it was entered */
   paidAt?: string;
 }

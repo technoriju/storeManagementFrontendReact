@@ -21,7 +21,16 @@ import {
   setPartyBalanceFromServer,
 } from './partyLedger';
 import { changeWarehouseStock, warehouseRef } from './warehouseStock';
+import { idOnServer } from './idOnServer';
 import { isInterStateBill } from './interState';
+import { assertYearOpen } from './yearLock';
+
+/**
+ * Payments made with one bill: its number, its supplier and its id twice. Last year's bill of the supplier
+ * can have the same number, so a payment that does not name its bill belongs to the first one.
+ */
+const OWN_PAYMENT = `reference = ? AND supplierId IS ? AND (purchaseId = ? OR (purchaseId IS NULL AND NOT EXISTS (
+  SELECT 1 FROM purchases o WHERE o.supplierId = payments.supplierId AND o.invoiceNumber = payments.reference AND o.id < ?)))`;
 
 export class PurchaseRepository extends BaseRepository<Purchase> {
   protected tableName = 'purchases';
@@ -707,7 +716,9 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
 
   public async fetchByIdFromApi(id: number | string): Promise<Purchase | null> {
     try {
-      const response = await apiClient.get<any>(API_ENDPOINTS.PURCHASES.BY_ID(id));
+      const serverId = await idOnServer(API_ENDPOINTS.PURCHASES.BASE, id);
+      if (!serverId) return null;
+      const response = await apiClient.get<any>(API_ENDPOINTS.PURCHASES.BY_ID(serverId));
       const raw = response.data?.data || response.data;
       if (!raw || !raw.id) {
         if (typeof id === 'number' || /^\d+$/.test(String(id))) {
@@ -789,7 +800,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
 
       // 2. Fallback to local SQLite
       const res = await db.execute(
-        `SELECT * FROM purchases WHERE UPPER(invoiceNumber) = UPPER(?) OR UPPER(reference) = UPPER(?) LIMIT 1`,
+        `SELECT * FROM purchases WHERE UPPER(invoiceNumber) = UPPER(?) OR UPPER(reference) = UPPER(?) ORDER BY id DESC LIMIT 1`,
         [term, term]
       );
       const rows = res.rows && Array.isArray(res.rows) ? res.rows : (res.rows?._array || []);
@@ -809,6 +820,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     purchaseData: Omit<Purchase, 'id' | 'createdAt' | 'updatedAt' | 'syncStatus'>,
     items: Array<Omit<PurchaseItem, 'id' | 'purchaseId' | 'createdAt' | 'updatedAt' | 'syncStatus'>>
   ): Promise<Purchase> {
+    await assertYearOpen(purchaseData.date);
     const now = new Date().toISOString();
     const purchaseId = nextLocalId();
     const clientRequestId = purchaseData.clientRequestId || `pur_req_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -905,8 +917,8 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
       try {
         const invNum = purchase.invoiceNumber || purchase.reference;
         const existingRes = await db.execute(
-          `SELECT id FROM payments WHERE reference = ? AND supplierId IS ? AND type = 'pay' AND method != 'adjustment' LIMIT 1`,
-          [invNum, Number(purchase.supplierId) || null]
+          `SELECT id FROM payments WHERE ${OWN_PAYMENT} AND type = 'pay' AND method != 'adjustment' LIMIT 1`,
+          [invNum, Number(purchase.supplierId) || null, purchaseId, purchaseId]
         );
         let existingRows: any[] = [];
         if (existingRes.rows && Array.isArray(existingRes.rows)) existingRows = existingRes.rows;
@@ -920,8 +932,8 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         } else {
           const paymentId = nextLocalId();
           await db.execute(
-            `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, supplierId, createdAt, updatedAt, syncStatus)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, supplierId, purchaseId, createdAt, updatedAt, syncStatus)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               paymentId,
               null,
@@ -931,6 +943,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
               invNum,
               `Payment for Purchase ${invNum}`,
               purchase.supplierId ? Number(purchase.supplierId) : null,
+              purchaseId,
               now,
               now,
               'pending_insert'
@@ -981,6 +994,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
           String(p.id) === String(purchaseId) ||
           (purchaseData.invoiceNumber && p.invoiceNumber === purchaseData.invoiceNumber)
       );
+    await assertYearOpen(isPosted(existingPurchase?.status) ? existingPurchase?.date : null, purchaseData.date);
 
     let oldItems = await this.getItemsForPurchase(purchaseId);
     if ((!oldItems || oldItems.length === 0) && existingPurchase?.items && existingPurchase.items.length > 0) {
@@ -1135,17 +1149,20 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     if (purchaseData.paid !== undefined || purchaseData.cashReceived !== undefined) {
       try {
         // The payments of this bill follow its number and its party
-        await db.execute(`UPDATE payments SET reference = ?, supplierId = ? WHERE reference = ? AND supplierId IS ?`, [
+        await db.execute(`UPDATE payments SET reference = ?, supplierId = ?, purchaseId = ? WHERE ${OWN_PAYMENT}`, [
           updatedPurchase.invoiceNumber || updatedPurchase.reference,
           Number(updatedPurchase.supplierId) || null,
+          purchaseId,
           existingPurchase?.invoiceNumber || existingPurchase?.reference || null,
           Number(existingPurchase?.supplierId) || null,
+          purchaseId,
+          purchaseId,
         ]);
         const invNum = updatedPurchase.invoiceNumber || updatedPurchase.reference;
         const newPaid = cash;
         const existingRes = await db.execute(
-          `SELECT id FROM payments WHERE reference = ? AND supplierId IS ? AND type = 'pay' AND method != 'adjustment' LIMIT 1`,
-          [invNum, Number(updatedPurchase.supplierId) || null]
+          `SELECT id FROM payments WHERE ${OWN_PAYMENT} AND type = 'pay' AND method != 'adjustment' LIMIT 1`,
+          [invNum, Number(updatedPurchase.supplierId) || null, purchaseId, purchaseId]
         );
         let existingRows: any[] = [];
         if (existingRes.rows && Array.isArray(existingRes.rows)) existingRows = existingRes.rows;
@@ -1160,8 +1177,8 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
           } else {
             const paymentId = nextLocalId();
             await db.execute(
-              `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, supplierId, createdAt, updatedAt, syncStatus)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, supplierId, purchaseId, createdAt, updatedAt, syncStatus)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [
                 paymentId,
                 null,
@@ -1171,6 +1188,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
                 invNum,
                 `Payment for Purchase ${invNum}`,
                 updatedPurchase.supplierId ? Number(updatedPurchase.supplierId) : null,
+                purchaseId,
                 now,
                 now,
                 'pending_insert'
@@ -1303,9 +1321,11 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
     await db.execute(`UPDATE purchase_orders SET purchaseId = NULL, status = 'Ordered' WHERE purchaseId = ?`, [id]);
     if (purchase?.invoiceNumber || purchase?.reference) {
       try {
-        await db.execute(`DELETE FROM payments WHERE reference = ? AND supplierId IS ?`, [
+        await db.execute(`DELETE FROM payments WHERE ${OWN_PAYMENT}`, [
           purchase.invoiceNumber || purchase.reference,
           Number(purchase.supplierId) || null,
+          id,
+          id,
         ]);
       } catch {}
     }

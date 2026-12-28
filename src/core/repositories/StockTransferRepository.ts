@@ -6,6 +6,7 @@ import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { isSurelyUnsent, outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
 import { changeWarehouseStock, warehouseRef } from './warehouseStock';
+import { assertYearOpen } from './yearLock';
 
 const TABLE = 'stock_transfers';
 
@@ -65,6 +66,7 @@ class StockTransferRepository {
 
   /** Sent at once, so a refusal (not enough stock) is shown in the form; without internet it is queued. */
   async create(data: Omit<StockTransfer, 'id' | 'createdAt' | 'updatedAt' | 'syncStatus'>): Promise<StockTransfer> {
+    await assertYearOpen(data.transferDate);
     const now = new Date().toISOString();
     const transfer: StockTransfer = { ...data, id: nextLocalId(), createdAt: now, updatedAt: now, syncStatus: 'pending_insert' };
     try {
@@ -88,6 +90,7 @@ class StockTransferRepository {
     const transfer = (await this.getAll()).find((t) => Number(t.id) === Number(id));
     // Synced or undone elsewhere since the list was loaded
     if (!transfer) throw new Error('The list has changed. Close this window and try again.');
+    await assertYearOpen(transfer.transferDate);
     const create = await outboxRepo.getCreate(TABLE, id);
     if (create && !isSurelyUnsent(create)) {
       throw new Error('This transfer is still being sent to the server. Try again after it is synced.');

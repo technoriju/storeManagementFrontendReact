@@ -89,6 +89,7 @@ const isTabActive = (tabId: string, currentTab: string) => {
     currentTab === 'gst' ||
     currentTab === 'warehouses' ||
     currentTab === 'payment_accounts' ||
+    currentTab === 'financial_year' ||
     currentTab === 'shortcuts'
   )) return true;
   return false;
