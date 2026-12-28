@@ -26,6 +26,8 @@ export const API_ENDPOINTS = {
     BASE: '/settings',
     BY_KEY: (key: string) => `/settings/${key}`,
     YEAR_LOCK: '/settings/year-lock',
+    YEAR_END: (year: number) => `/settings/year-end/${year}`,
+    BACKUP: '/settings/year-end-backup',
   },
   SUBCATEGORIES: {
     BASE: '/subcategories',

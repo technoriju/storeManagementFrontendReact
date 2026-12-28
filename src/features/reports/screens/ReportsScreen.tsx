@@ -8,9 +8,10 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
-import { financialYearOf } from '../../../shared/utils/financialYear';
+import { financialYearDates, financialYearOf } from '../../../shared/utils/financialYear';
+import { getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
-import { ReportsService, ReportFilters } from '../services/reports.service';
+import { pastDay, ReportsService, ReportFilters } from '../services/reports.service';
 import { AdvancedTable } from '../../../shared/components/data-display/AdvancedTable';
 import { ProfitLossView } from '../components/ProfitLossView';
 import { AnnualReportView } from '../components/AnnualReportView';
@@ -143,7 +144,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     }
   }, [initialReport]);
 
-  const dateRangeLabel = dateRange.label;
+  // Stock is the state of one day: the end of a period that is over, otherwise now
+  const stockDay = activeReportId === 'inventory_report' ? pastDay(dateRange.endDate) ?? getLocalDateString() : undefined;
+  const dateRangeLabel = stockDay ? `Stock on ${showDate(stockDay)}` : dateRange.label;
+  const printedDates = stockDay ? {} : { startDate: dateRange.startDate, endDate: dateRange.endDate };
 
   const activeTabConfig = useMemo(() => {
     return REPORT_TABS.find((t) => t.id === activeReportId) || REPORT_TABS[0];
@@ -1191,8 +1195,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     return {
       // The table is the whole year, whatever period is chosen
       dateRangeLabel: `Year ${summary.yearLabel ?? summary.year}`,
-      startDate: `${summary.year}-01-01`,
-      endDate: `${summary.year}-12-31`,
+      ...financialYearDates(summary.year),
       columns: [
         { key: 'month', title: 'Month' },
         { key: 'sales', title: 'Sales (₹)' },
@@ -1229,8 +1232,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       const exportOptions = {
         title: activeTabConfig.label,
         dateRangeLabel,
-        startDate: dateRange.startDate,
-        endDate: dateRange.endDate,
+        ...printedDates,
         ...(isStatement
           ? statementExport()
           : {
@@ -1383,7 +1385,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       {/* Main Content Area */}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.scrollContent, isMobile && styles.scrollContentMobile]} showsVerticalScrollIndicator={false}>
         
-        <OfflineNote estimatedLines={(activeReportId === 'profit_loss' || activeReportId === 'annual_report') ? Number((statementData?.summary as any)?.estimatedCostLines || 0) : 0} />
+        <OfflineNote
+          needsServer={stockDay && pastDay(dateRange.endDate) ? 'The stock of a past day' : undefined}
+          estimatedLines={(activeReportId === 'profit_loss' || activeReportId === 'annual_report') ? Number((statementData?.summary as any)?.estimatedCostLines || 0) : 0}
+        />
 
         {/* 2. Contextual KPI Cards Bar (Reduced height up to 50%) */}
         {reportKPIs.length > 0 &&
@@ -1507,8 +1512,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
         reportTitle={activeTabConfig.label}
         totalRecords={exportModalData ? exportModalData.length : totalItems || filteredData.length}
         dateRangeLabel={dateRangeLabel}
-        startDate={dateRange.startDate}
-        endDate={dateRange.endDate}
+        {...printedDates}
         businessName={business?.businessName}
         data={exportModalData || filteredData}
         columns={tableColumns.map((c) => ({ key: c.key, title: c.title }))}

@@ -6,7 +6,7 @@ import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { Alert } from 'react-native';
 import { isSurelyUnsent, outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
-import { getLocalDateString } from '../../shared/utils/dateUtils';
+import { billMoneyDate, getLocalDateString } from '../../shared/utils/dateUtils';
 import { useProductStore } from '../../features/products/store/productStore';
 import {
   advanceOnBill,
@@ -1142,8 +1142,8 @@ export class SaleRepository extends BaseRepository<Sale> {
         } else {
           const paymentId = nextLocalId();
           await db.execute(
-            `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, customerId, createdAt, updatedAt, syncStatus)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, customerId, paidAt, createdAt, updatedAt, syncStatus)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               paymentId,
               null,
@@ -1153,6 +1153,7 @@ export class SaleRepository extends BaseRepository<Sale> {
               invNum,
               `Payment for Invoice ${invNum}`,
               sale.customerId ? Number(sale.customerId) : null,
+              billMoneyDate(sale.date),
               now,
               now,
               'pending_insert'
@@ -1384,6 +1385,13 @@ export class SaleRepository extends BaseRepository<Sale> {
           existingSale?.invoiceNumber || existingSale?.reference || null,
           Number(existingSale?.customerId) || null,
         ]);
+        // Another bill date takes along the cash of that day
+        if (existingSale?.date && getLocalDateString(existingSale.date) !== getLocalDateString(updatedSale.date)) {
+          await db.execute(
+            `UPDATE payments SET paidAt = ? WHERE reference = ? AND customerId IS ? AND type = 'receive' AND method != 'adjustment' AND date(COALESCE(paidAt, createdAt), 'localtime') = ?`,
+            [billMoneyDate(updatedSale.date), invNum, Number(updatedSale.customerId) || null, getLocalDateString(existingSale.date)]
+          );
+        }
         const newPaid = cash;
         const existingRes = await db.execute(
           `SELECT id FROM payments WHERE reference = ? AND customerId IS ? AND type = 'receive' AND method != 'adjustment' LIMIT 1`,
@@ -1402,8 +1410,8 @@ export class SaleRepository extends BaseRepository<Sale> {
           } else {
             const paymentId = nextLocalId();
             await db.execute(
-              `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, customerId, createdAt, updatedAt, syncStatus)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, customerId, paidAt, createdAt, updatedAt, syncStatus)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [
                 paymentId,
                 null,
@@ -1413,6 +1421,7 @@ export class SaleRepository extends BaseRepository<Sale> {
                 invNum,
                 `Payment for Invoice ${invNum}`,
                 updatedSale.customerId ? Number(updatedSale.customerId) : null,
+                billMoneyDate(updatedSale.date),
                 now,
                 now,
                 'pending_insert'

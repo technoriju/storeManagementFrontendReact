@@ -7,7 +7,7 @@ import { API_ENDPOINTS } from '../api/api-urls';
 import { isSurelyUnsent, outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
 import { useProductStore } from '../../features/products/store/productStore';
 
-import { getLocalDateString } from '../../shared/utils/dateUtils';
+import { billMoneyDate, getLocalDateString } from '../../shared/utils/dateUtils';
 import {
   advanceOnBill,
   billImpact,
@@ -932,8 +932,8 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
         } else {
           const paymentId = nextLocalId();
           await db.execute(
-            `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, supplierId, purchaseId, createdAt, updatedAt, syncStatus)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, supplierId, purchaseId, paidAt, createdAt, updatedAt, syncStatus)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               paymentId,
               null,
@@ -944,6 +944,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
               `Payment for Purchase ${invNum}`,
               purchase.supplierId ? Number(purchase.supplierId) : null,
               purchaseId,
+              billMoneyDate(purchase.date),
               now,
               now,
               'pending_insert'
@@ -1159,6 +1160,13 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
           purchaseId,
         ]);
         const invNum = updatedPurchase.invoiceNumber || updatedPurchase.reference;
+        // Another bill date takes along the cash of that day
+        if (existingPurchase?.date && getLocalDateString(existingPurchase.date) !== getLocalDateString(updatedPurchase.date)) {
+          await db.execute(
+            `UPDATE payments SET paidAt = ? WHERE ${OWN_PAYMENT} AND type = 'pay' AND method != 'adjustment' AND date(COALESCE(paidAt, createdAt), 'localtime') = ?`,
+            [billMoneyDate(updatedPurchase.date), invNum, Number(updatedPurchase.supplierId) || null, purchaseId, purchaseId, getLocalDateString(existingPurchase.date)]
+          );
+        }
         const newPaid = cash;
         const existingRes = await db.execute(
           `SELECT id FROM payments WHERE ${OWN_PAYMENT} AND type = 'pay' AND method != 'adjustment' LIMIT 1`,
@@ -1177,8 +1185,8 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
           } else {
             const paymentId = nextLocalId();
             await db.execute(
-              `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, supplierId, purchaseId, createdAt, updatedAt, syncStatus)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              `INSERT INTO payments (id, backendId, amount, method, type, reference, notes, supplierId, purchaseId, paidAt, createdAt, updatedAt, syncStatus)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [
                 paymentId,
                 null,
@@ -1189,6 +1197,7 @@ export class PurchaseRepository extends BaseRepository<Purchase> {
                 `Payment for Purchase ${invNum}`,
                 updatedPurchase.supplierId ? Number(updatedPurchase.supplierId) : null,
                 purchaseId,
+                billMoneyDate(updatedPurchase.date),
                 now,
                 now,
                 'pending_insert'

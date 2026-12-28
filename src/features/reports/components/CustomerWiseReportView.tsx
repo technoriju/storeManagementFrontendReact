@@ -37,7 +37,7 @@ import {
   printOrSavePdfReport,
   shareReportToWhatsApp,
 } from '../utils/reportExportUtils';
-import { openingRow } from '../utils/openingRow';
+import { balanceText, withBalance } from '../utils/statementRows';
 
 interface CustomerWiseReportViewProps {
   filters: ReportFilters;
@@ -237,11 +237,11 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
         order: 2,
       };
     });
-    const rows = [...invoiceRows, ...returnRows, ...paymentRows].sort((a, b) => {
+    const entries = [...invoiceRows, ...returnRows, ...paymentRows].sort((a, b) => {
       if (a.date !== b.date) return a.date < b.date ? -1 : 1;
       return a.order - b.order;
     });
-    rows.unshift(...openingRow(statementData.customer, activeDateRange, 'debit'));
+    const rows = withBalance(entries, statementData.customer, activeDateRange, 'debit');
     if (!transactionSearchQuery.trim()) return rows;
     const q = transactionSearchQuery.toLowerCase().trim();
     return rows.filter(
@@ -321,6 +321,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
             { key: 'particulars', title: 'Particulars' },
             { key: 'debit', title: 'Debit (₹)' },
             { key: 'credit', title: 'Credit (₹)' },
+            { key: 'balance', title: 'Balance (₹)' },
           ],
           data: rows,
           summary: {
@@ -584,6 +585,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
               { key: 'particulars', title: 'Particulars', flex: 2, minWidth: 220, render: (val: string) => <Text style={{ fontWeight: '600', color: theme.colors.text }}>{val}</Text> },
               { key: 'debit', title: 'Debit (₹)', width: 130, render: (val: number | null) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>{val != null ? `₹${Number(val).toLocaleString()}` : '-'}</Text> },
               { key: 'credit', title: 'Credit (₹)', width: 130, render: (val: number | null) => <Text style={{ fontWeight: '700', color: '#10B981' }}>{val != null ? `₹${Number(val).toLocaleString()}` : '-'}</Text> },
+              { key: 'balance', title: 'Balance (₹)', width: 150, render: (val: number) => <Text style={{ fontWeight: '700', color: theme.colors.text }}>{balanceText(val)}</Text> },
             ]}
             data={statementRows}
             searchValue={transactionSearchQuery}
@@ -595,7 +597,7 @@ export const CustomerWiseReportView: React.FC<CustomerWiseReportViewProps> = ({
                 <View style={styles.cardTopRow}>
                   <View style={{ flex: 1, marginRight: 8 }}>
                     <Text style={[styles.cardTitle, { color: theme.colors.text }]} numberOfLines={1}>{item.particulars}</Text>
-                    <Text style={[styles.cardSubtitle, { color: theme.colors.textSecondary }]}>{item.date}</Text>
+                    <Text style={[styles.cardSubtitle, { color: theme.colors.textSecondary }]}>{item.date} • Balance {balanceText(item.balance)}</Text>
                   </View>
                   {item.credit != null ? (
                     <Text style={[styles.cardAmount, { color: '#10B981' }]}>+₹{Number(item.credit).toLocaleString()}</Text>

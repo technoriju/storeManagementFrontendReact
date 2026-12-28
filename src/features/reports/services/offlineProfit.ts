@@ -23,55 +23,57 @@ const byKey = (rows: any[], key: string) => {
   return map;
 };
 
+/**
+ * A row for each sale of the period and one that takes it back for each return of the period: a return
+ * counts on the day of the return, also when its bill is older.
+ */
 async function profitRows(from: string, to: string) {
   const inPeriod = `SELECT id FROM sales WHERE ${POSTED} AND ${DAY} BETWEEN ? AND ?`;
+  const returned = `SELECT id, saleId, ${DAY} as day, totalAmount, taxTotal FROM sale_returns
+    WHERE saleId IN (SELECT id FROM sales WHERE ${POSTED}) AND ${DAY} BETWEEN ? AND ?`;
   const [sales, items, returns, returnItems] = await Promise.all([
     query(`SELECT id, ${DAY} as day, total, COALESCE(gst, 0) + COALESCE(orderTax, 0) as tax FROM sales WHERE ${POSTED} AND ${DAY} BETWEEN ? AND ?`, [from, to]),
     query(
-      `SELECT i.*, COALESCE(p.averageCost, p.purchasePrice, p.cost) as todaysCost FROM sale_items i LEFT JOIN products p ON p.id = i.productId WHERE i.saleId IN (${inPeriod})`,
-      [from, to],
+      `SELECT i.*, COALESCE(p.averageCost, p.purchasePrice, p.cost) as todaysCost FROM sale_items i LEFT JOIN products p ON p.id = i.productId
+       WHERE i.saleId IN (${inPeriod}) OR i.saleId IN (SELECT saleId FROM (${returned}))`,
+      [from, to, from, to],
     ),
-    query(`SELECT id, saleId, totalAmount, taxTotal FROM sale_returns WHERE saleId IN (${inPeriod})`, [from, to]),
-    query(
-      `SELECT i.*, r.saleId FROM sale_return_items i JOIN sale_returns r ON r.id = i.saleReturnId WHERE r.saleId IN (${inPeriod})`,
-      [from, to],
-    ),
+    query(returned, [from, to]),
+    query(`SELECT * FROM sale_return_items WHERE saleReturnId IN (SELECT id FROM (${returned}))`, [from, to]),
   ]);
   const itemsOf = byKey(items, 'saleId');
-  const returnsOf = byKey(returns, 'saleId');
-  const returnItemsOf = byKey(returnItems, 'saleId');
+  const returnItemsOf = byKey(returnItems, 'saleReturnId');
+  const isKnown = (i: any) => i.costAmount !== null && i.costAmount !== undefined;
+  const lineCost = (i: any) =>
+    isKnown(i)
+      ? Number(i.costAmount)
+      : Number(i.todaysCost) > 0
+      ? baseQuantity(i) * Number(i.todaysCost)
+      : Number(i.quantity) * Number(i.unitPrice) * 0.7;
+  const add = (list: any[], of: (i: any) => number) => list.reduce((a, i) => a + of(i), 0);
 
   let estimatedLines = 0;
-  const rows = sales.map((sale) => {
-    let cost = 0;
-    const perBase = new Map<number, { cost: number; base: number }>();
-    for (const i of itemsOf.get(Number(sale.id)) || []) {
-      const known = i.costAmount !== null && i.costAmount !== undefined;
-      if (!known || i.costEstimated) estimatedLines++;
-      const c = known
-        ? Number(i.costAmount)
-        : Number(i.todaysCost) > 0
-        ? baseQuantity(i) * Number(i.todaysCost)
-        : Number(i.quantity) * Number(i.unitPrice) * 0.7;
-      cost += c;
-      const e = perBase.get(Number(i.productId)) || { cost: 0, base: 0 };
-      e.cost += c;
-      e.base += baseQuantity(i);
-      perBase.set(Number(i.productId), e);
-    }
-    const saleReturns = returnsOf.get(Number(sale.id)) || [];
-    const returnedTotal = saleReturns.reduce((a, r) => a + Number(r.totalAmount || 0), 0);
-    const returned = returnedTotal - saleReturns.reduce((a, r) => a + Number(r.taxTotal || 0), 0);
-    let returnedCost = 0;
-    for (const ri of returnItemsOf.get(Number(sale.id)) || []) {
-      const e = perBase.get(Number(ri.productId));
-      if (e && e.base > 0) returnedCost += (e.cost / e.base) * baseQuantity(ri);
-    }
-    const revenue = r2(Number(sale.total) - Number(sale.tax) - returned);
-    const net = r2(cost - returnedCost);
-    return { day: String(sale.day), total: Number(sale.total), tax: Number(sale.tax), revenue, returns: r2(returned), returnedTotal, cost: net, grossProfit: r2(revenue - net) };
+  const saleRows = sales.map((sale) => {
+    const lines = itemsOf.get(Number(sale.id)) || [];
+    estimatedLines += lines.filter((i) => !isKnown(i) || i.costEstimated).length;
+    const revenue = r2(Number(sale.total) - Number(sale.tax));
+    const cost = r2(add(lines, lineCost));
+    return { day: String(sale.day), orders: 1, total: Number(sale.total), tax: Number(sale.tax), revenue, returns: 0, returnedTotal: 0, cost, grossProfit: r2(revenue - cost) };
   });
-  return { rows, estimatedLines };
+  const returnRows = returns.map((r) => {
+    const returnedTotal = Number(r.totalAmount || 0);
+    const net = r2(returnedTotal - Number(r.taxTotal || 0));
+    // The goods come back at the cost they were sold with
+    const cost = r2(
+      add(returnItemsOf.get(Number(r.id)) || [], (ri) => {
+        const sold = (itemsOf.get(Number(r.saleId)) || []).filter((i) => Number(i.productId) === Number(ri.productId));
+        const base = add(sold, baseQuantity);
+        return base > 0 ? (add(sold, lineCost) / base) * baseQuantity(ri) : 0;
+      }),
+    );
+    return { day: String(r.day), orders: 0, total: 0, tax: 0, revenue: -net, returns: net, returnedTotal, cost: -cost, grossProfit: r2(cost - net) };
+  });
+  return { rows: [...saleRows, ...returnRows], estimatedLines };
 }
 
 const sumOf = async (table: 'expenses' | 'incomes', from: string, to: string) =>
@@ -118,13 +120,8 @@ export async function offlineAnnualReport(year: number) {
   const [{ rows, estimatedLines }, purchases, purchaseReturns, expenses, incomes, lastYear] = await Promise.all([
     profitRows(from, to),
     monthly('purchases', 'total', POSTED, DAY),
-    // Returns count in the month of the bill, as in the net profit
-    query(
-      `SELECT SUBSTR(p.day, 6, 2) as m, SUM(r.totalAmount) as v FROM purchase_returns r
-       JOIN (SELECT id, ${DAY} as day FROM purchases WHERE ${POSTED}) p ON p.id = r.purchaseId
-       WHERE p.day BETWEEN ? AND ? GROUP BY m`,
-      [from, to],
-    ),
+    // Returns count in the month of the return, as in the net profit
+    monthly('purchase_returns', 'totalAmount', `purchaseId IN (SELECT id FROM purchases WHERE ${POSTED})`, DAY),
     monthly('expenses', 'amount', 'deletedAt IS NULL', 'SUBSTR(date, 1, 10)'),
     monthly('incomes', 'amount', 'deletedAt IS NULL', 'SUBSTR(date, 1, 10)'),
     query(`SELECT COALESCE(SUM(total), 0) as v FROM sales WHERE ${POSTED} AND ${DAY} BETWEEN ? AND ?`, [before.startDate, before.endDate]),
@@ -149,7 +146,7 @@ export async function offlineAnnualReport(year: number) {
       netProfit,
       // The net profit is without returns, so the sales it is measured on are too
       margin: percent(netProfit, sales - salesReturned, 1),
-      orders: sold.length,
+      orders: sold.reduce((a, r) => a + r.orders, 0),
     };
   });
   const add = (key: 'sales' | 'salesReturned' | 'purchases' | 'purchasesReturned' | 'expenses' | 'netProfit' | 'orders') => r2(months.reduce((a, m) => a + m[key], 0));

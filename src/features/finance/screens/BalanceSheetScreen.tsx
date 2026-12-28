@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, StyleSheet, Text, Pressable } from 'react-native';
 import { RefreshCw } from 'lucide-react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AdvancedTable } from '../../../shared/components/data-display/AdvancedTable';
 import { ExportButtons } from '../../../shared/components/data-display/ExportButtons';
+import { getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
+import { AsOnDay } from '../components/AsOnDay';
 import { useBalanceSheet } from '../api/useAccountingReports';
 
 const rupees = (n: any) => {
@@ -16,7 +18,8 @@ const rupees = (n: any) => {
 export const BalanceSheetScreen = () => {
   const theme = useTheme();
   const { isMobile } = useResponsive();
-  const { data, isLoading, isError, refetch } = useBalanceSheet();
+  const [day, setDay] = useState(getLocalDateString());
+  const { data, isLoading, isError, refetch } = useBalanceSheet(day);
 
   const rows: any[] = (!isError && data?.data) || [];
   const isTotal = (row: any) => row.type === 'Total';
@@ -63,12 +66,12 @@ export const BalanceSheetScreen = () => {
           <Text style={{ color: theme.colors.textSecondary, fontSize: 13, marginTop: 2 }}>
             {isError
               ? 'Could not be loaded. It needs the server: check the connection and refresh.'
-              : `What the shop owns and owes as of ${data?.asOfDate || 'today'}`}
+              : `What the shop owns and owes on ${showDate(day)}`}
           </Text>
         </View>
         <View style={styles.actions}>
           <ExportButtons
-            title="Balance Sheet"
+            title={`Balance Sheet on ${showDate(day)}`}
             columns={[
               { key: 'category', title: 'Section' },
               { key: 'item', title: 'Account' },
@@ -85,6 +88,8 @@ export const BalanceSheetScreen = () => {
           </Pressable>
         </View>
       </View>
+
+      <AsOnDay value={day} onChange={setDay} />
 
       <View style={[styles.cards, isMobile && styles.cardsMobile]}>
         {cards.map((c) => (

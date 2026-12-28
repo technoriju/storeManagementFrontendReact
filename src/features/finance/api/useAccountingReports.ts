@@ -17,12 +17,12 @@ export const useTrialBalance = (filters: { startDate?: string; endDate?: string 
   });
 };
 
-export const useBalanceSheet = () => {
+export const useBalanceSheet = (endDate?: string) => {
   return useQuery({
-    queryKey: ['balance_sheet'],
+    queryKey: ['balance_sheet', endDate],
     // Same rule as the trial balance: only the server has every entry
     queryFn: async () => {
-      const res = await apiClient.get(API_ENDPOINTS.ACCOUNTING_REPORTS.BALANCE_SHEET);
+      const res = await apiClient.get(API_ENDPOINTS.ACCOUNTING_REPORTS.BALANCE_SHEET, { params: { endDate } });
       return res.data?.data?.summary ? res.data.data : res.data;
     },
   });

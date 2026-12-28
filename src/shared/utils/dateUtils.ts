@@ -48,6 +48,12 @@ export const dateError = (value: string, label = 'date'): string | null => {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/** Money taken with a bill counts on the day of the bill, also when it is typed later (same rule on the server). */
+export const billMoneyDate = (billDate?: string | null): string => {
+  const day = getLocalDateString(billDate);
+  return day === getLocalDateString() ? new Date().toISOString() : day;
+};
+
 /** How every list and detail page shows a date: 27 Dec 2026 */
 export const showDate = (value?: string | null): string => {
   if (!value) return '-';

@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Calendar,
 } from 'lucide-react-native';
+import { AsOnDay } from '../components/AsOnDay';
 import { useTrialBalance } from '../api/useAccountingReports';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
@@ -24,7 +25,7 @@ export const TrialBalanceScreen = () => {
   const { isMobile } = useResponsive();
 
   const [startDate] = useState('');
-  const [endDate] = useState(getLocalDateString());
+  const [endDate, setEndDate] = useState(getLocalDateString());
 
   const { data, isLoading, isError, refetch } = useTrialBalance({
     startDate: startDate || undefined,
@@ -125,6 +126,8 @@ export const TrialBalanceScreen = () => {
           </Pressable>
         </View>
       </View>
+
+      <AsOnDay value={endDate} onChange={setEndDate} />
 
       {/* Balanced Status Banner */}
       <View
