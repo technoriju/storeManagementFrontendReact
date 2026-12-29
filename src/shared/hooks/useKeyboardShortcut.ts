@@ -32,10 +32,11 @@ export const useKeyboardShortcut = (
     };
 
     const globalWindow = (globalThis as any).window;
-    globalWindow?.addEventListener('keydown', handleKeyDown);
+    // Capture phase: text inputs stop the event, so function keys pressed in them would not arrive here
+    globalWindow?.addEventListener('keydown', handleKeyDown, true);
 
     return () => {
-      globalWindow?.removeEventListener('keydown', handleKeyDown);
+      globalWindow?.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [key, callback, options.ctrlKey, options.altKey, options.shiftKey]);
 };

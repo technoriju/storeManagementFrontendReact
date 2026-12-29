@@ -43,6 +43,8 @@ import {
 } from 'lucide-react-native';
 
 interface PrintBarcodeScreenProps {
+  /** Label format the page opens with (Print QR Code menu) */
+  initialSymbology?: BarcodeSymbology;
   onNavigateTab?: (tab: string) => void;
 }
 
@@ -51,7 +53,7 @@ interface CategoryOption {
   name: string;
 }
 
-export const PrintBarcodeScreen: React.FC<PrintBarcodeScreenProps> = ({ onNavigateTab: _onNavigateTab }) => {
+export const PrintBarcodeScreen: React.FC<PrintBarcodeScreenProps> = ({ onNavigateTab: _onNavigateTab, initialSymbology }) => {
   const theme = useTheme();
   const { isDesktop } = useResponsive();
   const { products, fetchProducts, fetchPaginatedProducts } = useProductStore();
@@ -77,6 +79,7 @@ export const PrintBarcodeScreen: React.FC<PrintBarcodeScreenProps> = ({ onNaviga
   // Label Configuration (defaults store name to business profile)
   const [config, setConfig] = useState<BarcodeLabelConfig>(() => ({
     ...DEFAULT_LABEL_CONFIG,
+    ...(initialSymbology ? { symbology: initialSymbology } : {}),
     storeName: business?.businessName || DEFAULT_LABEL_CONFIG.storeName,
   }));
 
@@ -1156,6 +1159,7 @@ const styles = StyleSheet.create({
   },
   cardHeaderRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 14,

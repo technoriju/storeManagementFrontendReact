@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { moneyTransferRepository } from '../../../core/repositories/MoneyTransferRepository';
 import { MoneyTransfer } from '../../../types/models';
 import { BANK_ACCOUNTS_QUERY_KEY } from './useBankAccounts';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const MONEY_TRANSFERS_QUERY_KEY = ['money_transfers'];
 
@@ -29,7 +30,7 @@ export const useAddMoneyTransfer = () => {
         fromAccountName: data.fromAccountName || '',
         toAccountName: data.toAccountName || '',
         amount: Number(data.amount) || 0,
-        transferDate: data.transferDate || new Date().toISOString().slice(0, 10),
+        transferDate: data.transferDate || getLocalDateString(),
         reference: data.reference || '',
         description: data.description || '',
         status: data.status || 'COMPLETED',

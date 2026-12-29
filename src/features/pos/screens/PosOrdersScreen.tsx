@@ -1,5 +1,7 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { View, StyleSheet, Text, Pressable, Image, Modal, ScrollView } from 'react-native';
+import { getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
+import { usePermissions } from '../../../core/auth/usePermissions';
+import { View, StyleSheet, Text, Pressable, Modal, ScrollView } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { PosScreenType } from '../POSModule';
@@ -21,6 +23,7 @@ import {
   Printer,
   Share2,
 } from 'lucide-react-native';
+import { receivedOnBill } from '../../../core/repositories/partyLedger';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../components/ReceiptPrintPreviewModal';
 import { ShareSaleModal } from '../components/ShareSaleModal';
 import { SweetConfirmModal } from '../../../shared/components/feedback/SweetConfirmModal';
@@ -54,6 +57,7 @@ const ActionMenu = ({
   onPrint: (item: any) => void;
   onShare: (item: any) => void;
 }) => {
+  const { can } = usePermissions();
   const [visible, setVisible] = useState(false);
   const [layout, setLayout] = useState({ x: 0, y: 0, width: 0, height: 0 });
   const buttonRef = useRef<any>(null);
@@ -104,26 +108,39 @@ const ActionMenu = ({
                 onShare(item);
               }}
             />
-            <MenuItem
-              icon={<Edit size={16} color="#F59E0B" />}
-              label="Edit Sale"
-              onPress={() => {
-                setVisible(false);
-                onEdit(item);
-              }}
-            />
-            <MenuItem
-              icon={<Trash2 size={16} color="#EF4444" />}
-              label="Delete Sale"
-              onPress={() => {
-                setVisible(false);
-                onDelete(item);
-              }}
-            />
+            {can('sales:edit') && (
+              <MenuItem
+                icon={<Edit size={16} color="#F59E0B" />}
+                label="Edit Sale"
+                onPress={() => {
+                  setVisible(false);
+                  onEdit(item);
+                }}
+              />
+            )}
+            {can('sales:delete') && (
+              <MenuItem
+                icon={<Trash2 size={16} color="#EF4444" />}
+                label="Delete Sale"
+                onPress={() => {
+                  setVisible(false);
+                  onDelete(item);
+                }}
+              />
+            )}
           </View>
         </Pressable>
       </Modal>
     </>
+  );
+};
+
+const CustomerInitial: React.FC<{ name?: string }> = ({ name }) => {
+  const theme = useTheme();
+  return (
+    <View style={[styles.initial, { backgroundColor: theme.colors.primary + '20' }]}>
+      <Text style={{ color: theme.colors.primary, fontWeight: '700', fontSize: 13 }}>{(name || '?').trim().charAt(0).toUpperCase()}</Text>
+    </View>
   );
 };
 
@@ -250,15 +267,16 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
       biller: order.biller || 'Cashier',
       subtotal: Number(order.subtotal || order.grandTotal || 0),
       discount: Number(order.discount || 0),
-      gst: Number(order.gst || 0),
+      gst: Number((order.orderTax || 0) + (order.gst || 0)),
       shipping: Number(order.shipping || 0),
       total: Number(order.grandTotal || order.total || 0),
-      paid: Number(order.paid !== undefined ? order.paid : (order.grandTotal || order.total || 0)),
+      paid: order.paid !== undefined ? receivedOnBill({ ...order, total: order.grandTotal || order.total }) : Number(order.grandTotal || order.total || 0),
       due: Number(order.due !== undefined ? order.due : 0),
       paymentMethod: order.paymentMethod || 'Cash',
       previousDue: order.previousDue !== undefined ? Number(order.previousDue) : undefined,
       advancePayment: order.advancePayment !== undefined ? Number(order.advancePayment) : undefined,
       showPreviousBalance: order.showPreviousBalance !== undefined ? Boolean(order.showPreviousBalance) : (Number(order.previousDue || 0) > 0 || Number(order.advancePayment || 0) > 0),
+      isInterState: Boolean(order.isInterState),
       items: itemsForPrint,
     };
 
@@ -289,13 +307,9 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
       });
 
       if (res.data.length > 0 || targetSearch) {
-        const seen = new Set<string>();
         const list: any[] = [];
         for (const s of res.data) {
           if (dismissedOrderIds.includes(String(s.id))) continue;
-          const invNum = (s.invoiceNumber || s.reference || String(s.id)).trim();
-          if (invNum && seen.has(invNum)) continue;
-          if (invNum) seen.add(invNum);
 
           list.push({
             id: String(s.id),
@@ -303,21 +317,23 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
             customerPhone: (s as any).customer?.phone || (s as any).customerPhone || '',
             customerAddress: (s as any).customer?.address || (s as any).customerAddress || '',
             customerGstin: (s as any).customer?.taxNumber || (s as any).customer?.taxId || (s as any).customer?.gstin || (s as any).customerGstin || '',
-            avatar: `https://i.pravatar.cc/150?u=${s.id}`,
             reference: s.reference || s.invoiceNumber || `SL-${s.id}`,
-            date: s.date || s.createdAt?.split('T')[0] || '',
+            date: s.date || s.createdAt ? getLocalDateString(s.date || s.createdAt) : '',
             subtotal: Number(s.subtotal || 0),
             discount: Number(s.discount || 0),
-            gst: Number((s.orderTax || 0) + (s.gst || 0)),
+            gst: Number(s.gst || 0),
             orderTax: Number(s.orderTax || 0),
             shipping: Number(s.shipping || 0),
             status: s.status || 'Completed',
             grandTotal: Number(s.total || 0),
             paid: Number(s.paid || 0),
             due: Number(s.due || 0),
+            cashReceived: s.cashReceived,
             paymentStatus: s.paymentStatus || 'Unpaid',
             biller: s.biller || 'Admin',
             items: s.items || [],
+            isInterState: s.isInterState,
+            warehouseId: s.warehouseId,
             previousDue: s.previousDue !== undefined ? Number(s.previousDue) : 0,
             advancePayment: s.advancePayment !== undefined ? Number(s.advancePayment) : 0,
             showPreviousBalance: s.showPreviousBalance !== undefined ? Boolean(s.showPreviousBalance) : (Number(s.previousDue || 0) > 0 || Number(s.advancePayment || 0) > 0),
@@ -398,7 +414,7 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
       minWidth: 160,
       render: (_: any, item: any) => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <Image source={{ uri: item.avatar }} style={{ width: 28, height: 28, borderRadius: 14 }} />
+          <CustomerInitial name={item.customerName} />
           <Text style={{ color: theme.colors.text, fontWeight: '500' }}>{item.customerName}</Text>
         </View>
       )
@@ -415,7 +431,7 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
       title: 'Date', 
       flex: 1,
       minWidth: 100,
-      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{value}</Text>
+      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{showDate(value)}</Text>
     },
     { 
       key: 'status', 
@@ -465,8 +481,8 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
     { 
       key: 'biller', 
       title: 'Biller', 
-      width: 90,
-      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{value}</Text>
+      width: 110,
+      render: (value: string) => <Text numberOfLines={1} style={{ color: theme.colors.textSecondary }}>{value}</Text>
     },
     { 
       key: 'syncStatus', 
@@ -577,13 +593,13 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
       <View style={[styles.mobileCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
         <View style={styles.cardHeader}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, marginRight: 8 }}>
-            <Image source={{ uri: item.avatar }} style={{ width: 32, height: 32, borderRadius: 16 }} />
+            <CustomerInitial name={item.customerName} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.cardTitle, { color: theme.colors.text }]} numberOfLines={1}>
                 {item.customerName}
               </Text>
               <Text style={[styles.cardSubtitle, { color: theme.colors.textSecondary }]}>
-                {item.reference} • {item.date}
+                {item.reference} • {showDate(item.date)}
               </Text>
             </View>
           </View>
@@ -639,6 +655,7 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
     <View style={[styles.container, { backgroundColor: theme.colors.background, padding: isMobile ? 8 : 16 }]}>
       <AdvancedTable
         title="POS Orders"
+        rowActionsWidth={64}
         subtitle="Manage your pos orders and sales transactions"
         headerActions={headerActions}
         columns={columns}
@@ -678,7 +695,7 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
 
               <ScrollView style={{ padding: 16, maxHeight: 400 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <Text style={{ color: theme.colors.textSecondary }}>Date: {selectedOrder.date}</Text>
+                  <Text style={{ color: theme.colors.textSecondary }}>Date: {showDate(selectedOrder.date)}</Text>
                   <Text style={{ color: theme.colors.textSecondary }}>Status: {selectedOrder.status}</Text>
                 </View>
 
@@ -708,10 +725,10 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
                       <Text style={{ color: '#EF4444' }}>-₹{Number(selectedOrder.discount).toFixed(2)}</Text>
                     </View>
                   )}
-                  {Number(selectedOrder.gst || 0) > 0 && (
+                  {Number((selectedOrder.orderTax || 0) + (selectedOrder.gst || 0)) > 0 && (
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                       <Text style={{ color: theme.colors.textSecondary }}>Taxes & GST:</Text>
-                      <Text style={{ color: theme.colors.text }}>₹{Number(selectedOrder.gst).toFixed(2)}</Text>
+                      <Text style={{ color: theme.colors.text }}>₹{Number((selectedOrder.orderTax || 0) + (selectedOrder.gst || 0)).toFixed(2)}</Text>
                     </View>
                   )}
                   {Number(selectedOrder.shipping || 0) > 0 && (
@@ -844,6 +861,7 @@ export const PosOrdersScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) =>
 };
 
 const styles = StyleSheet.create({
+  initial: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   modalOverlay: { flex: 1 },
   modalOverlayCenter: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16 },
   modalBox: { width: '90%', maxWidth: 500, borderRadius: 12, borderWidth: 1, overflow: 'hidden' },

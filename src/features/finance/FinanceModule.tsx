@@ -6,6 +6,7 @@ import { IncomeListScreen } from './screens/IncomeListScreen';
 import { IncomeCategoryListScreen } from './screens/IncomeCategoryListScreen';
 import { BankAccountListScreen } from './screens/BankAccountListScreen';
 import { MoneyTransferListScreen } from './screens/MoneyTransferListScreen';
+import { BalanceSheetScreen } from './screens/BalanceSheetScreen';
 import { TrialBalanceScreen } from './screens/TrialBalanceScreen';
 import { CashFlowScreen } from './screens/CashFlowScreen';
 import { AccountStatementScreen } from './screens/AccountStatementScreen';
@@ -34,6 +35,8 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
         return <BankAccountListScreen onNavigateTab={onNavigateTab} />;
       case 'money_transfer':
         return <MoneyTransferListScreen />;
+      case 'balance_sheet':
+        return <BalanceSheetScreen />;
       case 'trial_balance':
         return <TrialBalanceScreen />;
       case 'cash_flow':

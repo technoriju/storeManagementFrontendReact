@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { attendanceRepository } from '../../../core/repositories/AttendanceRepository';
 import { Attendance } from '../../../types/models';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const ATTENDANCE_QUERY_KEY = ['hrm_attendance'];
 
@@ -25,7 +26,7 @@ export const useAddAttendance = () => {
         employeeId: data.employeeId || 0,
         employeeName: data.employeeName || '',
         departmentName: data.departmentName || '',
-        date: data.date || new Date().toISOString().split('T')[0],
+        date: data.date || getLocalDateString(),
         clockIn: data.clockIn || '09:00',
         clockOut: data.clockOut || '18:00',
         status: data.status || 'PRESENT',

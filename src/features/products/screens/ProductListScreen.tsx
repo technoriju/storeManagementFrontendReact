@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import { usePermissions } from '../../../core/auth/usePermissions';
 import { View, StyleSheet, Text, Pressable, Image, Alert, Platform } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
@@ -14,8 +15,6 @@ import { API_ENDPOINTS } from '../../../core/api/api-urls';
 import { categoryRepository } from '../../../core/repositories/CategoryRepository';
 import { brandRepository } from '../../../core/repositories/BrandRepository';
 import {
-  FileText,
-  FileSpreadsheet,
   RefreshCw,
   PlusCircle,
   Download,
@@ -24,6 +23,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
+import { ExportButtons, loadAllPages } from '../../../shared/components/data-display/ExportButtons';
 
 interface Props {
   onNavigate: (screen: ProductScreenType, productId?: string | number) => void;
@@ -36,6 +36,7 @@ export const ProductListScreen: React.FC<Props> = ({ onNavigate }) => {
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [searchQuery, setSearchQuery] = useState('');
+  const { can } = usePermissions();
   const [tableProducts, setTableProducts] = useState<any[]>([]);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -276,7 +277,7 @@ export const ProductListScreen: React.FC<Props> = ({ onNavigate }) => {
       key: 'syncStatus', 
       title: 'Sync', 
       width: 95,
-      render: (value: string | undefined) => <SyncBadge status={value} />
+      render: (value: string | undefined) => <SyncBadge status={value || 'synced'} />
     },
   ];
 
@@ -311,12 +312,20 @@ export const ProductListScreen: React.FC<Props> = ({ onNavigate }) => {
     ]}>
       {!isMobile && (
         <>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileText size={16} color="#E11D48" />
-          </Pressable>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileSpreadsheet size={16} color="#10B981" />
-          </Pressable>
+          <ExportButtons
+            title="Products"
+            columns={[{ key: 'sku', title: 'SKU' }, { key: 'name', title: 'Product Name' }, { key: 'categoryName', title: 'Category' }, { key: 'brandName', title: 'Brand' }, { key: 'purchasePrice', title: 'Purchase', align: 'right' }, { key: 'wholesalePrice', title: 'Wholesale', align: 'right' }, { key: 'retailPrice', title: 'Retail', align: 'right' }, { key: 'stockQuantity', title: 'Qty', align: 'right' }]}
+            getRows={() =>
+              loadAllPages((p, limit) =>
+                fetchPaginatedProducts({
+                  page: p,
+                  limit,
+                  search: searchQuery,
+                  categoryId: Number(selectedCategory) || undefined,
+                  brandId: Number(selectedBrand) || undefined,
+                }),
+              )}
+          />
         </>
       )}
       <Pressable 
@@ -449,12 +458,16 @@ export const ProductListScreen: React.FC<Props> = ({ onNavigate }) => {
       <Pressable style={[styles.rowActionBtn, { borderColor: theme.colors.border }]} onPress={() => onNavigate('details', item.id)}>
         <Eye size={16} color={theme.colors.textSecondary} />
       </Pressable>
-      <Pressable style={[styles.rowActionBtn, { borderColor: theme.colors.border }]} onPress={() => onNavigate('form', item.id)}>
-        <Edit size={16} color={theme.colors.textSecondary} />
-      </Pressable>
-      <Pressable style={[styles.rowActionBtn, { borderColor: theme.colors.border }]} onPress={() => handleDeleteProduct(item)}>
-        <Trash2 size={16} color="#EF4444" />
-      </Pressable>
+      {can('products:edit') && (
+        <Pressable style={[styles.rowActionBtn, { borderColor: theme.colors.border }]} onPress={() => onNavigate('form', item.id)}>
+          <Edit size={16} color={theme.colors.textSecondary} />
+        </Pressable>
+      )}
+      {can('products:delete') && (
+        <Pressable style={[styles.rowActionBtn, { borderColor: theme.colors.border }]} onPress={() => handleDeleteProduct(item)}>
+          <Trash2 size={16} color="#EF4444" />
+        </Pressable>
+      )}
     </>
   );
 
@@ -481,7 +494,7 @@ export const ProductListScreen: React.FC<Props> = ({ onNavigate }) => {
               SKU: {item.sku || 'N/A'}
             </Text>
           </View>
-          <SyncBadge status={item.syncStatus} />
+          <SyncBadge status={item.syncStatus || 'synced'} />
         </View>
 
         <View style={[styles.cardTagRow, { borderColor: theme.colors.divider }]}>
@@ -515,18 +528,22 @@ export const ProductListScreen: React.FC<Props> = ({ onNavigate }) => {
             >
               <Eye size={15} color={theme.colors.textSecondary} />
             </Pressable>
-            <Pressable
-              style={[styles.rowActionBtn, { borderColor: theme.colors.border }]}
-              onPress={() => onNavigate('form', item.id)}
-            >
-              <Edit size={15} color={theme.colors.textSecondary} />
-            </Pressable>
-            <Pressable
-              style={[styles.rowActionBtn, { borderColor: theme.colors.border }]}
-              onPress={() => handleDeleteProduct(item)}
-            >
-              <Trash2 size={15} color="#EF4444" />
-            </Pressable>
+            {can('products:edit') && (
+              <Pressable
+                style={[styles.rowActionBtn, { borderColor: theme.colors.border }]}
+                onPress={() => onNavigate('form', item.id)}
+              >
+                <Edit size={15} color={theme.colors.textSecondary} />
+              </Pressable>
+            )}
+            {can('products:delete') && (
+              <Pressable
+                style={[styles.rowActionBtn, { borderColor: theme.colors.border }]}
+                onPress={() => handleDeleteProduct(item)}
+              >
+                <Trash2 size={15} color="#EF4444" />
+              </Pressable>
+            )}
           </View>
         </View>
       </View>

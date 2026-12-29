@@ -68,6 +68,14 @@ export const useDeleteSupplier = () => {
 
   return useMutation({
     mutationFn: async (id: number) => {
+      // Same rule as the server, so the reason shows at once and also offline
+      const supplier = await supplierRepository.getById(id);
+      const balance = Number(supplier?.outstandingBalance || 0);
+      if (Math.abs(balance) >= 0.01) {
+        throw new Error(
+          `${supplier?.name} has ${balance > 0 ? 'a due' : 'an advance'} of ₹${Math.abs(balance).toFixed(2)}. Settle it before deleting.`,
+        );
+      }
       await supplierRepository.delete(id, true);
       return id;
     },

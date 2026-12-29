@@ -116,6 +116,9 @@ export const useAccountStatement = (accountId?: number, query?: any) => {
         if (response.data) return response.data;
       } catch {}
 
+      // The device has only the transfers of an account: the balance of a past day needs the server
+      if (query?.startDate || query?.endDate) return null;
+
       // Fallback: local SQLite statement
       const account = await bankAccountRepository.getById(accountId);
       if (!account) return null;

@@ -1,22 +1,55 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { RefreshCw, Trash2 } from 'lucide-react-native';
+import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
+import { RefreshCw } from 'lucide-react-native';
 import { useTheme } from '../../../shared/theme/theme';
+import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { outboxRepo, OutboxItem, OutboxStatus } from '../../../core/sync/outbox';
 import { syncEngine } from '../../../core/sync/SyncEngine';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
+import { showDateTime } from '../../../shared/utils/dateUtils';
+import { SettingsCard, SettingsPage } from '../components/SettingsKit';
 
-const STATUS_COLORS: Record<OutboxStatus, { text: string; background: string }> = {
-  PENDING: { text: '#B45309', background: '#FEF3C7' },
-  IN_FLIGHT: { text: '#0369A1', background: '#E0F2FE' },
-  FAILED: { text: '#B91C1C', background: '#FEE2E2' },
+const STATUS: Record<OutboxStatus, { label: string; color: string }> = {
+  PENDING: { label: 'Waiting', color: '#D97706' },
+  IN_FLIGHT: { label: 'Sending', color: '#0284C7' },
+  FAILED: { label: 'Not accepted', color: '#EF4444' },
 };
+// Existing databases can contain rows written before status was set.
+const UNKNOWN_STATUS = { label: 'Unknown', color: '#64748B' };
 
-const UNKNOWN_STATUS_COLOR = { text: '#475569', background: '#F1F5F9' };
+const OPERATION: Record<string, string> = { CREATE: 'New', UPDATE: 'Change of', DELETE: 'Delete' };
+
+const kindOf = (item: OutboxItem) => item.entityType.replace(/_/g, ' ');
+
+/** The kind of record with its name or bill number, e.g. products "Basmati Rice 5 kg" */
+const nameOf = (item: OutboxItem) => {
+  let entry: any = {};
+  try {
+    entry = JSON.parse(item.payload || '{}');
+  } catch {
+    // Shown without a name
+  }
+  const record = entry.sale || entry.purchase || entry.saleReturn || entry.purchaseReturn || entry;
+  const name =
+    record.name ||
+    record.invoiceNumber ||
+    record.returnNumber ||
+    record.quotationNumber ||
+    record.orderNumber ||
+    record.transferNumber ||
+    record.referenceNumber ||
+    record.reference ||
+    record.accountName ||
+    record.employeeName ||
+    record.productName ||
+    [record.firstName, record.lastName].filter(Boolean).join(' ') ||
+    record.category;
+  return typeof name === 'string' && name ? `${kindOf(item)} "${name}"` : kindOf(item);
+};
 
 const formatDate = (value: string) => {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? '-' : showDateTime(value);
 };
 
 export const SyncSettingsScreen = () => {
@@ -49,130 +82,101 @@ export const SyncSettingsScreen = () => {
   };
 
   const removeItem = (item: OutboxItem) => {
+    const name = nameOf(item);
+    const question =
+      item.operation === 'CREATE'
+        ? `This new record (${name}) is not on the server. Removing it deletes it from this device too. Remove it?`
+        : `Give up this change (${item.operation.toLowerCase()} ${name})? The version on the server stays.`;
     const remove = async () => {
-      await outboxRepo.remove(item.id);
+      try {
+        await syncEngine.discard(item);
+      } catch (e: any) {
+        Alert.alert('Not removed', String(e?.message || e));
+      }
       await syncEngine.refreshPendingCount();
       await loadItems();
     };
 
     if (Platform.OS === 'web') {
-      if ((globalThis as any).confirm(`Remove ${item.operation} ${item.entityType} ${item.entityId}?`)) {
-        void remove();
-      }
+      if ((globalThis as any).confirm(question)) void remove();
       return;
     }
 
-    Alert.alert('Remove queue item', `Remove ${item.operation} ${item.entityType} ${item.entityId}?`, [
+    Alert.alert('Remove queue item', question, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Remove', style: 'destructive', onPress: () => void remove() },
     ]);
   };
 
-  const pending = items.filter((item) => item.status === 'PENDING').length;
-  const failed = items.filter((item) => item.status === 'FAILED').length;
+  const count = (status: OutboxStatus) => items.filter((item) => item.status === status).length;
+  const failed = count('FAILED');
+  const figures = [
+    { label: 'State', value: syncStatus.charAt(0).toUpperCase() + syncStatus.slice(1), color: theme.colors.primary },
+    { label: 'Not sent yet', value: String(items.length), color: theme.colors.text },
+    { label: 'Waiting', value: String(count('PENDING')), color: theme.colors.text },
+    { label: 'Not accepted', value: String(failed), color: failed > 0 ? theme.colors.error : theme.colors.text },
+  ];
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: theme.colors.background }]} contentContainerStyle={styles.content}>
-      <View style={styles.headingRow}>
-        <View>
-          <Text style={[styles.title, { color: theme.colors.text }]}>Sync queue</Text>
-          <Text style={[styles.description, { color: theme.colors.textSecondary }]}>Background sync jobs and retry status.</Text>
-        </View>
-        <Pressable style={[styles.refreshButton, { borderColor: theme.colors.border }]} onPress={() => void refresh()} disabled={isRefreshing}>
-          <RefreshCw size={16} color={theme.colors.primary} />
-          <Text style={[styles.refreshText, { color: theme.colors.primary }]}>{isRefreshing ? 'Syncing' : 'Sync now'}</Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.summaryRow}>
-        <Summary label="Connection" value={syncStatus} color={theme.colors.primary} theme={theme} />
-        <Summary label="Queue" value={String(items.length)} color={theme.colors.text} theme={theme} />
-        <Summary label="Pending" value={String(pending)} color="#B45309" theme={theme} />
-        <Summary label="Failed" value={String(failed)} color="#B91C1C" theme={theme} />
-      </View>
-
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <View style={[styles.table, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
-          <View style={[styles.row, styles.headerRow, { borderBottomColor: theme.colors.border }]}>
-            <Cell text="Status" width={120} muted />
-            <Cell text="Operation" width={110} muted />
-            <Cell text="Entity" width={130} muted />
-            <Cell text="ID" width={150} muted />
-            <Cell text="Retries" width={80} muted />
-            <Cell text="Created" width={190} muted />
-            <Cell text="Error" width={320} muted />
-            <Cell text="Action" width={170} muted />
+    <SettingsPage
+      title="Sync Queue"
+      description="Entries of this device that are not on the server yet. They are sent by themselves as soon as the server is reached."
+      action={
+        <AppButton
+          title={isRefreshing ? 'Syncing' : 'Sync now'}
+          variant="outline"
+          icon={<RefreshCw size={15} color={theme.colors.primary} />}
+          onPress={() => void refresh()}
+          disabled={isRefreshing}
+        />
+      }
+    >
+      <View style={styles.figures}>
+        {figures.map((f) => (
+          <View key={f.label} style={[styles.figure, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
+            <Text style={[styles.small, { color: theme.colors.textSecondary }]}>{f.label}</Text>
+            <Text style={[styles.value, { color: f.color }]}>{f.value}</Text>
           </View>
+        ))}
+      </View>
 
-          {items.length === 0 ? (
-            <Text style={[styles.empty, { color: theme.colors.textSecondary }]}>Queue empty. Background sync is clear.</Text>
-          ) : items.map((item) => {
-            // Existing databases can contain rows written before status was set.
-            const statusColor = STATUS_COLORS[item.status] ?? UNKNOWN_STATUS_COLOR;
-            return (
-              <View key={item.id} style={[styles.row, { borderBottomColor: theme.colors.border }]}>
-                <View style={styles.cell}><Text style={[styles.badge, { color: statusColor.text, backgroundColor: statusColor.background }]}>{item.status}</Text></View>
-                <Cell text={item.operation} width={110} />
-                <Cell text={item.entityType} width={130} />
-                <Cell text={String(item.entityId)} width={150} />
-                <Cell text={String(item.retryCount)} width={80} />
-                <Cell text={formatDate(item.createdAt)} width={190} />
-                <Cell text={item.lastError || '-'} width={320} />
-                <View style={[styles.cell, styles.actionCell]}>
-                  {item.status === 'FAILED' && (
-                    <Pressable style={styles.deleteButton} onPress={() => retryItem(item)}>
-                      <Text style={[styles.deleteText, styles.retryText]}>Retry</Text>
-                    </Pressable>
-                  )}
-                  <Pressable style={styles.deleteButton} onPress={() => removeItem(item)}>
-                    <Trash2 size={15} color="#B91C1C" />
-                    <Text style={styles.deleteText}>Remove</Text>
-                  </Pressable>
+      <SettingsCard title="Entries">
+        {items.length === 0 && <Text style={{ color: theme.colors.textSecondary }}>Nothing is waiting. Everything is on the server.</Text>}
+        {items.map((item, i) => {
+          const status = STATUS[item.status] ?? UNKNOWN_STATUS;
+          return (
+            <View key={item.id} style={[styles.row, i > 0 && { borderTopWidth: 1, borderTopColor: theme.colors.divider }]}>
+              <View style={styles.text}>
+                <View style={styles.nameRow}>
+                  <Text style={[styles.name, { color: theme.colors.text }]}>
+                    {OPERATION[item.operation] || item.operation} {nameOf(item)}
+                  </Text>
+                  <Text style={[styles.badge, { color: status.color, backgroundColor: status.color + '1F' }]}>{status.label}</Text>
                 </View>
+                <Text style={[styles.small, { color: theme.colors.textSecondary }]}>
+                  No. {String(item.entityId)} · {formatDate(item.createdAt)}
+                  {item.retryCount > 0 ? ` · tried ${item.retryCount} times` : ''}
+                </Text>
+                {!!item.lastError && <Text style={[styles.small, { color: status.color }]}>{item.lastError}</Text>}
               </View>
-            );
-          })}
-        </View>
-      </ScrollView>
-    </ScrollView>
+              {item.status === 'FAILED' && <AppButton title="Retry" size="small" variant="outline" onPress={() => void retryItem(item)} />}
+              <AppButton title="Remove" size="small" variant="text" textStyle={{ color: theme.colors.error }} onPress={() => removeItem(item)} />
+            </View>
+          );
+        })}
+      </SettingsCard>
+    </SettingsPage>
   );
 };
 
-const Summary = ({ label, value, color, theme }: any) => (
-  <View style={[styles.summary, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
-    <Text style={[styles.summaryLabel, { color: theme.colors.textSecondary }]}>{label}</Text>
-    <Text style={[styles.summaryValue, { color }]}>{value}</Text>
-  </View>
-);
-
-const Cell = ({ text, width, muted }: { text: string; width: number; muted?: boolean }) => (
-  <View style={[styles.cell, { width }]}><Text style={[styles.cellText, muted && styles.headerText]} numberOfLines={1}>{text}</Text></View>
-);
-
 const styles = StyleSheet.create({
-  actionCell: { width: 170, flexDirection: 'row', gap: 8 },
-  retryText: { color: '#1D4ED8' },
-  container: { flex: 1 },
-  content: { padding: 28, gap: 20 },
-  headingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16 },
-  title: { fontSize: 28, fontWeight: '700', letterSpacing: -0.6 },
-  description: { fontSize: 14, marginTop: 5 },
-  refreshButton: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 7, paddingHorizontal: 13, paddingVertical: 9 },
-  refreshText: { fontSize: 13, fontWeight: '600' },
-  summaryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  summary: { minWidth: 130, flexGrow: 1, borderWidth: 1, borderRadius: 8, padding: 14 },
-  summaryLabel: { fontSize: 12, marginBottom: 6 },
-  summaryValue: { fontSize: 20, fontWeight: '700' },
-  table: { minWidth: 870, borderWidth: 1, borderRadius: 8, overflow: 'hidden' },
-  row: { minHeight: 52, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1 },
-  headerRow: { minHeight: 42 },
-  cell: { paddingHorizontal: 12, justifyContent: 'center' },
-  cellText: { fontSize: 13 },
-  headerText: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  badge: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, fontSize: 11, fontWeight: '700' },
-  empty: { padding: 24, textAlign: 'center' },
-  deleteButton: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  deleteText: { color: '#B91C1C', fontSize: 12, fontWeight: '600' },
+  figures: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  figure: { flexGrow: 1, flexBasis: 140, borderWidth: 1, borderRadius: 12, padding: 14 },
+  value: { fontSize: 19, fontWeight: '700', marginTop: 4 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingTop: 10 },
+  text: { flexGrow: 1, flexShrink: 1, flexBasis: 220 },
+  nameRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  name: { fontSize: 14, fontWeight: '600' },
+  small: { fontSize: 12, lineHeight: 18 },
+  badge: { fontSize: 11, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, overflow: 'hidden' },
 });
-
-

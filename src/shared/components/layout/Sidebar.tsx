@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { View, StyleSheet, Text, TouchableOpacity, ScrollView, Animated, useWindowDimensions, Platform } from 'react-native';
+import { Alert, View, StyleSheet, Text, TouchableOpacity, ScrollView, Animated, useWindowDimensions, Platform } from 'react-native';
 import { useTheme } from '../../theme/theme';
 import { useAuthStore } from '../../../core/auth/auth.store';
+import { outboxRepo } from '../../../core/sync/outbox';
 import { usePermissions, hasPermission } from '../../../core/auth/usePermissions';
 import { Icon, IconName } from '../Icon';
 import { useShortcutSettingsStore } from '../../../features/settings/store/shortcutSettings.store';
@@ -29,7 +30,7 @@ type MenuSection = {
 };
 
 // Data based on the screenshot
-const menuSections: MenuSection[] = [
+export const menuSections: MenuSection[] = [
   {
     title: 'Main',
     items: [
@@ -41,15 +42,12 @@ const menuSections: MenuSection[] = [
     items: [
       { id: 'products', label: 'Products', icon: 'box', permission: 'inventory:view' },
       { id: 'add_product', label: 'Add Product', icon: 'plus-square', permission: 'products:create' },
-      { id: 'expired_products', label: 'Expired Products', icon: 'alert-circle', permission: 'inventory:view' },
       { id: 'low_stocks', label: 'Low Stocks', icon: 'trending-down', permission: 'inventory:view' },
       { id: 'category', label: 'Category', icon: 'list', permission: 'inventory:view' },
       { id: 'sub_category', label: 'Sub Category', icon: 'columns', permission: 'inventory:view' },
       { id: 'brands', label: 'Brands', icon: 'triangle', permission: 'inventory:view' },
       { id: 'units', label: 'Units', icon: 'box', permission: 'inventory:view' },
       { id: 'sub_units', label: 'Sub Units', icon: 'copy', permission: 'inventory:view' },
-      { id: 'variant_attributes', label: 'Variant Attributes', icon: 'file-text', permission: 'inventory:view' },
-      { id: 'warranties', label: 'Warranties', icon: 'award', permission: 'inventory:view' },
       { id: 'print_barcode', label: 'Print Barcode', icon: 'maximize', permission: 'barcode:print' },
       { id: 'print_qr_code', label: 'Print QR Code', icon: 'grid', permission: 'barcode:print' },
     ]
@@ -59,13 +57,14 @@ const menuSections: MenuSection[] = [
     items: [
       { id: 'manage_stock', label: 'Manage Stock', icon: 'layers', permission: 'stock:manage' },
       { id: 'stock_adjustment', label: 'Stock Adjustment', icon: 'git-merge', permission: 'stock:adjustment' },
-      { id: 'stock_transfer', label: 'Stock Transfer', icon: 'upload', permission: 'stock:transfer' },
+      { id: 'stock_transfer', label: 'Stock Transfer', icon: 'shuffle', permission: 'stock:transfer' },
     ]
   },
   {
     title: 'Sales',
     items: [
       { id: 'pos', label: 'Sales', icon: 'monitor', permission: 'pos:create' },     
+      { id: 'fast_billing', label: 'Fast Billing', icon: 'maximize', permission: 'pos:create' },
       { id: 'invoices', label: 'Invoices', icon: 'file-text', permission: 'invoices:view' },
       { id: 'sales_return', label: 'Sales Return', icon: 'corner-down-left', permission: 'sales:return' },
       { id: 'quotation', label: 'Quotation', icon: 'file', permission: 'quotations:view' }      
@@ -119,8 +118,6 @@ const menuSections: MenuSection[] = [
       { id: 'customer_payment', label: 'Customer Payment', icon: 'dollar-sign', permission: 'customers:manage' },
       { id: 'suppliers', label: 'Suppliers', icon: 'user', permission: 'suppliers:manage' },
       { id: 'supplier_payment', label: 'Supplier Payment', icon: 'dollar-sign', permission: 'suppliers:manage' },
-      { id: 'stores', label: 'Stores', icon: 'home', permission: 'branches:manage' },
-      { id: 'warehouses', label: 'Warehouses', icon: 'archive', permission: 'warehouses:manage' },
     ]
   },
   {
@@ -192,7 +189,6 @@ const menuSections: MenuSection[] = [
       { id: 'users', label: 'Users', icon: 'shield', permission: 'users:view' },
       { id: 'roles_permissions', label: 'Roles & Permissions', icon: 'key', permission: 'roles:view' },
       { id: 'sync_queue', label: 'Sync Queue', icon: 'refresh-cw', permission: 'sync:manage' },
-      { id: 'delete_account_request', label: 'Delete Account Request', icon: 'trash-2', permission: 'users:manage' },
       { id: 'view_local_db', label: 'View Local DB', icon: 'list', permission: 'settings:general' },
       { id: 'delete_local_db', label: 'Delete Local DB', icon: 'trash-2', permission: 'settings:general' },
     ]
@@ -207,10 +203,13 @@ const menuSections: MenuSection[] = [
         hasChevron: true,
         permission: 'settings:general',
         subItems: [
-          { id: 'invoice_preview', label: 'Invoice Preview', permission: 'settings:general' },
-          { id: 'invoice', label: 'Invoice Format', permission: 'settings:general' },
-          { id: 'business', label: 'Business Profile', permission: 'settings:general' },
+          { id: 'invoice', label: 'Invoice', permission: 'settings:general' },
           { id: 'printers', label: 'Printers', permission: 'printers:manage' },
+          { id: 'gst', label: 'GST', permission: 'settings:general' },
+          { id: 'business', label: 'Business Profile', permission: 'settings:general' },
+          { id: 'warehouses', label: 'Branches & Warehouses', permission: 'warehouses:manage' },
+          { id: 'payment_accounts', label: 'Payment Accounts', permission: 'settings:general' },
+          { id: 'financial_year', label: 'Financial Year', permission: '*' },
           { id: 'shortcuts', label: 'Shortcuts', permission: 'settings:general' },
         ]
       }
@@ -219,7 +218,7 @@ const menuSections: MenuSection[] = [
 ];
 
 const CUSTOM_COLORS = {
-  activeBg: '#FFF4EC',
+  activeBg: 'rgba(248, 147, 68, 0.13)',
   activeText: '#F89344',
   headerText: '#1A2F5C',
   iconInactive: '#7B809A',
@@ -240,7 +239,9 @@ const MenuItemComponent = ({
   collapsed?: boolean;
   onExpandSidebar?: () => void;
 }) => {
-  const { getShortcutBadgeForAction, showShortcutBadges } = useShortcutSettingsStore();
+  const { getShortcutBadgeForAction, showShortcutBadges: badgesOn } = useShortcutSettingsStore();
+  // A phone has no keyboard, and the badges cover the menu names there
+  const showShortcutBadges = useWindowDimensions().width >= 768 && badgesOn;
   const shortcutBadge = showShortcutBadges ? getShortcutBadgeForAction(item.id) : null;
   const hasSubItems = item.subItems && item.subItems.length > 0;
   const hasChevron = item.hasChevron || hasSubItems;
@@ -371,7 +372,7 @@ const MenuItemComponent = ({
             color={isActiveGroup ? CUSTOM_COLORS.activeText : CUSTOM_COLORS.iconInactive}
             style={{ marginRight: 12 }}
           />
-          <Text style={[
+          <Text numberOfLines={1} style={[
             styles.itemText,
             { color: isActiveGroup ? CUSTOM_COLORS.activeText : theme.colors.textSecondary },
             isActiveGroup && styles.itemTextActive
@@ -384,22 +385,22 @@ const MenuItemComponent = ({
           {shortcutBadge && (
             <View style={[
               styles.sidebarShortcutBadge,
-              isActiveGroup && { backgroundColor: '#FFE4CC', borderColor: '#FDBA74' }
+              isActiveGroup && { backgroundColor: 'rgba(248, 147, 68, 0.22)', borderColor: '#FDBA74' }
             ]}>
               <Text style={[
                 styles.sidebarShortcutBadgeText,
                 isActiveGroup && { color: CUSTOM_COLORS.activeText }
               ]}>
-                {shortcutBadge}
+                {shortBadge(shortcutBadge)}
               </Text>
             </View>
           )}
 
           {hasChevron && (
-            <Animated.View style={{ transform: [{ rotate: hasSubItems ? spin : '0deg' }] }}>
+            <Animated.View style={{ marginLeft: 6, transform: [{ rotate: hasSubItems ? spin : '0deg' }] }}>
               <View style={[
                 styles.chevronContainer,
-                isActiveGroup && { backgroundColor: '#FFE4CC' }
+                isActiveGroup && { backgroundColor: 'rgba(248, 147, 68, 0.22)' }
               ]}>
                 <Icon 
                   name="chevron-right" 
@@ -439,13 +440,13 @@ const MenuItemComponent = ({
                 {subShortcutBadge && (
                   <View style={[
                     styles.sidebarShortcutBadge,
-                    isSubItemActive && { backgroundColor: '#FFE4CC', borderColor: '#FDBA74' }
+                    isSubItemActive && { backgroundColor: 'rgba(248, 147, 68, 0.22)', borderColor: '#FDBA74' }
                   ]}>
                     <Text style={[
                       styles.sidebarShortcutBadgeText,
                       isSubItemActive && { color: CUSTOM_COLORS.activeText }
                     ]}>
-                      {subShortcutBadge}
+                      {shortBadge(subShortcutBadge)}
                     </Text>
                   </View>
                 )}
@@ -458,9 +459,25 @@ const MenuItemComponent = ({
   );
 };
 
+// "Alt + Shift + C" is wider than the space next to the name of the page
+const shortBadge = (keys: string) => keys.replace('Shift', 'Sh').replace(/ \+ /g, '+');
+
 export const Sidebar = ({ activeItem, onItemPress, isDrawer, collapsed = false, onExpandSidebar }: any) => {
   const theme = useTheme();
   const { logout } = useAuthStore();
+
+  const handleLogout = async () => {
+    const unsent = await outboxRepo.getPendingCount().catch(() => 0);
+    if (unsent === 0) return logout();
+    Alert.alert(
+      `${unsent} ${unsent === 1 ? 'entry is' : 'entries are'} not on the server yet`,
+      'They stay on this device and are sent after the next login here. Log out now?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Logout', onPress: () => void logout() },
+      ],
+    );
+  };
   const { permissions, userRole, isAdmin } = usePermissions();
   const { width } = useWindowDimensions();
   
@@ -514,7 +531,7 @@ export const Sidebar = ({ activeItem, onItemPress, isDrawer, collapsed = false, 
               {isCollapsed ? (
                 index > 0 ? <View style={styles.collapsedSectionDivider} /> : null
               ) : (
-                <Text style={styles.sectionTitle}>
+                <Text style={[styles.sectionTitle, theme.isDark && { color: theme.colors.text }]}>
                   {section.title}
                 </Text>
               )}
@@ -542,7 +559,7 @@ export const Sidebar = ({ activeItem, onItemPress, isDrawer, collapsed = false, 
       <View style={[styles.footer, isCollapsed && styles.footerCollapsed]}>
         <TouchableOpacity
           style={[styles.item, isCollapsed && styles.itemCollapsed]}
-          onPress={logout}
+          onPress={() => void handleLogout()}
           accessibilityLabel="Logout"
           {...(Platform.OS === 'web' ? { title: 'Logout' } : {})}
         >
@@ -564,7 +581,7 @@ export const Sidebar = ({ activeItem, onItemPress, isDrawer, collapsed = false, 
 
 const styles = StyleSheet.create({
   container: { 
-    width: 250, 
+    width: 284, 
     borderRightWidth: 1, 
     height: '100%', 
     flexDirection: 'column' 
@@ -623,8 +640,11 @@ const styles = StyleSheet.create({
   itemLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
+    marginRight: 4,
   },
   itemText: {
+    flexShrink: 1,
     fontSize: 14,
     fontWeight: '500',
   },
@@ -635,7 +655,7 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(100, 116, 139, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -661,36 +681,34 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   sidebarShortcutBadge: {
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(100, 116, 139, 0.12)',
     borderRadius: 4,
-    paddingHorizontal: 5,
+    paddingHorizontal: 3,
     paddingVertical: 2,
-    marginRight: 6,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: 'rgba(100, 116, 139, 0.25)',
   },
   sidebarShortcutBadgeText: {
     fontSize: 10,
     fontWeight: '600',
     color: '#64748B',
-    fontFamily: Platform.OS === 'web' ? 'monospace' : undefined,
   },
   collapsedSectionDivider: {
     height: 1,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: 'rgba(100, 116, 139, 0.25)',
     width: 32,
     alignSelf: 'center',
     marginVertical: 8,
   },
   divider: {
     height: 1,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(100, 116, 139, 0.12)',
     marginTop: 2,
     marginHorizontal: 20,
   },
   footer: {
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: 'rgba(100, 116, 139, 0.12)',
     paddingVertical: 16,
     paddingHorizontal: 20,
   },

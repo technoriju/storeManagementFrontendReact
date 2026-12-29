@@ -28,6 +28,8 @@ const normalizePaginatedSale = (s: any): Sale => {
 
   return {
     ...s,
+    // The day of the bill, not the day it was typed in
+    date: s.date || s.saleDate,
     customerName: s.customer?.name || s.customerName || 'Walk-in Customer',
     customerPhone: (s as any).customer?.phone || (s as any).customerPhone || '',
     customerAddress: (s as any).customer?.address || (s as any).customerAddress || '',
@@ -44,11 +46,26 @@ const normalizePaginatedSale = (s: any): Sale => {
   };
 };
 
+/** Page of the server, with the bills it does not have yet on top of the first page */
 export const fetchPaginatedSales = async (params: {
   page?: number;
   limit?: number;
   search?: string;
 }): Promise<PaginatedSalesResult> => {
+  const result = await fetchSalesPage(params);
+  if (!result.fromServer || result.page > 1) return result;
+  // A bill can be in both lists while it is being sent
+  const unsent = (await saleRepository.getUnsent(params.search)).filter(
+    (sale) => !result.data.some((s: any) => s.clientRequestId?.endsWith(`:${sale.id}`)),
+  );
+  return { ...result, data: [...unsent, ...result.data], total: result.total + unsent.length };
+};
+
+const fetchSalesPage = async (params: {
+  page?: number;
+  limit?: number;
+  search?: string;
+}): Promise<PaginatedSalesResult & { fromServer?: boolean }> => {
   const page = params.page || 1;
   const limit = params.limit || 10;
   const search = params.search || '';
@@ -66,6 +83,7 @@ export const fetchPaginatedSales = async (params: {
     if (raw?.data && typeof raw.data === 'object' && Array.isArray(raw.data.data)) {
       const p = raw.data;
       return {
+        fromServer: true,
         data: p.data.map(normalizePaginatedSale),
         total: Number(p.total ?? p.data.length),
         page: Number(p.page ?? page),
@@ -76,6 +94,7 @@ export const fetchPaginatedSales = async (params: {
 
     if (raw && typeof raw === 'object' && Array.isArray(raw.data) && (raw.total !== undefined || raw.totalPages !== undefined)) {
       return {
+        fromServer: true,
         data: raw.data.map(normalizePaginatedSale),
         total: Number(raw.total ?? raw.data.length),
         page: Number(raw.page ?? page),
@@ -88,6 +107,7 @@ export const fetchPaginatedSales = async (params: {
     if (Array.isArray(list)) {
       const offset = (page - 1) * limit;
       return {
+        fromServer: true,
         data: list.slice(offset, offset + limit).map(normalizePaginatedSale),
         total: list.length,
         page,
@@ -165,13 +185,7 @@ export const useCreateSale = () => {
     onSuccess: (newSale) => {
       queryClient.setQueryData(SALE_QUERY_KEY, (old: Sale[] | undefined) => {
         if (!old) return [newSale];
-        const filtered = old.filter(
-          (item) =>
-            item.id !== newSale.id &&
-            item.invoiceNumber !== newSale.invoiceNumber &&
-            (!newSale.reference || item.reference !== newSale.reference)
-        );
-        return [newSale, ...filtered];
+        return [newSale, ...old.filter((item) => item.id !== newSale.id)];
       });
       queryClient.invalidateQueries({ queryKey: SALE_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: CUSTOMER_QUERY_KEY });

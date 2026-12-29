@@ -2,9 +2,9 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export type PaperSize = '80mm' | '140x210mm' | 'halfA4Landscape' | '58mm' | 'A4' | 'A5' | 'Custom';
+export type PaperSize = '80mm' | '140x210mm' | 'halfA4Landscape';
 export type DefaultPreviewType = 'receipt' | '140x210mm' | 'halfA4Landscape' | 'invoice';
-export type TaxDisplay = 'exclusive' | 'inclusive' | 'none';
+export type TaxDisplay = 'exclusive' | 'none';
 
 import { settingRepository } from '../../../core/repositories/SettingRepository';
 
@@ -28,35 +28,63 @@ export interface BusinessProfile {
 export interface InvoiceSettings {
   defaultPreviewType: DefaultPreviewType;
   paperSize: PaperSize;
-  showLogo: boolean;
-  showBusinessName: boolean;
-  showAddress: boolean;
-  showGstin: boolean;
-  showInvoiceNumber: boolean;
-  columns: {
-    item: boolean;
-    rate: boolean;
-    qty: boolean;
-    amount: boolean;
-  };
   taxDisplay: TaxDisplay;
   footerMessage: string;
+  /** Empty = the standard text of each paper size */
+  termsText: string;
   showSignature: boolean;
   showTerms: boolean;
-  showCustomerInfo: boolean;
   showBankDetails: boolean;
   showQrCode: boolean;
   printColorMode: 'bw' | 'color';
   businessProfile: BusinessProfile;
 }
 
+/** GST rules of the shop */
+export interface GstSettings {
+  /** IGST on new bills for a party in another state */
+  igstEnabled: boolean;
+  /** Suggested for new products */
+  defaultRate: number;
+  pricesIncludeGst: boolean;
+  defaultHsn: string;
+}
+
+/** What the server keeps for every device */
+export interface SharedSettings {
+  business_profile: BusinessProfile;
+  invoice_settings: Pick<InvoiceSettings, (typeof BILL_FIELDS)[number]>;
+  gst_settings: GstSettings;
+  payment_accounts: Record<string, number>;
+}
+
 interface InvoiceSettingsState {
   settings: InvoiceSettings;
-  updateSetting: <K extends keyof InvoiceSettings>(key: K, value: InvoiceSettings[K]) => void;
-  updateColumn: (columnKey: keyof InvoiceSettings['columns'], value: boolean) => void;
-  updateBusinessProfile: (updates: Partial<BusinessProfile>) => void;
+  gst: GstSettings;
+  /** Bank or cash account of each payment method, e.g. {"CASH": 1} */
+  paymentAccounts: Record<string, number>;
+  /** Shared settings that were saved once, here or on another device */
+  savedKeys: string[];
+  /** Paper and colour: only this device, because printers differ */
+  updateSetting: (key: 'paperSize' | 'printColorMode' | 'defaultPreviewType', value: any) => void;
   setDefaultPreviewType: (type: DefaultPreviewType) => void;
+  /** "Save" on a settings page: this device and, through the sync queue, all others */
+  saveShared: <K extends keyof SharedSettings>(key: K, value: SharedSettings[K]) => Promise<void>;
+  applyShared: (key: keyof SharedSettings, value: any) => void;
 }
+
+const BILL_FIELDS = [
+  'taxDisplay',
+  'footerMessage',
+  'termsText',
+  'showSignature',
+  'showTerms',
+  'showBankDetails',
+  'showQrCode',
+] as const;
+
+export const billSettingsOf = (s: InvoiceSettings): SharedSettings['invoice_settings'] =>
+  Object.fromEntries(BILL_FIELDS.map((k) => [k, s[k]])) as any;
 
 const defaultBusinessProfile: BusinessProfile = {
   businessName: 'Tarama Enterprise',
@@ -65,7 +93,7 @@ const defaultBusinessProfile: BusinessProfile = {
   phone: '+91 9732513820 / 8617633023',
   email: 'taramaenterprise41@gmail.com',
   gstin: '19BOBPP9698M1ZR',
-  pan: 'AABCM1234F',
+  pan: 'BOBPP9698M',
   state: 'West Bengal',
   stateCode: '19',
   bankName: 'SBI Bank',
@@ -75,35 +103,47 @@ const defaultBusinessProfile: BusinessProfile = {
   upiId: '8617633023@okbizaxis',
 };
 
+/** PAN and state code are part of the GSTIN, so a printed bill can never show ones that contradict it. */
+export const taxIdsOf = (b: BusinessProfile): { pan: string; stateCode: string } =>
+  /^\d{2}[A-Z]{5}\d{4}[A-Z]/i.test(b.gstin || '')
+    ? { pan: b.gstin.slice(2, 12).toUpperCase(), stateCode: b.gstin.slice(0, 2) }
+    : { pan: b.pan || '', stateCode: b.stateCode || '' };
+
 const defaultSettings: InvoiceSettings = {
   defaultPreviewType: '140x210mm',
   paperSize: '140x210mm',
-  showLogo: true,
-  showBusinessName: true,
-  showAddress: true,
-  showGstin: true,
-  showInvoiceNumber: true,
-  columns: {
-    item: true,
-    rate: true,
-    qty: true,
-    amount: true,
-  },
   taxDisplay: 'exclusive',
   footerMessage: 'Thank you for your business! Visit Again.',
+  termsText: '',
   showSignature: true,
   showTerms: true,
-  showCustomerInfo: true,
   showBankDetails: true,
   showQrCode: true,
   printColorMode: 'bw',
   businessProfile: defaultBusinessProfile,
 };
 
+const defaultGst: GstSettings = { igstEnabled: true, defaultRate: 0, pricesIncludeGst: false, defaultHsn: '' };
+
 export const useInvoiceSettingsStore = create<InvoiceSettingsState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       settings: defaultSettings,
+      gst: defaultGst,
+      paymentAccounts: {},
+      savedKeys: [],
+      saveShared: async (key, value) => {
+        get().applyShared(key, value);
+        await settingRepository.saveShared(key, value);
+      },
+      applyShared: (key, value) =>
+        set((state) => ({
+          savedKeys: [...new Set([...state.savedKeys, key])],
+          ...(key === 'business_profile' ? { settings: { ...state.settings, businessProfile: value } } : {}),
+          ...(key === 'invoice_settings' ? { settings: { ...state.settings, ...value } } : {}),
+          ...(key === 'gst_settings' ? { gst: { ...defaultGst, ...value } } : {}),
+          ...(key === 'payment_accounts' ? { paymentAccounts: value || {} } : {}),
+        })),
       updateSetting: (key, value) =>
         set((state) => {
           const newSettings: InvoiceSettings = {
@@ -114,9 +154,9 @@ export const useInvoiceSettingsStore = create<InvoiceSettingsState>()(
             const paperVal = value as PaperSize;
             if (paperVal === '140x210mm') {
               newSettings.defaultPreviewType = '140x210mm';
-            } else if (paperVal === 'halfA4Landscape' || paperVal === 'A4' || paperVal === 'A5') {
+            } else if (paperVal === 'halfA4Landscape') {
               newSettings.defaultPreviewType = 'halfA4Landscape';
-            } else if (paperVal === '80mm' || paperVal === '58mm') {
+            } else if (paperVal === '80mm') {
               newSettings.defaultPreviewType = 'receipt';
             }
             settingRepository.set('paper_size', String(value)).catch(console.error);
@@ -137,26 +177,6 @@ export const useInvoiceSettingsStore = create<InvoiceSettingsState>()(
           }
           return { settings: newSettings };
         }),
-      updateColumn: (columnKey, value) =>
-        set((state) => ({
-          settings: {
-            ...state.settings,
-            columns: {
-              ...state.settings.columns,
-              [columnKey]: value,
-            },
-          },
-        })),
-      updateBusinessProfile: (updates) =>
-        set((state) => ({
-          settings: {
-            ...state.settings,
-            businessProfile: {
-              ...state.settings.businessProfile,
-              ...updates,
-            },
-          },
-        })),
       setDefaultPreviewType: (type: DefaultPreviewType) => {
         let paperSize: PaperSize = '80mm';
         if (type === '140x210mm') {
@@ -181,9 +201,32 @@ export const useInvoiceSettingsStore = create<InvoiceSettingsState>()(
     {
       name: 'billing_invoice_settings',
       storage: createJSONStorage(() => AsyncStorage),
+      // Settings added in a newer version start with their default
+      merge: (saved: any, current) => ({
+        ...current,
+        ...saved,
+        settings: { ...current.settings, ...saved?.settings },
+        gst: { ...current.gst, ...saved?.gst },
+      }),
     }
   )
 );
+
+settingRepository.onShared = (key, value) => useInvoiceSettingsStore.getState().applyShared(key, value);
+
+/** State code of a GSTIN (its first two digits); null when it is not a GSTIN. Same rule as on the server. */
+export const gstStateCode = (gstin?: string | null): string | null => {
+  const g = String(gstin || '').trim().toUpperCase();
+  return /^\d{2}[A-Z]{5}\d{4}[A-Z][0-9A-Z]{3}$/.test(g) ? g.slice(0, 2) : null;
+};
+
+/** A new bill to this party carries IGST. Without a valid GSTIN the party counts as inside the state. */
+export const isInterStateParty = (partyGstin?: string | null): boolean => {
+  const { gst, settings } = useInvoiceSettingsStore.getState();
+  const own = gstStateCode(settings.businessProfile.gstin);
+  const party = gstStateCode(partyGstin);
+  return Boolean(gst.igstEnabled && own && party && own !== party);
+};
 
 export const initSettingsFromDb = async () => {
   try {

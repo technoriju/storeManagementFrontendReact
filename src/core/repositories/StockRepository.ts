@@ -2,6 +2,7 @@ import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { outboxRepo } from '../sync/outbox';
+import { changeWarehouseStock, countedStock, getWarehouseStock } from './warehouseStock';
 
 export interface StockItem {
   id: string | number;
@@ -19,6 +20,10 @@ export interface StockItem {
   currentStock: number;
   lowStockThreshold: number;
   stockValue: number;
+  /** More was sold than was there, in at least one warehouse */
+  belowZero: boolean;
+  /** Which warehouses, e.g. "Shop B: -3" */
+  belowZeroIn?: string;
   status: 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK';
   updatedAt?: string;
 }
@@ -30,6 +35,7 @@ export interface StockSummary {
   lowStockCount: number;
   outOfStockCount: number;
   inStockCount: number;
+  belowZeroCount: number;
 }
 
 export interface StockTransactionRecord {
@@ -38,6 +44,7 @@ export interface StockTransactionRecord {
   productName: string;
   sku?: string;
   type: string;
+  /** Change of the stock: negative when goods went out */
   quantity: number;
   previousStock: number;
   newStock: number;
@@ -91,6 +98,7 @@ class StockRepository {
     categoryId?: number;
     brandId?: number;
     status?: string;
+    warehouseId?: number;
   }): Promise<{ items: StockItem[]; summary: StockSummary }> {
     // 1. Try fetching from Backend API
     try {
@@ -99,6 +107,7 @@ class StockRepository {
       if (filters?.categoryId) params.categoryId = filters.categoryId;
       if (filters?.brandId) params.brandId = filters.brandId;
       if (filters?.status) params.status = filters.status;
+      if (filters?.warehouseId) params.warehouseId = filters.warehouseId;
 
       const res = await apiClient.get(API_ENDPOINTS.INVENTORY.STOCKS, { params });
       const data = res.data?.data || res.data;
@@ -119,11 +128,16 @@ class StockRepository {
           currentStock: Number(item.currentStock || 0),
           lowStockThreshold: Number(item.lowStockLevel || 10),
           stockValue: Number(item.stockValue || 0),
+          belowZero: Boolean(item.belowZero),
+          belowZeroIn: (item.warehouses || [])
+            .filter((w: any) => Number(w.quantity) < 0)
+            .map((w: any) => `${w.warehouseName}: ${Number(w.quantity)}`)
+            .join(', '),
           status: item.status || 'IN_STOCK',
           updatedAt: item.updatedAt,
         }));
 
-        const summary: StockSummary = data.summary || this.calculateSummary(mappedItems);
+        const summary: StockSummary = { belowZeroCount: 0, ...(data.summary || this.calculateSummary(mappedItems)) };
         return { items: mappedItems, summary };
       }
     } catch {
@@ -134,13 +148,24 @@ class StockRepository {
     try {
       const res = await db.execute(`SELECT * FROM products ORDER BY name ASC`);
       const rawRows = this.extractRows(res);
+      const inWarehouse = filters?.warehouseId ? await getWarehouseStock(filters.warehouseId) : null;
+      const belowZeroIn = new Map<number, string>(
+        this.extractRows(
+          await db.execute(
+            `SELECT s.productId, GROUP_CONCAT(w.name || ': ' || s.quantity, ', ') as places
+             FROM warehouse_stock s JOIN warehouses w ON w.id = s.warehouseId WHERE s.quantity < 0 GROUP BY s.productId`,
+          ),
+        ).map((r) => [Number(r.productId), String(r.places)]),
+      );
 
       let items: StockItem[] = rawRows.map((row: any) => {
-        const currentStock = Number(row.stockQuantity ?? row.openingStock ?? 0);
+        const currentStock = inWarehouse
+          ? inWarehouse[Number(row.id)] || 0
+          : Number(row.stockQuantity ?? row.openingStock ?? 0);
         const lowStockThreshold = Number(row.lowStockThreshold || 10);
         const purchasePrice = Number(row.purchasePrice ?? row.cost ?? 0);
         const retailPrice = Number(row.retailPrice ?? row.price ?? 0);
-        const stockValue = Number((currentStock * purchasePrice).toFixed(2));
+        const stockValue = Number((currentStock * Number(row.averageCost ?? purchasePrice)).toFixed(2));
 
         let status: 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' = 'IN_STOCK';
         if (currentStock <= 0) {
@@ -165,6 +190,8 @@ class StockRepository {
           currentStock,
           lowStockThreshold,
           stockValue,
+          belowZero: currentStock < 0 || (!inWarehouse && belowZeroIn.has(Number(row.id))),
+          belowZeroIn: belowZeroIn.get(Number(row.id)),
           status,
           updatedAt: row.updatedAt,
         };
@@ -187,12 +214,13 @@ class StockRepository {
       if (filters?.brandId) {
         items = items.filter((i) => i.brandId === Number(filters.brandId));
       }
+
+      // The cards count every product, also when only the low ones are listed
+      const summary = this.calculateSummary(items);
       if (filters?.status) {
         const s = filters.status.toUpperCase();
-        items = items.filter((i) => i.status === s);
+        items = items.filter((i) => (s === 'BELOW_ZERO' ? i.belowZero : i.status === s));
       }
-
-      const summary = this.calculateSummary(items);
       return { items, summary };
     } catch (e) {
       console.warn('Failed to query local products for stock:', e);
@@ -205,6 +233,7 @@ class StockRepository {
           lowStockCount: 0,
           outOfStockCount: 0,
           inStockCount: 0,
+          belowZeroCount: 0,
         },
       };
     }
@@ -229,6 +258,7 @@ class StockRepository {
       lowStockCount,
       outOfStockCount,
       inStockCount,
+      belowZeroCount: items.filter((i) => i.belowZero).length,
     };
   }
 
@@ -237,12 +267,16 @@ class StockRepository {
     const qtyToAdd = Number(payload.quantity);
     const nowIso = new Date().toISOString();
     const reference = payload.reference || `STK-${Date.now()}`;
+    // Idempotency key: the server applies a retried addition only once
+    const clientRequestId = `add:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`;
+    let before: any = null;
 
     // 1. Update local SQLite DB
     try {
       const getRes = await db.execute(`SELECT * FROM products WHERE id = ?`, [numProductId]);
       const rawRows = this.extractRows(getRes);
       const product = rawRows[0];
+      before = product;
       const prevStock = product ? Number(product.stockQuantity || 0) : 0;
       const newStock = prevStock + qtyToAdd;
 
@@ -276,6 +310,7 @@ class StockRepository {
           nowIso,
         ],
       );
+      await changeWarehouseStock(numProductId, qtyToAdd, Number(payload.warehouseId));
     } catch (localErr) {
       console.warn('Local SQLite update error on addStock:', localErr);
     }
@@ -291,10 +326,34 @@ class StockRepository {
           unitCost: payload.unitCost,
           notes: payload.notes,
           warehouseId: payload.warehouseId,
+          clientRequestId,
         });
         return apiRes.data?.data || apiRes.data;
-      } catch (apiErr) {
-        console.warn('Backend sync deferred for addStock (will sync later):', apiErr);
+      } catch (apiErr: any) {
+        if (apiErr?.response) {
+          // The server answered and refused: undo the local change and show the reason (as adjustStock does)
+          if (before) {
+            try {
+              await db.execute(`UPDATE products SET stockQuantity = ?, purchasePrice = ? WHERE id = ?`, [
+                before.stockQuantity,
+                before.purchasePrice,
+                numProductId,
+              ]);
+              await changeWarehouseStock(numProductId, -qtyToAdd, Number(payload.warehouseId));
+            } catch {
+              // best effort: the next product pull restores the server figure
+            }
+          }
+          throw apiErr;
+        }
+        console.warn('Backend sync deferred for addStock, queuing in outbox:', apiErr);
+        await outboxRepo.add('stock_adjustments', Date.now(), 'CREATE', {
+          ...payload,
+          reference,
+          clientRequestId,
+          isAddStock: true,
+        });
+        void import('../sync/SyncEngine').then(({ syncEngine }) => syncEngine.refreshPendingCount());
       }
     }
     return {
@@ -323,19 +382,23 @@ class StockRepository {
       const product = rawRows[0];
       prevStock = product ? Number(product.stockQuantity || 0) : 0;
 
-      newStock = prevStock;
+      // Counted is one warehouse; the product keeps the total of all
+      const here = await countedStock(numProductId, prevStock, Number(payload.warehouseId));
+      let counted = here;
       if (payload.adjustmentType === 'ADD') {
-        newStock = prevStock + qty;
+        counted = here + qty;
       } else if (payload.adjustmentType === 'SUBTRACT') {
-        newStock = Math.max(0, prevStock - qty);
+        counted = Math.max(0, here - qty);
       } else if (payload.adjustmentType === 'SET') {
-        newStock = Math.max(0, qty);
+        counted = Math.max(0, qty);
       }
+      newStock = Number((prevStock + counted - here).toFixed(4));
 
       await db.execute(
         `UPDATE products SET stockQuantity = ?, updatedAt = ? WHERE id = ?`,
         [newStock, nowIso, numProductId],
       );
+      await changeWarehouseStock(numProductId, newStock - prevStock, Number(payload.warehouseId));
       localApplied = true;
 
       await db.execute(
@@ -382,6 +445,7 @@ class StockRepository {
           if (localApplied) {
             try {
               await db.execute(`UPDATE products SET stockQuantity = ? WHERE id = ?`, [prevStock, numProductId]);
+              await changeWarehouseStock(numProductId, prevStock - newStock, Number(payload.warehouseId));
             } catch {
               // best effort: the next product pull restores the server figure
             }
@@ -418,6 +482,19 @@ class StockRepository {
   async syncOutboxAdjustment(item: any): Promise<void> {
     const payload = typeof item.payload === 'string' ? JSON.parse(item.payload) : item.payload;
     if (!payload || !payload.productId) return;
+    if (payload.isAddStock) {
+      await apiClient.post(API_ENDPOINTS.INVENTORY.ADD_STOCK, {
+        productId: Number(payload.productId),
+        quantity: Number(payload.quantity),
+        reason: payload.reason,
+        reference: payload.reference,
+        unitCost: payload.unitCost,
+        notes: payload.notes,
+        warehouseId: payload.warehouseId,
+        clientRequestId: payload.clientRequestId,
+      });
+      return;
+    }
     await apiClient.post(API_ENDPOINTS.INVENTORY.ADJUST_STOCK, {
       productId: Number(payload.productId),
       adjustmentType: payload.adjustmentType,
@@ -444,7 +521,7 @@ class StockRepository {
             productName: tx.productName,
             sku: tx.sku,
             type: tx.transactionType,
-            quantity: Math.abs(Number(tx.unitQuantity || tx.baseQuantity || 0)),
+            quantity: Number(tx.baseQuantity || 0),
             previousStock: 0,
             newStock: 0,
             reason: tx.referenceId,
@@ -473,7 +550,7 @@ class StockRepository {
         productName: r.productName,
         sku: r.sku,
         type: r.type,
-        quantity: Math.abs(Number(r.quantity || 0)),
+        quantity: Number(r.newStock || 0) - Number(r.previousStock || 0),
         previousStock: Number(r.previousStock || 0),
         newStock: Number(r.newStock || 0),
         reason: r.reason,

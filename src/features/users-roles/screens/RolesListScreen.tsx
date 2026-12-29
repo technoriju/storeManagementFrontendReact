@@ -194,7 +194,9 @@ export const RolesListScreen: React.FC = () => {
     }
 
     const confirmDelete = () => {
-      deleteRoleMutation.mutate(role.id);
+      deleteRoleMutation.mutate(role.id, {
+        onError: (err: any) => Alert.alert('Cannot delete role', err?.message || 'Failed to delete role.'),
+      });
     };
 
     if (Platform.OS === 'web') {
@@ -305,7 +307,7 @@ export const RolesListScreen: React.FC = () => {
       </View>
 
       {/* Main Table Card */}
-      <View style={[styles.tableCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+      <View>
         <AdvancedTable
           title="Role & Privilege Management"
           subtitle="Define organizational roles and configure granular module permissions"
@@ -562,11 +564,6 @@ const styles = StyleSheet.create({
   kpiLabel: {
     fontSize: 12,
     marginTop: 2,
-  },
-  tableCard: {
-    borderRadius: 12,
-    borderWidth: 1,
-    overflow: 'hidden',
   },
   roleCell: {
     flexDirection: 'row',

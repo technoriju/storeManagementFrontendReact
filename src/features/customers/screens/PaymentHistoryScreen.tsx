@@ -27,6 +27,7 @@ import {
   CreditCard,
   Eye,
   Trash2,
+  Pencil,
   ChevronDown,
   Check,
   Building2,
@@ -34,6 +35,7 @@ import {
   ArrowLeft,
 } from 'lucide-react-native';
 import { PaymentFormModal } from './PaymentFormScreen';
+import { showDate, showDateTime } from '../../../shared/utils/dateUtils';
 
 interface Props {
   route?: any;
@@ -71,6 +73,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
   const [paymentModalVisible, setPaymentModalVisible] = useState(false);
   const [modalInitialEntityType, setModalInitialEntityType] = useState<'customer' | 'supplier'>('customer');
   const [modalInitialPaymentType, setModalInitialPaymentType] = useState<'receive' | 'pay'>('receive');
+  const [editedPayment, setEditedPayment] = useState<Payment | null>(null);
   const [viewedPayment, setViewedPayment] = useState<Payment | null>(null);
 
   const lastSyncedAt = useSyncStore((s) => s.lastSyncedAt);
@@ -181,6 +184,8 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
 
     payments.forEach((p) => {
       const amt = Number(p.amount) || 0;
+      // A balance correction changes the ledger only, no money moved
+      if (String(p.method || '').toLowerCase() === 'adjustment') return;
       if (p.type === 'receive') {
         totalIn += amt;
         inCount += 1;
@@ -253,31 +258,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
   const handleDeletePayment = (payment: Payment) => {
     const doDelete = async () => {
       try {
-        // Rollback balance on deletion
-        if (payment.customerId) {
-          const cust = await customerRepository.getById(payment.customerId);
-          if (cust) {
-            const rollbackDelta = payment.type === 'receive' ? payment.amount : -payment.amount;
-            await customerRepository.update({
-              ...cust,
-              outstandingBalance: (cust.outstandingBalance || 0) + rollbackDelta,
-              updatedAt: new Date().toISOString(),
-              syncStatus: 'pending_update',
-            });
-          }
-        } else if (payment.supplierId) {
-          const supp = await supplierRepository.getById(payment.supplierId);
-          if (supp) {
-            const rollbackDelta = payment.type === 'pay' ? payment.amount : -payment.amount;
-            await supplierRepository.update({
-              ...supp,
-              outstandingBalance: (supp.outstandingBalance || 0) + rollbackDelta,
-              updatedAt: new Date().toISOString(),
-              syncStatus: 'pending_update',
-            });
-          }
-        }
-
+        // Puts the balance of the customer / supplier back as well
         await paymentRepository.delete(payment.id);
         loadData();
       } catch (e) {
@@ -386,7 +367,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
       {/* Method Dropdown */}
       <View style={styles.dropdownWrap}>
         <TouchableOpacity
-          style={[styles.filterDropdown, { borderColor: theme.colors.border }]}
+          style={[styles.filterDropdown, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}
           onPress={() => setShowMethodDropdown(!showMethodDropdown)}
         >
           <Text style={[styles.filterDropdownText, { color: theme.colors.text }]}>
@@ -397,7 +378,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
 
         {showMethodDropdown && (
           <View style={[styles.dropdownMenu, { borderColor: theme.colors.border }]}>
-            {['all', 'cash', 'upi', 'card', 'split', 'other'].map((m) => (
+            {['all', 'cash', 'upi', 'card', 'bank', 'cheque', 'split', 'other'].map((m) => (
               <TouchableOpacity
                 key={m}
                 style={[styles.dropdownMenuItem, methodFilter === m && { backgroundColor: '#F1F5F9' }]}
@@ -514,7 +495,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
         const d = new Date(item.createdAt);
         return (
           <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>
-            {d.toLocaleDateString()} {d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            {showDate(item.createdAt)} {d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </Text>
         );
       },
@@ -545,6 +526,15 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
       >
         <Eye size={15} color={theme.colors.textSecondary} />
       </Pressable>
+      {item.method !== ('adjustment' as string) && (
+        <Pressable
+          style={[styles.rowActionBtn, { borderColor: theme.colors.border }]}
+          onPress={() => setEditedPayment(item)}
+          accessibilityLabel="Edit payment"
+        >
+          <Pencil size={15} color={theme.colors.primary} />
+        </Pressable>
+      )}
       <Pressable
         style={[styles.rowActionBtn, { borderColor: theme.colors.border }]}
         onPress={() => handleDeletePayment(item)}
@@ -562,7 +552,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
       ? (item as any).customerName || (custId ? customerMap[custId]?.name : null) || (item as any).partyName || (custId ? `Customer #${custId}` : 'Customer')
       : (item as any).supplierName || (suppId ? supplierMap[suppId]?.name : null) || (item as any).partyName || (suppId ? `Supplier #${suppId}` : 'Supplier');
     const d = new Date(item.createdAt);
-    const dateStr = `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    const dateStr = `${showDate(item.createdAt)} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     const isReceive = item.type === 'receive';
 
     return (
@@ -620,6 +610,15 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
             >
               <Eye size={isMobile ? 13 : 15} color={theme.colors.textSecondary} />
             </Pressable>
+            {item.method !== ('adjustment' as string) && (
+              <Pressable
+                style={[styles.rowActionBtn, isMobile && styles.rowActionBtnMobile, { borderColor: theme.colors.border }]}
+                onPress={() => setEditedPayment(item)}
+                accessibilityLabel="Edit payment"
+              >
+                <Pencil size={isMobile ? 13 : 15} color={theme.colors.primary} />
+              </Pressable>
+            )}
             <Pressable
               style={[styles.rowActionBtn, isMobile && styles.rowActionBtnMobile, { borderColor: theme.colors.border }]}
               onPress={() => handleDeletePayment(item)}
@@ -808,8 +807,12 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
 
       {/* Add / Receive Payment Popup Modal */}
       <PaymentFormModal
-        visible={paymentModalVisible}
-        onClose={() => setPaymentModalVisible(false)}
+        visible={paymentModalVisible || !!editedPayment}
+        payment={editedPayment}
+        onClose={() => {
+          setPaymentModalVisible(false);
+          setEditedPayment(null);
+        }}
         onSuccess={loadData}
         initialEntityType={modalInitialEntityType}
         initialPaymentType={modalInitialPaymentType}
@@ -878,7 +881,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
 
               <View style={styles.dialogRow}>
                 <Text style={styles.dialogLabel}>Date & Time:</Text>
-                <Text style={styles.dialogVal}>{new Date(viewedPayment.createdAt).toLocaleString()}</Text>
+                <Text style={styles.dialogVal}>{showDateTime(viewedPayment.createdAt)}</Text>
               </View>
 
               <View style={styles.dialogRow}>

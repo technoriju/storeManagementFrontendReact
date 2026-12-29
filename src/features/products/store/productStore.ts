@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { Product, Category, Brand, Unit, UnitConversion } from '../types';
 import { apiClient } from '../../../core/api/api-client';
 import { API_ENDPOINTS } from '../../../core/api/api-urls';
+import { outboxRepo } from '../../../core/sync/outbox';
 import { productRepository } from '../../../core/repositories/ProductRepository';
 
 export interface PaginatedProductsResponse {
@@ -84,11 +85,6 @@ export const useProductStore = create<ProductState>((set, get) => ({
         await productRepository.delete(numId);
       }
     } catch {}
-    try {
-      if (!isNaN(numId)) {
-        await apiClient.delete(API_ENDPOINTS.PRODUCTS.BY_ID(numId));
-      }
-    } catch {}
   },
 
   setCategories: (categories) => set({ categories }),
@@ -104,14 +100,12 @@ export const useProductStore = create<ProductState>((set, get) => ({
   addUnitConversion: (conversion) => set((state) => ({ unitConversions: [...state.unitConversions, conversion] })),
 
   fetchProducts: async (force?: boolean) => {
-    // 1. Immediately hydrate from local SQLite if current products are empty
+    // 1. Immediately hydrate from local SQLite: it holds the stock after the bills made on this device,
+    // which the network step below may skip (cooldown)
     try {
-      const current = get().products;
-      if (!current || current.length === 0) {
-        const localProducts = await productRepository.getAll();
-        if (localProducts && localProducts.length > 0) {
-          set({ products: localProducts as any });
-        }
+      const localProducts = await productRepository.getAll();
+      if (localProducts && localProducts.length > 0) {
+        set({ products: localProducts as any });
       }
     } catch {}
 
@@ -131,10 +125,11 @@ export const useProductStore = create<ProductState>((set, get) => ({
     inFlightFetchPromise = (async () => {
       set({ isLoading: true, error: null });
       try {
+        const stockChanging = await outboxRepo.hasUnsentStockChange();
         const response = await apiClient.get(API_ENDPOINTS.PRODUCTS.BASE);
         const data = response.data?.data || response.data;
         if (Array.isArray(data)) {
-          const normalized = await productRepository.saveRawProducts(data);
+          const normalized = await productRepository.saveRawProducts(data, stockChanging);
           set({ products: normalized as any, isLoading: false });
           return;
         }
@@ -198,9 +193,11 @@ export const useProductStore = create<ProductState>((set, get) => ({
       // Handle TransformInterceptor wrapped paginated object: { statusCode, data: { data: [...], total, page, limit, totalPages } }
       if (raw?.data && typeof raw.data === 'object' && Array.isArray(raw.data.data)) {
         const p = raw.data;
+        // New products the server does not have yet stay on top of the first page
+        const unsent = page === 1 ? ((await productRepository.getUnsent(search)) as Product[]) : [];
         return {
-          data: p.data as Product[],
-          total: Number(p.total ?? p.data.length),
+          data: [...unsent, ...p.data] as Product[],
+          total: Number(p.total ?? p.data.length) + unsent.length,
           page: Number(p.page ?? page),
           limit: Number(p.limit ?? limit),
           totalPages: Number(p.totalPages ?? Math.max(1, Math.ceil((p.total ?? p.data.length) / limit))),

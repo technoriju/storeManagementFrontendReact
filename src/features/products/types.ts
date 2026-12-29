@@ -6,6 +6,8 @@ export interface Product {
   barcode?: string;
   hsn?: string;
   gst?: number;
+  /** The prices already contain the GST: bills must not add it */
+  isPriceInclusive?: boolean;
   description?: string;
   price: number;
   cost: number;

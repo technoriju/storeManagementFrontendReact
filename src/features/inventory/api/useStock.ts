@@ -16,6 +16,7 @@ export const useStockList = (filters?: {
   categoryId?: number;
   brandId?: number;
   status?: string;
+  warehouseId?: number;
 }) => {
   return useQuery<{ items: StockItem[]; summary: StockSummary }>({
     queryKey: [...STOCK_QUERY_KEY, filters],

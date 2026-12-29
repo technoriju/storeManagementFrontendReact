@@ -4,6 +4,8 @@ import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { db } from '../database/db';
 import { outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
+import { getLocalDateString } from '../../shared/utils/dateUtils';
+import { assertYearOpen } from './yearLock';
 
 export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
   protected tableName = 'money_transfers';
@@ -20,6 +22,7 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
   }
 
   async insert(entity: MoneyTransfer, shouldSync = true): Promise<void> {
+    if (shouldSync) await assertYearOpen(entity.transferDate);
     const localEntity: MoneyTransfer = { ...entity, syncStatus: shouldSync ? 'pending_insert' : 'synced' };
     await super.insert(localEntity, false);
 
@@ -56,6 +59,7 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
   async delete(itemOrId: number | MoneyTransfer, shouldSync = true): Promise<void> {
     const id = typeof itemOrId === 'number' ? itemOrId : itemOrId.id;
     const entity = typeof itemOrId === 'number' ? await this.getById(id) : itemOrId;
+    if (shouldSync) await assertYearOpen(entity?.transferDate);
     const syncEntity = entity || ({ id, backendId: id } as MoneyTransfer);
 
     // Reverse local balances if entity found
@@ -104,7 +108,7 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
       entity.fromAccountName || null,
       entity.toAccountName || null,
       Number(entity.amount || 0),
-      entity.transferDate || new Date().toISOString().slice(0, 10),
+      entity.transferDate || getLocalDateString(),
       entity.reference || null,
       entity.description || null,
       entity.status || 'COMPLETED',
@@ -149,13 +153,19 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
       let syncSuccess = false;
 
       if (operation === 'insert') {
-        const response = await apiClient.post(API_ENDPOINTS.BANKING.TRANSFERS, apiPayload);
+        const response = await apiClient.post(API_ENDPOINTS.BANKING.TRANSFERS, {
+          ...apiPayload,
+          clientRequestId: `transfer:${entity.createdAt}:${entity.id}`,
+        });
         const serverId = response.data?.id || (response.data?.data && response.data.data.id);
         if (serverId && serverId.toString() !== entity.id.toString()) {
+          // The list can have loaded the same record in between
+          await db.execute(`DELETE FROM money_transfers WHERE id = ?`, [Number(serverId)]);
           await db.execute(
             `UPDATE money_transfers SET id = ?, syncStatus = 'synced' WHERE id = ?`,
             [serverId.toString(), entity.id]
           );
+          await outboxRepo.rebaseEntity('money_transfers', entity.id, Number(serverId), Number(serverId));
           syncSuccess = true;
         } else if (response.status >= 200 && response.status < 300) {
           syncSuccess = true;
@@ -172,9 +182,7 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
       }
     } catch (error: any) {
       const responseStatus = error?.response?.status ?? error?.statusCode;
-      if (operation === 'delete' && responseStatus >= 400 && responseStatus < 500) {
-        return;
-      }
+      if (operation === 'delete' && responseStatus === 404) return;
       console.error(`Failed to sync transfer ${entity.id}:`, error);
       throw error;
     }
@@ -224,7 +232,7 @@ export class MoneyTransferRepository extends BaseRepository<MoneyTransfer> {
           fromAccountName: item.fromAccount?.accountName || `Account #${item.fromAccountId}`,
           toAccountName: item.toAccount?.accountName || `Account #${item.toAccountId}`,
           amount: Number(item.amount || 0),
-          transferDate: item.transferDate ? String(item.transferDate).slice(0, 10) : new Date().toISOString().slice(0, 10),
+          transferDate: item.transferDate ? getLocalDateString(item.transferDate) : getLocalDateString(),
           reference: item.reference || null,
           description: item.description || null,
           status: item.status || 'COMPLETED',

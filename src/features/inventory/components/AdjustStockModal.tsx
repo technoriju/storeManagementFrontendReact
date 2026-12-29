@@ -14,6 +14,8 @@ import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { ProductSearchSelect } from '../../../shared/components/inputs/ProductSearchSelect';
+import { WarehouseSelect } from '../../../shared/components/forms/WarehouseSelect';
+import { countedStock } from '../../../core/repositories/warehouseStock';
 import { X, SlidersHorizontal, AlertCircle, ArrowRight } from 'lucide-react-native';
 import { useProductStore } from '../../products/store/productStore';
 import { useAdjustStock } from '../api/useStock';
@@ -23,6 +25,7 @@ interface AdjustStockModalProps {
   visible: boolean;
   onClose: () => void;
   preselectedProductId?: number | string | null;
+  preselectedWarehouseId?: number;
   onSuccess?: () => void;
 }
 
@@ -32,6 +35,7 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
   visible,
   onClose,
   preselectedProductId,
+  preselectedWarehouseId,
   onSuccess,
 }) => {
   const theme = useTheme();
@@ -42,6 +46,8 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
   const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [adjustmentType, setAdjustmentType] = useState<AdjustmentType>('SET');
+  const [warehouseId, setWarehouseId] = useState<number | undefined>(undefined);
+  const [currentStock, setCurrentStock] = useState(0);
   const [quantity, setQuantity] = useState<string>('');
   const [reason, setReason] = useState<string>('Physical Inventory Recount');
   const [notes, setNotes] = useState<string>('');
@@ -59,17 +65,28 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
         setSelectedProduct(null);
       }
       setAdjustmentType('SET');
+      setWarehouseId(preselectedWarehouseId);
       setQuantity('');
       setReason('Physical Inventory Recount');
       setNotes('');
       setErrorMessage(null);
     }
-  }, [visible, preselectedProductId, fetchProductById]);
+  }, [visible, preselectedProductId, preselectedWarehouseId, fetchProductById]);
 
-  const currentStock = Number(
+  const totalStock = Number(
     selectedProduct?.stockQuantity ?? selectedProduct?.openingStock ?? 0,
   );
-  const unitName = selectedProduct?.unit || 'pcs';
+  // What is counted is one warehouse, not the total of all
+  useEffect(() => {
+    let active = true;
+    countedStock(Number(selectedProduct?.id), totalStock, warehouseId)
+      .catch(() => totalStock)
+      .then((n) => active && setCurrentStock(n));
+    return () => {
+      active = false;
+    };
+  }, [selectedProduct?.id, totalStock, warehouseId]);
+  const unitName = selectedProduct?.baseUnit?.shortName || selectedProduct?.unit || 'pcs';
 
   // Preview calculations
   const parsedQty = parseFloat(quantity) || 0;
@@ -111,6 +128,7 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
     try {
       await adjustStockMutation.mutateAsync({
         productId: Number(selectedProductId),
+        warehouseId,
         adjustmentType,
         quantity: numQty,
         reason: reason.trim() || 'Stock Adjustment',
@@ -196,6 +214,8 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
                 }}
               />
             </View>
+
+                <WarehouseSelect value={warehouseId} onSelect={setWarehouseId} />
 
                 {/* Adjustment Mode Selector */}
                 <View style={{ marginBottom: 16 }}>

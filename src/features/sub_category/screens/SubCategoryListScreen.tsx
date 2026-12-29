@@ -13,7 +13,8 @@ import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { useSubCategories, useAddSubCategory, useUpdateSubCategory, useDeleteSubCategory } from '../api/useSubCategory';
 import { useCategories } from '../../category/api/useCategory';
-import { RefreshCw, PlusCircle, Edit, Trash2, FileText, FileSpreadsheet } from 'lucide-react-native';
+import { RefreshCw, PlusCircle, Edit, Trash2 } from 'lucide-react-native';
+import { ExportButtons } from '../../../shared/components/data-display/ExportButtons';
 
 export const SubCategoryListScreen = () => {
   const theme = useTheme();
@@ -112,12 +113,11 @@ export const SubCategoryListScreen = () => {
     <View style={[styles.headerActionsWrapper, isMobile && styles.headerActionsWrapperMobile]}>
       {!isMobile && (
         <>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileText size={16} color="#E11D48" />
-          </Pressable>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileSpreadsheet size={16} color="#10B981" />
-          </Pressable>
+          <ExportButtons
+            title="Sub Categories"
+            columns={[{ key: 'name', title: 'Sub Category' }, { key: 'categoryName', title: 'Category' }, { key: 'description', title: 'Description' }, { key: 'status', title: 'Status' }]}
+            getRows={() => filteredSubCategories.map((c) => ({ ...c, categoryName: getCategoryName(c.categoryId) }))}
+          />
         </>
       )}
       <Pressable 

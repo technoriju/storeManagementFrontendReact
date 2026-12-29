@@ -12,7 +12,6 @@ import {
 import { paymentRepository } from '../../../core/repositories/PaymentRepository';
 import { customerRepository } from '../../../core/repositories/CustomerRepository';
 import { supplierRepository } from '../../../core/repositories/SupplierRepository';
-import { db } from '../../../core/database/db';
 import { PaymentMethod, PaymentType, Payment, Customer, Supplier } from '../../../types/models';
 import { useCustomerStore } from '../store/customerStore';
 import { useSupplierStore } from '../../suppliers/store/supplierStore';
@@ -20,6 +19,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CUSTOMER_QUERY_KEY } from '../api/useCustomer';
 import { SUPPLIER_QUERY_KEY } from '../../suppliers/api/useSupplier';
 import { syncEngine } from '../../../core/sync/SyncEngine';
+import { nextLocalId } from '../../../shared/utils/localId';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppSelect, AppSelectOption } from '../../../shared/components/forms/AppSelect';
@@ -29,6 +29,8 @@ const PAYMENT_METHODS: { label: string; value: PaymentMethod }[] = [
   { label: 'Cash', value: 'cash' },
   { label: 'UPI / QR', value: 'upi' },
   { label: 'Card', value: 'card' },
+  { label: 'Bank', value: 'bank' },
+  { label: 'Cheque', value: 'cheque' },
   { label: 'Split', value: 'split' },
   { label: 'Other', value: 'other' },
 ];
@@ -40,6 +42,8 @@ export interface PaymentFormModalProps {
   initialEntityType?: 'customer' | 'supplier';
   initialPaymentType?: 'receive' | 'pay';
   entityId?: number | null;
+  /** Change this saved payment instead of adding one */
+  payment?: Payment | null;
 }
 
 export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
@@ -49,6 +53,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
   initialEntityType = 'customer',
   initialPaymentType,
   entityId,
+  payment,
 }) => {
   const theme = useTheme();
   const { isMobile } = useResponsive();
@@ -83,10 +88,19 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
       setMethod('cash');
       setReference('');
       setNotes('');
+      if (payment) {
+        setActiveEntityType(payment.supplierId ? 'supplier' : 'customer');
+        setActivePaymentType(payment.type);
+        setSelectedPartyId(Number(payment.supplierId || payment.customerId) || null);
+        setAmount(String(payment.amount));
+        setMethod(String(payment.method).toLowerCase() as PaymentMethod);
+        setReference(payment.reference || '');
+        setNotes(payment.notes || '');
+      }
 
       loadParties();
     }
-  }, [visible, initialEntityType, initialPaymentType, entityId]);
+  }, [visible, initialEntityType, initialPaymentType, entityId, payment]);
 
   const loadParties = async () => {
     try {
@@ -96,14 +110,6 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
       ]);
       setCustomers(custList);
       setSuppliers(suppList);
-
-      if (!entityId) {
-        if (initialEntityType === 'customer' && custList.length > 0) {
-          setSelectedPartyId(custList[0].id);
-        } else if (initialEntityType === 'supplier' && suppList.length > 0) {
-          setSelectedPartyId(suppList[0].id);
-        }
-      }
     } catch (e) {
       console.error('Failed to load parties for payment form', e);
     }
@@ -138,17 +144,17 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
 
   const handleEntityTypeChange = (type: 'customer' | 'supplier') => {
     setActiveEntityType(type);
+    // The user has to choose: money saved on a party that was only preselected becomes a false advance
+    setSelectedPartyId(null);
     if (type === 'customer') {
       setActivePaymentType('receive');
-      setSelectedPartyId(customers[0]?.id || null);
     } else {
       setActivePaymentType('pay');
-      setSelectedPartyId(suppliers[0]?.id || null);
     }
   };
 
   const handleSave = async () => {
-    if (!selectedPartyId) {
+    if (!selectedPartyId && !payment) {
       Alert.alert('Validation Error', `Please select a ${activeEntityType}.`);
       return;
     }
@@ -163,131 +169,46 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
     try {
       const now = new Date().toISOString();
       const newPayment: Payment = {
-        id: Math.floor(Math.random() * -1000000000),
+        // The server tells payments apart by this id, so it must be unique over all devices
+        id: -nextLocalId(),
         amount: parsedAmount,
         method,
         type: activePaymentType,
         reference: reference.trim() || undefined,
         notes: notes.trim() || undefined,
-        customerId: activeEntityType === 'customer' ? selectedPartyId : undefined,
-        supplierId: activeEntityType === 'supplier' ? selectedPartyId : undefined,
+        customerId: activeEntityType === 'customer' ? selectedPartyId || undefined : undefined,
+        supplierId: activeEntityType === 'supplier' ? selectedPartyId || undefined : undefined,
         createdAt: now,
         updatedAt: now,
         syncStatus: 'pending_insert',
       };
 
-      await paymentRepository.insert(newPayment);
-
-      // Update party balances and allocate towards unpaid invoices
-      if (activeEntityType === 'customer') {
-        const customer = await customerRepository.getById(selectedPartyId);
-        if (customer) {
-          // 'receive' reduces customer balance (they paid their debt)
-          const delta = activePaymentType === 'receive' ? -parsedAmount : parsedAmount;
-          const updatedCustomer = {
-            ...customer,
-            outstandingBalance: (customer.outstandingBalance || 0) + delta,
-            updatedAt: now,
-            syncStatus: 'pending_update' as const,
-          };
-          await customerRepository.update(updatedCustomer);
-          updateCustomer(updatedCustomer);
-        }
-
-        // Allocate received payment towards customer's unpaid sales invoices (oldest first)
-        if (activePaymentType === 'receive') {
-          try {
-            const unpaidSalesRes = await db.execute(
-              `SELECT id, total, paid, due, paymentStatus FROM sales 
-               WHERE (customerId = ? OR customerId = ?) AND (status IS NULL OR LOWER(status) != 'cancelled')
-               ORDER BY id ASC`,
-              [selectedPartyId, String(selectedPartyId)]
-            );
-            let rawSales: any[] = [];
-            if (unpaidSalesRes.rows && Array.isArray(unpaidSalesRes.rows)) rawSales = unpaidSalesRes.rows;
-            else if (unpaidSalesRes.rows && typeof unpaidSalesRes.rows === 'object' && '_array' in unpaidSalesRes.rows) rawSales = (unpaidSalesRes.rows as any)._array;
-
-            let remainingToAllocate = parsedAmount;
-            for (const sRow of rawSales) {
-              if (remainingToAllocate <= 0) break;
-              const sTotal = Number(sRow.total || 0);
-              const sPaid = Number(sRow.paid || 0);
-              let sDue = Number(sRow.due !== undefined && sRow.due !== null ? sRow.due : Math.max(0, sTotal - sPaid));
-              if (sDue <= 0 && sTotal > sPaid && String(sRow.paymentStatus || '').toLowerCase() !== 'paid') sDue = sTotal - sPaid;
-              if (sDue <= 0) continue;
-
-              const alloc = Math.min(sDue, remainingToAllocate);
-              const newPaid = sPaid + alloc;
-              const newDue = Math.max(0, sDue - alloc);
-              const newStatus = newDue === 0 ? 'Paid' : 'Partial';
-
-              await db.execute(
-                `UPDATE sales SET paid = ?, due = ?, paymentStatus = ?, syncStatus = 'pending_update', updatedAt = ? WHERE id = ?`,
-                [newPaid, newDue, newStatus, now, sRow.id]
-              );
-              remainingToAllocate -= alloc;
-            }
-          } catch (allocErr) {
-            console.warn('Failed to allocate payment to unpaid sales:', allocErr);
-          }
-        }
+      // Both change the party balance and pay its oldest open bills
+      if (payment) {
+        await paymentRepository.update({
+          ...payment,
+          amount: parsedAmount,
+          method,
+          reference: reference.trim(),
+          notes: notes.trim(),
+        });
       } else {
-        const supplier = await supplierRepository.getById(selectedPartyId);
-        if (supplier) {
-          // 'pay' reduces supplier balance (we paid our debt)
-          const delta = activePaymentType === 'pay' ? -parsedAmount : parsedAmount;
-          const updatedSupplier = {
-            ...supplier,
-            outstandingBalance: (supplier.outstandingBalance || 0) + delta,
-            updatedAt: now,
-            syncStatus: 'pending_update' as const,
-          };
-          await supplierRepository.update(updatedSupplier);
-          updateSupplier(updatedSupplier);
-        }
-
-        // Allocate payment towards supplier's unpaid purchase bills (oldest first)
-        if (activePaymentType === 'pay') {
-          try {
-            const unpaidPurRes = await db.execute(
-              `SELECT id, total, paid, due, paymentStatus FROM purchases 
-               WHERE (supplierId = ? OR supplierId = ?) AND (status IS NULL OR LOWER(status) != 'cancelled')
-               ORDER BY id ASC`,
-              [selectedPartyId, String(selectedPartyId)]
-            );
-            let rawPurs: any[] = [];
-            if (unpaidPurRes.rows && Array.isArray(unpaidPurRes.rows)) rawPurs = unpaidPurRes.rows;
-            else if (unpaidPurRes.rows && typeof unpaidPurRes.rows === 'object' && '_array' in unpaidPurRes.rows) rawPurs = (unpaidPurRes.rows as any)._array;
-
-            let remainingToAllocate = parsedAmount;
-            for (const pRow of rawPurs) {
-              if (remainingToAllocate <= 0) break;
-              const pTotal = Number(pRow.total || 0);
-              const pPaid = Number(pRow.paid || 0);
-              let pDue = Number(pRow.due !== undefined && pRow.due !== null ? pRow.due : Math.max(0, pTotal - pPaid));
-              if (pDue <= 0 && pTotal > pPaid && String(pRow.paymentStatus || '').toLowerCase() !== 'paid') pDue = pTotal - pPaid;
-              if (pDue <= 0) continue;
-
-              const alloc = Math.min(pDue, remainingToAllocate);
-              const newPaid = pPaid + alloc;
-              const newDue = Math.max(0, pDue - alloc);
-              const newStatus = newDue === 0 ? 'Paid' : 'Partial';
-
-              await db.execute(
-                `UPDATE purchases SET paid = ?, due = ?, paymentStatus = ?, syncStatus = 'pending_update', updatedAt = ? WHERE id = ?`,
-                [newPaid, newDue, newStatus, now, pRow.id]
-              );
-              remainingToAllocate -= alloc;
-            }
-          } catch (allocErr) {
-            console.warn('Failed to allocate payment to unpaid purchases:', allocErr);
-          }
-        }
+        await paymentRepository.insert(newPayment);
       }
 
       try {
         await syncEngine.syncNow();
       } catch {}
+
+      if (!selectedPartyId) {
+        // A walk-in bill: no party balance
+      } else if (activeEntityType === 'customer') {
+        const customer = await customerRepository.getById(selectedPartyId);
+        if (customer) updateCustomer(customer);
+      } else {
+        const supplier = await supplierRepository.getById(selectedPartyId);
+        if (supplier) updateSupplier(supplier);
+      }
 
       queryClient.invalidateQueries({ queryKey: CUSTOMER_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: SUPPLIER_QUERY_KEY });
@@ -296,9 +217,9 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
         onSuccess();
       }
       onClose();
-    } catch (e) {
+    } catch (e: any) {
       console.error('Failed to save payment', e);
-      Alert.alert('Error', 'Failed to save payment. Please try again.');
+      Alert.alert('Error', payment && e?.message ? e.message : 'Failed to save payment. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -318,7 +239,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
           <View style={[styles.modalHeader, isMobile && { padding: 14 }, { borderBottomColor: theme.colors.border }]}>
             <View style={{ flex: 1, marginRight: 8 }}>
               <Text style={[styles.modalTitle, isMobile && { fontSize: 16 }, { color: theme.colors.text }]}>
-                {activePaymentType === 'receive' ? 'Receive Payment (In)' : 'Add Payment (Out)'}
+                {payment ? 'Edit Payment' : activePaymentType === 'receive' ? 'Receive Payment (In)' : 'Add Payment (Out)'}
               </Text>
               <Text style={[styles.modalSubtitle, { color: theme.colors.textSecondary }]}>
                 {activeEntityType === 'customer' ? 'Customer transaction record' : 'Supplier payout record'}
@@ -331,7 +252,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
 
           <ScrollView style={[styles.modalBody, isMobile && { padding: 14 }]} showsVerticalScrollIndicator={false}>
             {/* Party Type Toggle */}
-            {!entityId && (
+            {!entityId && !payment && (
               <View style={styles.sectionBlock}>
                 <Text style={[styles.inputLabel, { color: theme.colors.text }]}>Transaction Party</Text>
                 <View style={styles.tabToggleRow}>
@@ -358,7 +279,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
             )}
 
             {/* Payment Direction Toggle */}
-            <View style={styles.sectionBlock}>
+            {!payment && <View style={styles.sectionBlock}>
               <Text style={[styles.inputLabel, { color: theme.colors.text }]}>Payment Direction</Text>
               <View style={styles.directionRow}>
                 <TouchableOpacity
@@ -387,7 +308,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
                   </Text>
                 </TouchableOpacity>
               </View>
-            </View>
+            </View>}
 
             {/* Select Party */}
             <View style={styles.sectionBlock}>
@@ -398,6 +319,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
                 value={selectedPartyId}
                 onSelect={setSelectedPartyId}
                 searchable
+                disabled={Boolean(payment)}
               />
 
               {/* Show party balance preview */}

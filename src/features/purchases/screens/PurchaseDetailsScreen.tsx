@@ -9,9 +9,11 @@ import { AddPurchaseModal } from '../components/AddPurchaseModal';
 import { supplierRepository } from '../../../core/repositories/SupplierRepository';
 import { purchaseRepository } from '../../../core/repositories/PurchaseRepository';
 import { shareReportToWhatsApp } from '../../reports/utils/reportExportUtils';
+import { advanceOnBill, receivedOnBill } from '../../../core/repositories/partyLedger';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../../pos/components/ReceiptPrintPreviewModal';
 import { SharePurchaseModal } from '../components/SharePurchaseModal';
 import { resolveRealPurchaseUnit, resolveRealPurchaseSubUnit, resolveActivePurchaseUnit } from '../utils/purchaseUnitUtils';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 export const PurchaseDetailsScreen = ({ onNavigate, entityId }: any) => {
   const theme = useTheme();
@@ -73,7 +75,7 @@ export const PurchaseDetailsScreen = ({ onNavigate, entityId }: any) => {
         total: Number(it.total || 0),
         product: it.product,
         productUnit: it.productUnit,
-        hsn: it.hsn || '',
+        hsn: it.hsn || it.product?.hsnCode || '',
       };
     });
 
@@ -89,18 +91,19 @@ export const PurchaseDetailsScreen = ({ onNavigate, entityId }: any) => {
       biller: (purchase as any).biller || 'Purchase Officer',
       subtotal: Number(purchase.subtotal || purchase.total || 0),
       discount: Number(purchase.discount || 0),
-      gst: Number(purchase.gst || purchase.orderTax || 0),
+      gst: Number((purchase.orderTax || 0) + (purchase.gst || 0)),
       shipping: Number(purchase.shipping || 0),
       total: Number(purchase.total || 0),
-      paid: Number(purchase.paid !== undefined ? purchase.paid : (purchase.total || 0)),
+      paid: purchase.paid !== undefined ? receivedOnBill(purchase) : Number(purchase.total || 0),
       due: Number(purchase.due !== undefined ? purchase.due : 0),
       paymentMethod: (purchase as any).paymentMethod || 'Cash',
       notes: purchase.notes,
-      previousDue: supplierBalance !== null ? supplierBalance : (purchase.previousDue ? Number(purchase.previousDue) : undefined),
+      previousDue: purchase.previousDue ? Number(purchase.previousDue) : undefined,
       advancePayment: purchase.advancePayment ? Number(purchase.advancePayment) : undefined,
       showPreviousBalance: purchase.showPreviousBalance !== undefined ? Boolean(purchase.showPreviousBalance) : false,
       docTitle: 'PURCHASE BILL',
       partyTitle: 'SUPPLIER DETAILS',
+      isInterState: Boolean(purchase.isInterState),
       items: itemsForPrint.length > 0 ? itemsForPrint : [{
         productName: 'General Goods / Services',
         quantity: 1,
@@ -134,8 +137,8 @@ export const PurchaseDetailsScreen = ({ onNavigate, entityId }: any) => {
       paidAmount: purchase.paid || 0,
       totalDue: Number(purchase.due || 0),
     };
-    if (purchase.advancePayment && Number(purchase.advancePayment) > 0) {
-      summaryObj.advancePayment = Number(purchase.advancePayment);
+    if (advanceOnBill(purchase) > 0) {
+      summaryObj.advancePayment = advanceOnBill(purchase);
     }
 
     await shareReportToWhatsApp({
@@ -254,7 +257,7 @@ export const PurchaseDetailsScreen = ({ onNavigate, entityId }: any) => {
                 </View>
                 <View style={styles.gridItem}>
                   <Text style={styles.label}>Date</Text>
-                  <Text style={[styles.val, { color: theme.colors.text }]}>{purchase.date}</Text>
+                  <Text style={[styles.val, { color: theme.colors.text }]}>{showDate(purchase.date)}</Text>
                 </View>
                 <View style={styles.gridItem}>
                   <Text style={styles.label}>Invoice #</Text>
@@ -352,11 +355,11 @@ export const PurchaseDetailsScreen = ({ onNavigate, entityId }: any) => {
                 <Text style={[styles.val, { color: '#10B981', fontWeight: '600' }]}>₹{(purchase.paid || 0).toFixed(2)}</Text>
               </View>
 
-              {purchase.advancePayment && Number(purchase.advancePayment) > 0 ? (
+              {advanceOnBill(purchase) > 0 ? (
                 <View style={[styles.summaryLine, { backgroundColor: '#F0FDF4', padding: 6, borderRadius: 4, marginTop: 4 }]}>
                   <Text style={[styles.label, { color: '#16A34A', fontWeight: 'bold' }]}>Advance Applied:</Text>
                   <Text style={[styles.val, { color: '#16A34A', fontWeight: 'bold' }]}>
-                    ₹{Number(purchase.advancePayment).toFixed(2)}
+                    ₹{advanceOnBill(purchase).toFixed(2)}
                   </Text>
                 </View>
               ) : null}

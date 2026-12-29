@@ -1,335 +1,209 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
-import { useAuthStore } from '../../../core/auth/auth.store';
-import { hasPermission, SETTINGS_PERMISSIONS } from '../types/permissions';
-
-// Import Screens
-import { InvoicePreviewScreen } from './InvoicePreviewScreen';
+import { usePermissions } from '../../../core/auth/usePermissions';
+import { UsersListScreen } from '../../users-roles/screens/UsersListScreen';
+import { RolesListScreen } from '../../users-roles/screens/RolesListScreen';
 import { InvoiceSettingsScreen } from './InvoiceSettingsScreen';
-import { UsersScreen } from './UsersScreen';
-import { RolesScreen } from './RolesScreen';
-import { PermissionsScreen } from './PermissionsScreen';
 import { BusinessSettingsScreen } from './BusinessSettingsScreen';
-import { BranchesScreen } from './BranchesScreen';
-import { WarehousesScreen } from './WarehousesScreen';
 import { GstSettingsScreen } from './GstSettingsScreen';
+import { FinancialYearScreen } from './FinancialYearScreen';
+import { LocationsScreen } from './LocationsScreen';
+import { PaymentAccountsScreen } from './PaymentAccountsScreen';
 import { PrinterSettingsScreen } from './PrinterSettingsScreen';
 import { SyncSettingsScreen } from './SyncSettingsScreen';
 import { ShortcutSettingsScreen } from './ShortcutSettingsScreen';
+
+type Navigate = (routeId: string) => void;
 
 interface SettingRoute {
   id: string;
   label: string;
   group: string;
-  permission: string;
-  component: React.ReactNode;
+  /** One of them is enough */
+  permissions: string[];
+  render: (navigate: Navigate) => React.ReactNode;
 }
+
+const ROUTES: SettingRoute[] = [
+  { id: 'invoice', label: 'Invoice', group: 'Bills', permissions: ['settings:general'], render: (go) => <InvoiceSettingsScreen onNavigate={go} /> },
+  { id: 'printers', label: 'Printers', group: 'Bills', permissions: ['printers:manage'], render: () => <PrinterSettingsScreen /> },
+  { id: 'gst', label: 'GST', group: 'Bills', permissions: ['settings:general'], render: (go) => <GstSettingsScreen onNavigate={go} /> },
+  { id: 'business', label: 'Business Profile', group: 'Shop', permissions: ['settings:general'], render: () => <BusinessSettingsScreen /> },
+  { id: 'warehouses', label: 'Branches & Warehouses', group: 'Shop', permissions: ['warehouses:manage', 'branches:manage'], render: () => <LocationsScreen /> },
+  { id: 'payment_accounts', label: 'Payment Accounts', group: 'Shop', permissions: ['settings:general'], render: () => <PaymentAccountsScreen /> },
+  // Only the owner has every permission
+  { id: 'financial_year', label: 'Financial Year', group: 'Shop', permissions: ['*'], render: () => <FinancialYearScreen /> },
+  { id: 'users', label: 'Users', group: 'People', permissions: ['users:view'], render: () => <UsersListScreen /> },
+  { id: 'roles', label: 'Roles', group: 'People', permissions: ['roles:view'], render: () => <RolesListScreen /> },
+  { id: 'shortcuts', label: 'Keyboard Shortcuts', group: 'This device', permissions: ['settings:general'], render: () => <ShortcutSettingsScreen /> },
+  { id: 'sync', label: 'Sync Queue', group: 'This device', permissions: ['sync:manage'], render: () => <SyncSettingsScreen /> },
+];
+
+/** Menu ids of earlier versions and of the main menu */
+const ALIASES: Record<string, string> = { invoice_preview: 'invoice', branches: 'warehouses', sync_queue: 'sync', roles_permissions: 'roles' };
+
+/** These also stand in the main menu as pages of their own; here they stay inside the settings */
+const OWN_MENU_ENTRY = ['users', 'roles', 'sync'];
+
+const routeOf = (tab: string | undefined, routes: SettingRoute[]) => {
+  const id = String(tab || '').replace(/^settings_/, '');
+  return routes.find((r) => r.id === (ALIASES[id] || id));
+};
 
 interface SettingsLayoutProps {
   initialRoute?: string;
+  /** Tells the app which page is open, for the title and the main menu */
+  onNavigateTab?: (tab: string) => void;
 }
 
-export const SettingsLayout: React.FC<SettingsLayoutProps> = ({ initialRoute }) => {
+export const SettingsLayout = ({ initialRoute, onNavigateTab }: SettingsLayoutProps) => {
   const theme = useTheme();
-  const { isDesktop, isTablet } = useResponsive();
-  const isLargeScreen = isDesktop || isTablet;
-  
-  const { permissions } = useAuthStore();
-  const [isListView, setIsListView] = useState(true);
-
-  const SETTING_ROUTES: SettingRoute[] = [
-    {
-      id: 'invoice_preview',
-      label: 'Invoice Preview',
-      group: 'Billing & Print',
-      permission: SETTINGS_PERMISSIONS.VIEW_INVOICE,
-      component: <InvoicePreviewScreen onNavigate={(rId) => {
-        setActiveRouteId(rId);
-        setIsListView(false);
-      }} />,
-    },
-    {
-      id: 'invoice',
-      label: 'Invoice Format',
-      group: 'Billing & Print',
-      permission: SETTINGS_PERMISSIONS.VIEW_INVOICE,
-      component: <InvoiceSettingsScreen />,
-    },
-    {
-      id: 'printers',
-      label: 'Printers',
-      group: 'Billing & Print',
-      permission: SETTINGS_PERMISSIONS.VIEW_PRINTERS,
-      component: <PrinterSettingsScreen />,
-    },
-    
-    {
-      id: 'business',
-      label: 'Business Profile',
-      group: 'General',
-      permission: SETTINGS_PERMISSIONS.VIEW_BUSINESS,
-      component: <BusinessSettingsScreen />,
-    },
-    {
-      id: 'shortcuts',
-      label: 'Keyboard Shortcuts',
-      group: 'General',
-      permission: SETTINGS_PERMISSIONS.VIEW_SHORTCUTS,
-      component: <ShortcutSettingsScreen />,
-    },
-    {
-      id: 'gst',
-      label: 'GST Configuration',
-      group: 'General',
-      permission: SETTINGS_PERMISSIONS.VIEW_GST,
-      component: <GstSettingsScreen />,
-    },
-    
-    {
-      id: 'branches',
-      label: 'Branches',
-      group: 'Store Operations',
-      permission: SETTINGS_PERMISSIONS.VIEW_BRANCHES,
-      component: <BranchesScreen />,
-    },
-    {
-      id: 'warehouses',
-      label: 'Warehouses',
-      group: 'Store Operations',
-      permission: SETTINGS_PERMISSIONS.VIEW_WAREHOUSES,
-      component: <WarehousesScreen />,
-    },
-
-    {
-      id: 'sync',
-      label: 'Sync Queue',
-      group: 'User Management',
-      permission: SETTINGS_PERMISSIONS.VIEW_SYNC,
-      component: <SyncSettingsScreen />,
-    },
-    {
-      id: 'users',
-      label: 'Users',
-      group: 'User Management',
-      permission: SETTINGS_PERMISSIONS.VIEW_USERS,
-      component: <UsersScreen />,
-    },
-    {
-      id: 'roles',
-      label: 'Roles',
-      group: 'User Management',
-      permission: SETTINGS_PERMISSIONS.VIEW_ROLES,
-      component: <RolesScreen />,
-    },
-    {
-      id: 'permissions',
-      label: 'Permissions',
-      group: 'User Management',
-      permission: SETTINGS_PERMISSIONS.VIEW_PERMISSIONS,
-      component: <PermissionsScreen />,
-    },
-  ];
-
-  // Filter routes based on user permissions
-  const availableRoutes = SETTING_ROUTES.filter(route => hasPermission(permissions, route.permission));
-  
-  const [activeRouteId, setActiveRouteId] = useState<string>(() => {
-    if (initialRoute && initialRoute !== 'settings') {
-      const cleanRoute = initialRoute.replace(/^settings_/, '');
-      const match = availableRoutes.find(r => r.id === cleanRoute || r.id === initialRoute);
-      if (match) return match.id;
-    }
-    const hasPreview = availableRoutes.some(r => r.id === 'invoice_preview');
-    if (hasPreview) return 'invoice_preview';
-    return availableRoutes.length > 0 ? availableRoutes[0].id : '';
-  });
+  const { isMobile, windowWidth } = useResponsive();
+  const { can } = usePermissions();
+  const routes = ROUTES.filter((r) => r.permissions.some((p) => can(p)));
+  const asked = routeOf(initialRoute, routes);
+  const [activeId, setActiveId] = useState(asked?.id);
+  // On a phone the list comes first, unless a page was asked for
+  const [showList, setShowList] = useState(!asked);
 
   useEffect(() => {
-    if (initialRoute && initialRoute !== 'settings') {
-      const cleanRoute = initialRoute.replace(/^settings_/, '');
-      const match = availableRoutes.find(r => r.id === cleanRoute || r.id === initialRoute);
-      if (match) {
-        setActiveRouteId(match.id);
-        setIsListView(false);
-        return;
-      }
-    }
-  }, [initialRoute, availableRoutes]);
+    setActiveId(asked?.id);
+    setShowList(!asked);
+  }, [asked?.id, initialRoute]);
 
-  const activeRoute = availableRoutes.find(r => r.id === activeRouteId);
-
-  // Group the available routes
-  const groupedRoutes = availableRoutes.reduce((acc, route) => {
-    if (!acc[route.group]) {
-      acc[route.group] = [];
-    }
-    acc[route.group].push(route);
-    return acc;
-  }, {} as Record<string, SettingRoute[]>);
-
-  if (availableRoutes.length === 0) {
+  if (routes.length === 0) {
     return (
-      <View style={[styles.emptyContainer, { backgroundColor: theme.colors.background }]}>
-        <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>
-          You don't have permission to view any settings.
-        </Text>
+      <View style={[styles.empty, { backgroundColor: theme.colors.background }]}>
+        <Text style={{ color: theme.colors.textSecondary, fontSize: 15, textAlign: 'center' }}>Your role has no settings. Ask the owner of the shop.</Text>
       </View>
     );
   }
 
-  const renderSidebar = () => (
-    <ScrollView style={[styles.sidebar, { borderRightColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
-      <Text style={[styles.sidebarTitle, { color: theme.colors.text }]}>Settings</Text>
-      
-      {Object.entries(groupedRoutes).map(([group, routes]) => (
-        <View key={group} style={styles.groupContainer}>
-          <Text style={[styles.groupLabel, { color: theme.colors.textSecondary }]}>{group}</Text>
-          {routes.map(route => {
-            const isActive = route.id === activeRouteId;
-            return (
-              <TouchableOpacity
-                key={route.id}
-                style={[
-                  styles.navItem,
-                  isActive && { backgroundColor: theme.colors.primary + '1A', borderRightColor: theme.colors.primary, borderRightWidth: 2 }
-                ]}
-                onPress={() => setActiveRouteId(route.id)}
-              >
-                <Text style={[
-                  styles.navText,
-                  { color: isActive ? theme.colors.primary : theme.colors.text },
-                  isActive && { fontWeight: '600' }
-                ]}>
-                  {route.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      ))}
-    </ScrollView>
-  );
+  const active = routes.find((r) => r.id === activeId) || routes[0];
+  const open = (id: string) => {
+    if (!routes.some((r) => r.id === id)) return;
+    setActiveId(id);
+    setShowList(false);
+    onNavigateTab?.(OWN_MENU_ENTRY.includes(id) ? `settings_${id}` : id);
+  };
+  const groups = [...new Set(routes.map((r) => r.group))];
+  const page = <View style={styles.page} key={active.id}>{active.render(open)}</View>;
 
-  if (!isLargeScreen) {
-    // On mobile, if we are in a sub-route, show the back button and the content.
-    // Otherwise show the list. This is a simple state-based stack navigation.
-    if (isListView) {
+  if (isMobile) {
+    if (showList) {
       return (
-        <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-          <ScrollView style={styles.mobileList}>
-             {Object.entries(groupedRoutes).map(([group, routes]) => (
-              <View key={group} style={styles.groupContainer}>
-                <Text style={[styles.groupLabel, { color: theme.colors.textSecondary }]}>{group}</Text>
-                {routes.map(route => (
-                  <TouchableOpacity
-                    key={route.id}
-                    style={[styles.mobileNavItem, { borderBottomColor: theme.colors.border }]}
-                    onPress={() => {
-                      setActiveRouteId(route.id);
-                      setIsListView(false);
-                    }}
-                  >
-                    <Text style={[styles.mobileNavText, { color: theme.colors.text }]}>
-                      {route.label}
-                    </Text>
-                    <Text style={{ color: theme.colors.textSecondary }}>→</Text>
-                  </TouchableOpacity>
-                ))}
+        <ScrollView style={{ backgroundColor: theme.colors.background }} contentContainerStyle={styles.phoneList}>
+          {groups.map((group) => (
+            <View key={group}>
+              <Text style={[styles.group, { color: theme.colors.textSecondary }]}>{group}</Text>
+              <View style={[styles.phoneCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+                {routes
+                  .filter((r) => r.group === group)
+                  .map((r, i) => (
+                    <TouchableOpacity
+                      key={r.id}
+                      onPress={() => open(r.id)}
+                      style={[styles.phoneItem, i > 0 && { borderTopWidth: 1, borderTopColor: theme.colors.divider }]}
+                    >
+                      <Text style={{ color: theme.colors.text, fontSize: 15 }}>{r.label}</Text>
+                      <ChevronRight size={17} color={theme.colors.textSecondary} />
+                    </TouchableOpacity>
+                  ))}
               </View>
+            </View>
+          ))}
+        </ScrollView>
+      );
+    }
+    return (
+      <View style={[styles.page, { backgroundColor: theme.colors.background }]}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Back to settings"
+          onPress={() => setShowList(true)}
+          style={[styles.back, { backgroundColor: theme.colors.surface, borderBottomColor: theme.colors.border }]}
+        >
+          <ChevronLeft size={18} color={theme.colors.primary} />
+          <Text style={{ color: theme.colors.primary, fontSize: 14, fontWeight: '600' }}>All settings</Text>
+        </TouchableOpacity>
+        {page}
+      </View>
+    );
+  }
+
+  if (windowWidth < 1100) {
+    return (
+      <View style={[styles.page, { backgroundColor: theme.colors.background }]}>
+        <View style={{ backgroundColor: theme.colors.surface, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+            {routes.map((r) => (
+              <TouchableOpacity
+                key={r.id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: r.id === active.id }}
+                onPress={() => open(r.id)}
+                style={[styles.tab, { borderBottomColor: r.id === active.id ? theme.colors.primary : 'transparent' }]}
+              >
+                <Text style={[styles.tabText, { color: r.id === active.id ? theme.colors.primary : theme.colors.textSecondary }]}>{r.label}</Text>
+              </TouchableOpacity>
             ))}
           </ScrollView>
         </View>
-      );
-    }
-
-    return (
-      <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-        <View style={[styles.mobileHeader, { borderBottomColor: theme.colors.border }]}>
-          <TouchableOpacity onPress={() => setIsListView(true)} style={styles.backBtn}>
-            <Text style={{ color: theme.colors.primary, fontSize: 16 }}>← Settings</Text>
-          </TouchableOpacity>
-        </View>
-        <View style={styles.contentArea}>
-          {activeRoute?.component}
-        </View>
+        {page}
       </View>
     );
   }
 
-  // Desktop / Tablet Master-Detail view
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      <View style={styles.twoColumnLayout}>
-        {renderSidebar()}
-        <View style={styles.contentArea}>
-          {activeRoute?.component}
-        </View>
+    <View style={[styles.columns, { backgroundColor: theme.colors.background }]}>
+      <View style={[styles.side, { backgroundColor: theme.colors.surface, borderRightColor: theme.colors.border }]}>
+        <ScrollView contentContainerStyle={styles.sideContent}>
+          {groups.map((group) => (
+            <View key={group}>
+              <Text style={[styles.group, { color: theme.colors.textSecondary }]}>{group}</Text>
+              {routes
+                .filter((r) => r.group === group)
+                .map((r) => {
+                  const isActive = r.id === active.id;
+                  return (
+                    <TouchableOpacity
+                      key={r.id}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: isActive }}
+                      onPress={() => open(r.id)}
+                      style={[styles.sideItem, isActive && { backgroundColor: theme.colors.primary + '1A' }]}
+                    >
+                      <Text style={[styles.sideText, { color: isActive ? theme.colors.primary : theme.colors.text }, isActive && styles.bold]}>{r.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+            </View>
+          ))}
+        </ScrollView>
       </View>
+      {page}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  emptyContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  emptyText: { fontSize: 16 },
-  twoColumnLayout: { flex: 1, flexDirection: 'row' },
-  sidebar: {
-    width: 260,
-    borderRightWidth: 1,
-    paddingVertical: 24,
-  },
-  sidebarTitle: {
-    fontSize: 24,
-    fontWeight: '600',
-    paddingHorizontal: 24,
-    marginBottom: 24,
-    letterSpacing: -0.5,
-  },
-  groupContainer: {
-    marginBottom: 24,
-  },
-  groupLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    paddingHorizontal: 24,
-    marginBottom: 8,
-  },
-  navItem: {
-    paddingVertical: 10,
-    paddingHorizontal: 24,
-  },
-  navText: {
-    fontSize: 15,
-  },
-  contentArea: {
-    flex: 1,
-  },
-  mobileList: {
-    flex: 1,
-    padding: 20,
-  },
-  mobileNavItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-  },
-  mobileNavText: {
-    fontSize: 16,
-  },
-  mobileHeader: {
-    padding: 16,
-    borderBottomWidth: 1,
-  },
-  backBtn: {
-    paddingVertical: 8,
-  }
+  page: { flex: 1, minWidth: 0 },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  columns: { flex: 1, flexDirection: 'row' },
+  side: { width: 220, borderRightWidth: 1 },
+  sideContent: { paddingVertical: 12, paddingHorizontal: 10 },
+  group: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, paddingHorizontal: 10, paddingTop: 12, paddingBottom: 6 },
+  sideItem: { paddingHorizontal: 10, paddingVertical: 9, borderRadius: 7 },
+  sideText: { fontSize: 14 },
+  bold: { fontWeight: '600' },
+  tabs: { paddingHorizontal: 12 },
+  tab: { paddingHorizontal: 12, paddingVertical: 12, borderBottomWidth: 2 },
+  tabText: { fontSize: 13, fontWeight: '600' },
+  phoneList: { padding: 12, paddingTop: 0 },
+  phoneCard: { borderWidth: 1, borderRadius: 12 },
+  phoneItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 14 },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 11, borderBottomWidth: 1 },
 });
-
-
-

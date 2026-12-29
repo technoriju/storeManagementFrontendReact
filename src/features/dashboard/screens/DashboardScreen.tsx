@@ -13,6 +13,7 @@ import { useTheme } from '../../../shared/theme/theme';
 import { useAuthStore } from '../../../core/auth/auth.store';
 import { DashboardService, DashboardMetrics } from '../services/dashboard.service';
 import { DashboardCard } from '../components/DashboardCard';
+import { OfflineNote } from '../../../shared/components/data-display/OfflineNote';
 import { DashboardDatePickerModal } from '../components/DashboardDatePickerModal';
 import { DashboardBarChart, DashboardDoughnutChart } from '../components/DashboardChart';
 import {
@@ -44,6 +45,7 @@ import {
   TrendingUp,
 } from 'lucide-react-native';
 import { format, isSameDay } from 'date-fns';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 interface QuickActionConfig {
   id: string;
@@ -232,7 +234,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
     recentSales: [],
     hourlySalesData: [],
     weeklySalesData: [],
-    monthlySalesData: [],
+    dailySalesData: [],
+    yearlySalesData: [],
     customerDistribution: { firstTime: 0, returnCount: 0 },
   };
 
@@ -257,6 +260,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
         }
         showsVerticalScrollIndicator={false}
       >
+        <OfflineNote />
         {/* Mobile Header Greeting */}
         <View style={styles.mobileHeader}>
           <View style={{ flex: 1 }}>
@@ -423,7 +427,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
         <DashboardBarChart
           hourlyData={m.hourlySalesData}
           weeklyData={m.weeklySalesData}
-          monthlyData={m.monthlySalesData}
+          dailyData={m.dailySalesData}
+          yearlyData={m.yearlySalesData}
           isMobile={true}
         />
 
@@ -495,7 +500,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
                 <View style={styles.saleRowLeft}>
                   <Text style={[styles.saleInvoiceNum, { color: theme.colors.text }]}>{sale.invoiceNumber}</Text>
                   <Text style={[styles.saleCustomer, { color: theme.colors.textSecondary }]}>
-                    {sale.customerName} • {sale.date}
+                    {sale.customerName} • {showDate(sale.date)}
                   </Text>
                 </View>
                 <View style={styles.saleRowRight}>
@@ -572,6 +577,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
         />
       }
     >
+      <OfflineNote />
       <View style={styles.header}>
         <View>
           <Text style={[styles.welcomeTitle, { color: theme.colors.text }]}>
@@ -655,7 +661,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
           title="Profit (Today)"
           value={formatCurrency(m.profit)}
           icon={<Layers size={16} color="#00C49F" />}
-          trend={m.profitMargin !== undefined && m.todaySales > 0 ? `${m.profitMargin}%` : (m.profit >= 0 ? '+Gross' : 'Gross')}
+          trend={m.profitMargin !== undefined && m.todaySales > 0 ? `${m.profitMargin}%` : 'Gross'}
           trendLabel={m.profitMargin !== undefined && m.todaySales > 0 ? 'margin (vs purchase)' : 'on sales'}
           trendUp={m.profit >= 0}
           color="#00C49F"
@@ -699,7 +705,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
           <DashboardBarChart
             hourlyData={m.hourlySalesData}
             weeklyData={m.weeklySalesData}
-            monthlyData={m.monthlySalesData}
+            dailyData={m.dailySalesData}
+            yearlyData={m.yearlySalesData}
             isMobile={false}
           />
 
@@ -723,7 +730,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
                   <View style={styles.saleRowLeft}>
                     <Text style={[styles.saleInvoiceNum, { color: theme.colors.text }]}>{sale.invoiceNumber}</Text>
                     <Text style={[styles.saleCustomer, { color: theme.colors.textSecondary }]}>
-                      {sale.customerName} • {sale.date}
+                      {sale.customerName} • {showDate(sale.date)}
                     </Text>
                   </View>
                   <View style={styles.saleRowRight}>

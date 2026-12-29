@@ -12,6 +12,7 @@ jest.mock('../src/core/sync/outbox', () => ({
     remove: jest.fn(),
     removeForEntity: jest.fn(),
     rebaseEntity: jest.fn(),
+    getCreate: jest.fn(async () => undefined),
   },
   tombstoneRepo: { isDeleted: jest.fn(async () => false) },
 }));
@@ -44,7 +45,7 @@ describe('SaleRepository.updateSaleWithItems direct PUT (edit sale 400)', () => 
 
     expect(apiClient.put).toHaveBeenCalledTimes(1);
     const [url, body] = (apiClient.put as jest.Mock).mock.calls[0];
-    expect(url).toContain('SL-129026');
+    expect(url).toContain('/262');
     expect(body).toMatchObject({ subTotal: 1380, grandTotal: 1380, paymentAmount: 0 });
     expect(body.items).toEqual([expect.objectContaining({ productId: 1009, quantity: 3, unitPrice: 460, total: 1380 })]);
     // Local-only field names are not sent

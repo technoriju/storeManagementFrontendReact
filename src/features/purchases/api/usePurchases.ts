@@ -60,19 +60,13 @@ export const fetchPaginatedPurchases = async (params: {
 
     // Merge any local pending purchases that aren't on the server yet
     try {
-      const localPending = await purchaseRepository.getPendingPurchases(search);
-      if (localPending.length > 0) {
-        const existingRefs = new Set(
-          serverData.map((p: any) => String(p.invoiceNumber || p.reference || p.id).toUpperCase())
+      if (page === 1) {
+        // Two suppliers can use the same bill number, so only the request id tells that it is the same bill
+        const missingLocals = (await purchaseRepository.getPendingPurchases(search)).filter(
+          (p) => !serverData.some((s: any) => s.clientRequestId && s.clientRequestId === p.clientRequestId),
         );
-        const missingLocals = localPending.filter(
-          (p: any) => !existingRefs.has(String(p.invoiceNumber || p.reference || p.id).toUpperCase())
-        );
-        if (missingLocals.length > 0) {
-          serverData = [...missingLocals, ...serverData];
-          serverTotal += missingLocals.length;
-          serverTotalPages = Math.max(1, Math.ceil(serverTotal / limit));
-        }
+        serverData = [...missingLocals, ...serverData];
+        serverTotal += missingLocals.length;
       }
     } catch {}
 
@@ -170,12 +164,7 @@ export const useCreatePurchase = () => {
     onSuccess: (newPurchase) => {
       queryClient.setQueryData(PURCHASE_QUERY_KEY, (old: Purchase[] | undefined) => {
         if (!old) return [newPurchase];
-        const filtered = old.filter(
-          (item) =>
-            item.id !== newPurchase.id &&
-            item.reference !== newPurchase.reference
-        );
-        return [newPurchase, ...filtered];
+        return [newPurchase, ...old.filter((item) => item.id !== newPurchase.id)];
       });
       queryClient.invalidateQueries({ queryKey: SUPPLIER_QUERY_KEY });
       // Update only modified items in product store in memory (avoids heavy 1,200+ product SQLite resync)

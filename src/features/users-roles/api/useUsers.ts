@@ -5,62 +5,8 @@ import { User } from '../../../types/models';
 
 export const USERS_QUERY_KEY = ['users'];
 
-export const DEFAULT_USERS: User[] = [
-  {
-    id: 1,
-    username: 'admin',
-    fullName: 'System Administrator',
-    email: 'admin@pos-system.com',
-    phone: '+1 555-0199',
-    role: 'Super Admin',
-    roleId: 1,
-    branchId: 1,
-    isActive: true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 2,
-    username: 'johndoe',
-    fullName: 'John Doe',
-    email: 'johndoe@pos-system.com',
-    phone: '+1 555-0142',
-    role: 'Store Manager',
-    roleId: 3,
-    branchId: 1,
-    isActive: true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 3,
-    username: 'sarahc',
-    fullName: 'Sarah Connor',
-    email: 'sarah.c@pos-system.com',
-    phone: '+1 555-0188',
-    role: 'Cashier / POS Operator',
-    roleId: 4,
-    branchId: 1,
-    isActive: true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 4,
-    username: 'mikeb',
-    fullName: 'Mike Brown',
-    email: 'mike.b@pos-system.com',
-    phone: '+1 555-0167',
-    role: 'Cashier / POS Operator',
-    roleId: 4,
-    branchId: 2,
-    isActive: false,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
-
-let localUsers: User[] = [...DEFAULT_USERS];
+// Last list from the server, shown while offline
+let localUsers: User[] = [];
 
 export const useUsers = () => {
   return useQuery<User[]>({
@@ -79,6 +25,7 @@ export const useUsers = () => {
             role: typeof u.role === 'string' ? u.role : u.role?.name || 'User',
             roleId: u.roleId || u.role?.id,
             branchId: u.branchId,
+            branch: u.branch,
             isActive: u.isActive !== false,
             createdAt: u.createdAt || new Date().toISOString(),
             updatedAt: u.updatedAt || new Date().toISOString(),
@@ -86,7 +33,7 @@ export const useUsers = () => {
           return localUsers;
         }
       } catch {
-        // Fallback to local memory / default users
+        // Offline: show the last list
       }
       return localUsers;
     },
@@ -104,6 +51,9 @@ export interface CreateUserInput {
   branchId?: number;
   isActive?: boolean;
 }
+
+/** The email is optional, but the server refuses an empty text as an email */
+const withoutBlankEmail = <T extends { email?: string }>(input: T) => ({ ...input, email: input.email || null });
 
 export const useCreateUser = () => {
   const queryClient = useQueryClient();
@@ -124,14 +74,10 @@ export const useCreateUser = () => {
         updatedAt: new Date().toISOString(),
       };
 
-      try {
-        const res = await apiClient.post(API_ENDPOINTS.USERS.BASE, input);
-        const saved = res.data?.data || res.data;
-        if (saved?.id) {
-          newUser.id = saved.id;
-        }
-      } catch {
-        // Fallback to local
+      const res = await apiClient.post(API_ENDPOINTS.USERS.BASE, withoutBlankEmail(input));
+      const saved = res.data?.data || res.data;
+      if (saved?.id) {
+        newUser.id = saved.id;
       }
 
       localUsers = [newUser, ...localUsers];
@@ -171,11 +117,7 @@ export const useUpdateUser = () => {
         updatedAt: new Date().toISOString(),
       };
 
-      try {
-        await apiClient.put(API_ENDPOINTS.USERS.BY_ID(id), input);
-      } catch {
-        // Fallback to local
-      }
+      await apiClient.put(API_ENDPOINTS.USERS.BY_ID(id), withoutBlankEmail(input));
 
       localUsers = localUsers.map((u) => (u.id === id ? updated : u));
       return updated;
@@ -194,11 +136,7 @@ export const useDeleteUser = () => {
 
   return useMutation({
     mutationFn: async (id: number) => {
-      try {
-        await apiClient.delete(API_ENDPOINTS.USERS.BY_ID(id));
-      } catch {
-        // Fallback to local
-      }
+      await apiClient.delete(API_ENDPOINTS.USERS.BY_ID(id));
 
       localUsers = localUsers.filter((u) => u.id !== id);
       return id;
@@ -225,11 +163,7 @@ export const useToggleUserStatus = () => {
         updatedAt: new Date().toISOString(),
       };
 
-      try {
-        await apiClient.patch(API_ENDPOINTS.USERS.STATUS(id), { isActive });
-      } catch {
-        // Fallback to local
-      }
+      await apiClient.patch(API_ENDPOINTS.USERS.STATUS(id), { isActive });
 
       localUsers = localUsers.map((u) => (u.id === id ? updated : u));
       return updated;

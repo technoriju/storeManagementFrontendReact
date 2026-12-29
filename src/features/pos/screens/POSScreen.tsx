@@ -24,12 +24,27 @@ import { saleRepository } from '../../../core/repositories/SaleRepository';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../components/ReceiptPrintPreviewModal';
 import { getProductPriceByType } from '../utils/priceUtils';
 import { getLocalDateString } from '../../../shared/utils/dateUtils';
-import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
+import { discountError } from '../../../shared/utils/discountCheck';
+import { contactError } from '../../../shared/utils/contactCheck';
+import { takeBillNumber } from '../../../core/device/billSeries';
+import { useAuthStore } from '../../../core/auth/auth.store';
 import { usePermissions } from '../../../core/auth/usePermissions';
 import { describeShortages, findOversold, OVERSELL_PERMISSION } from '../utils/oversell';
 import { OversellPrompt, OversellPromptState } from '../components/OversellPrompt';
+import { AddSalesReturnModal } from '../components/AddSalesReturnModal';
+import { billPayment } from '../../../shared/utils/editPaymentState';
+import { useUnits } from '../../units/api/useUnit';
+import { useSubUnits } from '../../sub_units/api/useSubUnit';
+import { WarehouseSelect } from '../../../shared/components/forms/WarehouseSelect';
+import { useWarehouses } from '../../settings/api/useMasters';
+import { getWarehouseStock } from '../../../core/repositories/warehouseStock';
+import { useTheme } from '../../../shared/theme/theme';
+
+const PAYMENT_METHODS = ['CASH', 'UPI', 'CARD'] as const;
 
 export const POSScreen = () => {
+  const { colors: c } = useTheme();
+  const styles = useMemo(() => makeStyles(c), [c]);
   const {
     cart,
     customer,
@@ -41,6 +56,8 @@ export const POSScreen = () => {
     removeFromCart,
     clearCart,
     holdCurrentSale,
+    holdSales,
+    resumeSale,
     getSubtotal,
     getTotalDiscount,
     getTotalGST,
@@ -48,10 +65,24 @@ export const POSScreen = () => {
     setCustomer,
   } = usePOSStore();
 
-  const { products, fetchProducts } = useProductStore();
+  const { products: storedProducts, fetchProducts } = useProductStore();
+  const { data: units = [] } = useUnits();
+  const { data: subUnits = [] } = useSubUnits();
+  // A product read from this device carries only the ids of its units
+  const products = useMemo(
+    () =>
+      storedProducts.map((p) => ({
+        ...p,
+        baseUnitName: p.baseUnitName || p.baseUnit?.name || units.find((u) => Number(u.id) === Number(p.unitId || p.baseUnitId))?.name,
+        subUnitName: p.subUnitName || p.subUnit?.name || subUnits.find((u) => Number(u.id) === Number(p.subUnitId || p.subunitId))?.name,
+      })),
+    [storedProducts, units, subUnits],
+  );
   const { data: customerList = [] } = useCustomers();
   const createSaleMutation = useCreateSale();
   const { can } = usePermissions();
+  const user = useAuthStore((state) => state.user);
+  const biller = user?.fullName || user?.name || user?.username || 'Cashier';
   const [oversellPrompt, setOversellPrompt] = useState<OversellPromptState | null>(null);
   const { isMobile, isTablet, isDesktop, windowWidth } = useResponsive();
 
@@ -65,11 +96,21 @@ export const POSScreen = () => {
   const [mobileTab, setMobileTab] = useState<'products' | 'cart'>('products');
   const [searchQuery, setSearchQuery] = useState('');
   const [filteredProducts, setFilteredProducts] = useState<Product[]>([]);
-  const [isReturnMode, setIsReturnMode] = useState(false);
+  const [showReturnModal, setShowReturnModal] = useState(false);
+  const [billDiscount, setBillDiscount] = useState('');
+  // Empty = the exact amount was received
+  const [amountReceived, setAmountReceived] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<(typeof PAYMENT_METHODS)[number]>('CASH');
+  // Ledger balance of the selected customer: > 0 due, < 0 advance
+  const [customerBalance, setCustomerBalance] = useState(0);
   const [printReceiptData, setPrintReceiptData] = useState<ReceiptPrintData | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [warehouseId, setWarehouseId] = useState<number | undefined>(undefined);
+  const { rows: warehouses } = useWarehouses();
   const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const discountInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const receivedInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   // Customer Selection & Quick Add State
   const [showCustomerModal, setShowCustomerModal] = useState(false);
@@ -109,13 +150,60 @@ export const POSScreen = () => {
     }
   }, [searchQuery, products]);
 
-  // Barcode scanner behavior: when scanning, it often presses Enter rapidly
+  useEffect(() => {
+    fetchProducts().catch(() => {});
+  }, [fetchProducts]);
+
+  // A scanner types the code and presses Enter, faster than the list is filtered
   const handleSearchSubmit = () => {
-    if (filteredProducts.length === 1) {
-      addToCart(filteredProducts[0], isReturnMode ? -1 : 1);
+    const code = searchQuery.trim().toLowerCase();
+    const scanned = code && products.find((p) => p.barcode?.toLowerCase() === code || p.sku?.toLowerCase() === code);
+    const found = scanned || (filteredProducts.length === 1 ? filteredProducts[0] : undefined);
+    if (found) {
+      addToCart(found, 1);
       setSearchQuery(''); // clear after scan
       searchInputRef.current?.focus();
     }
+  };
+
+  const isWalkIn = !customer?.id || !customer.name || customer.name.toLowerCase().includes('walk-in');
+
+  const loadCustomerBalance = async (): Promise<number> => {
+    if (isWalkIn || !customer) return 0;
+    const b = await saleRepository.getCustomerPreviousBalance(customer.id, customer.name);
+    return b.totalDue > 0 ? b.totalDue : -b.advance;
+  };
+
+  useEffect(() => {
+    let isCurrent = true;
+    setCustomerBalance(0);
+    loadCustomerBalance()
+      .then((b) => isCurrent && setCustomerBalance(b))
+      .catch(() => undefined);
+    return () => {
+      isCurrent = false;
+    };
+  }, [customer?.id]);
+
+  // What to collect now: this bill less the customer's advance. A previous due stays in the ledger.
+  const discountOnBill = Math.min(parseFloat(billDiscount) || 0, Math.max(0, getSubtotal() - getTotalDiscount()));
+  const billTotal = Number((getGrandTotal() - discountOnBill).toFixed(2));
+  const toCollect = billPayment({
+    total: billTotal,
+    previousDue: 0,
+    advancePayment: Math.max(0, -customerBalance),
+    status: 'Unpaid',
+    amount: 0,
+  }).payable;
+  const received = amountReceived.trim() === '' ? toCollect : parseFloat(amountReceived) || 0;
+  const cash = Math.min(received, toCollect);
+  const changeToReturn = Number((received - cash).toFixed(2));
+  const leftDue = Number((toCollect - cash).toFixed(2));
+
+  const resetPayment = () => {
+    setBillDiscount('');
+    setAmountReceived('');
+    setPaymentMethod('CASH');
   };
 
   const handleCompleteSale = async (opts?: { confirmedOversell?: boolean }) => {
@@ -124,9 +212,23 @@ export const POSScreen = () => {
       Alert.alert('Empty Cart', 'Please add items to cart first.');
       return;
     }
+    const wrongDiscount = discountError(
+      cart.map((item) => ({ productName: item.product.name, quantity: item.quantity, unitPrice: item.price, discount: item.discount })),
+      billDiscount,
+    );
+    if (wrongDiscount) {
+      Alert.alert('Discount not possible', wrongDiscount);
+      return;
+    }
+    if (isWalkIn && leftDue > 0.005) {
+      Alert.alert('Payment required', `₹${leftDue.toFixed(2)} is still unpaid. Select a customer to sell on credit.`);
+      return;
+    }
 
     // More than the local stock (SAL-09): users with sales:oversell confirm, others are stopped
     if (opts?.confirmedOversell !== true) {
+      const warehouse = warehouses.find((w) => w.id === warehouseId) || warehouses.find((w) => w.isDefault) || warehouses[0];
+      const inWarehouse = warehouses.length > 1 ? await getWarehouseStock(warehouse.id) : null;
       const shortages = findOversold(
         cart.map((item) => ({
           productId: item.product.id,
@@ -136,7 +238,7 @@ export const POSScreen = () => {
           conversionRate: item.conversionRate ?? (item.product as any).conversionRate,
           baseUnitName: item.baseUnitName || (item.product as any).baseUnitName,
         })),
-        (id) => products.find((p) => Number(p.id) === id)?.stockQuantity,
+        (id) => (inWarehouse ? inWarehouse[id] || 0 : products.find((p) => Number(p.id) === id)?.stockQuantity),
       );
       if (shortages.length > 0) {
         setOversellPrompt({ lines: describeShortages(shortages), allowed: can(OVERSELL_PERMISSION) });
@@ -146,11 +248,10 @@ export const POSScreen = () => {
 
     try {
       setIsSubmitting(true);
-      const invNum = generateDocumentNumber('POS');
       const sub = getSubtotal();
-      const disc = getTotalDiscount();
+      const disc = Number((getTotalDiscount() + discountOnBill).toFixed(2));
       const gTax = getTotalGST();
-      const gTotal = getGrandTotal();
+      const gTotal = billTotal;
 
       const receiptItems = cart.map((item) => {
         const qty = parseFloat(String(item.quantity)) > 0 ? parseFloat(String(item.quantity)) : 1;
@@ -184,24 +285,26 @@ export const POSScreen = () => {
           brandName: validBrand,
           subUnit: validSubUnit,
           subUnitName: validSubUnit,
-          hsn: (prod as any).hsn || (prod as any).sku || '',
+          hsn: prod.hsn || '',
         };
       });
 
-      let prevDue = 0;
-      let advPay = 0;
-      const isWalkIn = !customer?.name || customer.name.toLowerCase().includes('walk-in');
-      if (customer?.id && !isWalkIn) {
-        try {
-          const cBal = await saleRepository.getCustomerPreviousBalance(customer.id, customer.name);
-          if (cBal.totalDue > 0) prevDue = cBal.totalDue;
-          else if (cBal.advance > 0) advPay = cBal.advance;
-        } catch {}
+      // The balance can have changed since the customer was selected (another till, a payment)
+      const balance = await loadCustomerBalance();
+      if (Math.abs(balance - customerBalance) > 0.005) {
+        setCustomerBalance(balance);
+        Alert.alert('Balance required', 'The balance of this customer was just updated. Check the amount to collect and complete the sale again.');
+        return;
       }
+      // POS takes the money of this bill only. A real advance of the customer is used first; a
+      // previous due stays in the ledger and is shown on the receipt.
+      const prevDue = Math.max(0, balance);
+      const advPay = Math.max(0, -balance);
+      const billPaid = Number((gTotal - leftDue).toFixed(2));
+      const billStatus: 'Paid' | 'Partial' | 'Unpaid' = leftDue < 0.005 ? 'Paid' : billPaid > 0 ? 'Partial' : 'Unpaid';
 
-      const totalPaidAmount = prevDue > 0 ? gTotal + prevDue : gTotal;
-
-      await createSaleMutation.mutateAsync({
+      const invNum = await takeBillNumber('S', getLocalDateString());
+      const savedSale = await createSaleMutation.mutateAsync({
         sale: {
           invoiceNumber: invNum,
           reference: invNum,
@@ -212,13 +315,16 @@ export const POSScreen = () => {
           discount: disc,
           gst: gTax,
           total: gTotal,
-          paid: totalPaidAmount,
-          due: 0,
+          paid: billPaid,
+          due: leftDue,
+          cashReceived: cash,
           status: 'Completed',
-          paymentStatus: 'Paid',
+          paymentStatus: billStatus,
+          paymentMethod,
+          warehouseId,
           orderTax: 0,
           shipping: 0,
-          biller: 'POS Cashier',
+          biller,
           previousDue: prevDue,
           advancePayment: advPay,
           showPreviousBalance: Boolean(prevDue > 0 || advPay > 0),
@@ -234,24 +340,27 @@ export const POSScreen = () => {
         date: getLocalDateString(),
         customerName: customer?.name || 'Walk-in Customer',
         customerPhone: customer?.phone || '',
+        customerGstin: customerList.find((c) => Number(c.id) === Number(customer?.id))?.gstin || '',
         customerType: priceType,
-        biller: 'POS Cashier',
+        isInterState: savedSale.isInterState,
+        biller,
         subtotal: sub,
         discount: disc,
         gst: gTax,
         total: gTotal,
-        paid: gTotal,
-        due: 0,
+        paid: billPaid,
+        due: leftDue,
         previousDue: prevDue,
         advancePayment: advPay,
         showPreviousBalance: Boolean(prevDue > 0 || advPay > 0),
-        paymentMethod: 'Cash',
+        paymentMethod,
         items: receiptItems,
       };
 
       setPrintReceiptData(receiptData);
       setShowPrintModal(true);
       clearCart();
+      resetPayment();
       fetchProducts().catch(() => {});
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to complete sale');
@@ -284,6 +393,11 @@ export const POSScreen = () => {
     const trimmedPhone = customerMobileInput.trim();
     if (!trimmedPhone) {
       setCustomerModalError('Please enter a mobile number.');
+      return;
+    }
+    const wrong = contactError(trimmedPhone);
+    if (wrong) {
+      setCustomerModalError(wrong);
       return;
     }
 
@@ -332,19 +446,28 @@ export const POSScreen = () => {
     }
   };
 
+  // The keys belong to the bill: with a window open on top they must not act on the bill behind it
+  const isWindowOpen = showCustomerModal || showReturnModal || showPrintModal || !!oversellPrompt;
+
   useKeyboardShortcut('F2', () => {
+    if (isWindowOpen) return;
     setShowCustomerModal(true);
   });
 
   useKeyboardShortcut('F4', () => {
-    Alert.alert('Discount', 'Apply discount modal would open here.');
+    if (isWindowOpen) return;
+    if (!isDesktop) setMobileTab('cart');
+    setTimeout(() => discountInputRef.current?.focus(), 0);
   });
 
   useKeyboardShortcut('F8', () => {
-    Alert.alert('Payment', 'Payment modal would open here.');
+    if (isWindowOpen) return;
+    if (!isDesktop) setMobileTab('cart');
+    setTimeout(() => receivedInputRef.current?.focus(), 0);
   });
 
   useKeyboardShortcut('F12', () => {
+    if (isWindowOpen) return;
     handleCompleteSale();
   });
 
@@ -353,13 +476,13 @@ export const POSScreen = () => {
     const cRate = item.conversionRate && Number(item.conversionRate) > 0 ? Number(item.conversionRate) : 1;
     const hasSubUnit = !!(item.subUnitId || item.subunitId || cRate > 1);
     const subUnitName = item.subUnitName || 'Pcs';
-    const baseUnitName = item.baseUnitName || item.unit || 'Box';
+    const baseUnitName = item.baseUnitName || item.unit || 'Unit';
     const subPrice = cRate > 0 ? (activePrice / cRate).toFixed(2) : activePrice.toFixed(2);
 
     return (
       <TouchableOpacity
         style={[styles.productCard, isMobile && { padding: 10, margin: 4, minWidth: 130 }]}
-        onPress={() => addToCart(item, isReturnMode ? -1 : 1)}
+        onPress={() => addToCart(item, 1)}
       >
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
           <Text style={[styles.productName, isMobile && { fontSize: 14, marginBottom: 4 }, { flex: 1, marginRight: 6 }]} numberOfLines={1}>{item.name}</Text>
@@ -386,7 +509,7 @@ export const POSScreen = () => {
           ₹{activePrice.toFixed(2)} / {baseUnitName}
         </Text>
         {hasSubUnit && (
-          <Text style={{ fontSize: isMobile ? 10 : 11, color: '#0284C7', marginBottom: 2 }}>
+          <Text style={{ fontSize: isMobile ? 10 : 11, color: c.primary, marginBottom: 2 }}>
             ₹{subPrice} / {subUnitName}
           </Text>
         )}
@@ -413,16 +536,17 @@ export const POSScreen = () => {
               paddingVertical: 2,
               borderRadius: 4,
             }}
+            disabled={!item.subUnitName}
             onPress={() => toggleCartItemUnit(item.id)}
           >
             <Text style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>
-              {item.unit || 'Unit'} ⇄
+              {item.unit || 'Unit'}{item.subUnitName ? ' ⇄' : ''}
             </Text>
           </TouchableOpacity>
         </View>
         {item.conversionRate && item.conversionRate > 1 ? (
-          <Text style={{ color: '#888', fontSize: 9, marginTop: 2 }}>
-            1 {item.baseUnitName || 'Box'} = {item.conversionRate} {item.subUnitName || 'Pcs'}
+          <Text style={{ color: c.textSecondary, fontSize: 9, marginTop: 2 }}>
+            1 {item.baseUnitName || 'Unit'} = {item.conversionRate} {item.subUnitName || 'Pcs'}
           </Text>
         ) : null}
       </View>
@@ -444,16 +568,16 @@ export const POSScreen = () => {
           style={[
             styles.qtyText,
             {
-              minWidth: 36,
+              width: 52,
               height: 28,
               textAlign: 'center',
               borderWidth: 1,
-              borderColor: '#CBD5E1',
+              borderColor: c.border,
               borderRadius: 4,
               paddingVertical: 0,
               paddingHorizontal: 2,
-              color: '#1E293B',
-              backgroundColor: '#FFFFFF',
+              color: c.text,
+              backgroundColor: c.surface,
               fontSize: 13,
               fontWeight: '600',
               marginHorizontal: 4,
@@ -524,7 +648,7 @@ export const POSScreen = () => {
         <View style={[styles.productsSection, { padding: isMobile ? 8 : 16 }]}>
           {/* Wholesale vs Retailer Mode Switcher */}
           <View style={styles.priceTypeSelectorRow}>
-            <Text style={styles.priceTypeLabel}>Pricing Mode:</Text>
+            <Text style={styles.priceTypeLabel}>Prices</Text>
             <View style={styles.priceTypeGroup}>
               <TouchableOpacity
                 style={[
@@ -539,7 +663,7 @@ export const POSScreen = () => {
                     priceType === 'wholesale' && styles.priceTypeBtnTextActive,
                   ]}
                 >
-                  Wholesale (Default)
+                  Wholesale
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -555,11 +679,13 @@ export const POSScreen = () => {
                     priceType === 'retail' && styles.priceTypeBtnTextActive,
                   ]}
                 >
-                  Retailer
+                  Retail
                 </Text>
               </TouchableOpacity>
             </View>
           </View>
+
+          <WarehouseSelect label="Sell from" value={warehouseId} onSelect={setWarehouseId} />
 
           <View style={[styles.searchContainer, isMobile && { marginBottom: 8 }]}>
             <TextInput
@@ -626,21 +752,42 @@ export const POSScreen = () => {
                 </TouchableOpacity>
               )}
               <Text style={[styles.cartTitle, isMobile && { fontSize: 16 }]}>
-                Current Sale {isReturnMode && '(RETURN)'}
+                Current Sale
               </Text>
             </View>
             <View style={styles.cartActions}>
-              <TouchableOpacity style={[styles.actionBtn, isMobile && { padding: 6, marginLeft: 4 }]} onPress={() => setIsReturnMode(!isReturnMode)}>
+              <TouchableOpacity style={[styles.actionBtn, isMobile && { padding: 6, marginLeft: 4 }]} onPress={() => setShowReturnModal(true)}>
                 <Text style={[styles.actionBtnText, isMobile && { fontSize: 12 }]}>Return</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.actionBtn, isMobile && { padding: 6, marginLeft: 4 }]} onPress={() => holdCurrentSale()}>
+              <TouchableOpacity style={[styles.actionBtn, isMobile && { padding: 6, marginLeft: 4 }]} onPress={() => { holdCurrentSale(customer?.name || 'Walk-in Customer'); resetPayment(); }}>
                 <Text style={[styles.actionBtnText, isMobile && { fontSize: 12 }]}>Hold</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.actionBtn, isMobile && { padding: 6, marginLeft: 4 }]} onPress={() => clearCart()}>
+              <TouchableOpacity style={[styles.actionBtn, isMobile && { padding: 6, marginLeft: 4 }]} onPress={() => { clearCart(); resetPayment(); }}>
                 <Text style={[styles.actionBtnText, isMobile && { fontSize: 12 }]}>Clear</Text>
               </TouchableOpacity>
             </View>
           </View>
+
+          {/* Sales on hold: tap to continue. The current cart goes on hold first. */}
+          {holdSales.length > 0 && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 12, paddingBottom: 8 }}>
+              {holdSales.map((h) => (
+                <TouchableOpacity
+                  key={h.id}
+                  style={{ backgroundColor: '#FEF3C7', borderColor: '#F59E0B', borderWidth: 1, borderRadius: 4, paddingHorizontal: 8, paddingVertical: 5 }}
+                  onPress={() => {
+                    if (cart.length > 0) holdCurrentSale(customer?.name || 'Walk-in Customer');
+                    resumeSale(h.id);
+                    resetPayment();
+                  }}
+                >
+                  <Text style={{ fontSize: 11, color: '#92400E', fontWeight: '600' }}>
+                    On hold: {h.name} ({h.items.length}) {new Date(h.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
 
           {/* POS Customer Bar */}
           <View style={styles.posCustomerBar}>
@@ -696,7 +843,18 @@ export const POSScreen = () => {
             </View>
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Discount</Text>
-              <Text style={styles.totalValue}>-₹{getTotalDiscount().toFixed(2)}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Text style={styles.totalValue}>-₹</Text>
+                <TextInput
+                  ref={discountInputRef}
+                  style={styles.amountInput}
+                  keyboardType="decimal-pad"
+                  placeholder={getTotalDiscount().toFixed(2)}
+                  accessibilityLabel="Bill discount"
+                  value={billDiscount}
+                  onChangeText={(v) => setBillDiscount(v.replace(/[^0-9.]/g, ''))}
+                />
+              </View>
             </View>
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>GST</Text>
@@ -704,8 +862,53 @@ export const POSScreen = () => {
             </View>
             <View style={[styles.totalRow, styles.grandTotalRow]}>
               <Text style={styles.grandTotalLabel}>TOTAL</Text>
-              <Text style={styles.grandTotalValue}>₹{getGrandTotal().toFixed(2)}</Text>
+              <Text style={styles.grandTotalValue}>₹{billTotal.toFixed(2)}</Text>
             </View>
+            {customerBalance < 0 && (
+              <View style={styles.totalRow}>
+                <Text style={[styles.totalLabel, { color: '#16A34A' }]}>Advance used (of ₹{Math.abs(customerBalance).toFixed(2)})</Text>
+                <Text style={[styles.totalValue, { color: '#16A34A' }]}>-₹{(billTotal - toCollect).toFixed(2)}</Text>
+              </View>
+            )}
+            {customerBalance > 0 && (
+              <View style={styles.totalRow}>
+                <Text style={[styles.totalLabel, { color: '#DC2626' }]}>Previous due (not in this bill)</Text>
+                <Text style={[styles.totalValue, { color: '#DC2626' }]}>₹{customerBalance.toFixed(2)}</Text>
+              </View>
+            )}
+            <View style={styles.totalRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                {PAYMENT_METHODS.map((m) => (
+                  <TouchableOpacity
+                    key={m}
+                    style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4, backgroundColor: paymentMethod === m ? '#2563EB' : c.border }}
+                    onPress={() => setPaymentMethod(m)}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: paymentMethod === m ? '#fff' : c.text }}>{m}</Text>
+                  </TouchableOpacity>
+                ))}
+                <Text style={styles.totalLabel}>Received ₹</Text>
+              </View>
+              <TextInput
+                ref={receivedInputRef}
+                style={styles.amountInput}
+                keyboardType="decimal-pad"
+                placeholder={toCollect.toFixed(2)}
+                accessibilityLabel="Amount received"
+                value={amountReceived}
+                onChangeText={(v) => setAmountReceived(v.replace(/[^0-9.]/g, ''))}
+              />
+            </View>
+            {(changeToReturn > 0 || leftDue > 0) && cart.length > 0 && (
+              <View style={styles.totalRow}>
+                <Text style={[styles.totalLabel, { fontWeight: '700', color: leftDue > 0 ? '#DC2626' : '#16A34A' }]}>
+                  {leftDue > 0 ? 'Stays due' : 'Change to return'}
+                </Text>
+                <Text style={[styles.totalValue, { fontWeight: '700', color: leftDue > 0 ? '#DC2626' : '#16A34A' }]}>
+                  ₹{(leftDue > 0 ? leftDue : changeToReturn).toFixed(2)}
+                </Text>
+              </View>
+            )}
           </View>
 
           {isDesktop && (
@@ -735,7 +938,7 @@ export const POSScreen = () => {
                 ? 'Processing...'
                 : isDesktop
                 ? 'Checkout (F12)'
-                : `Checkout (₹${getGrandTotal().toFixed(2)})`}
+                : `Checkout (₹${toCollect.toFixed(2)})`}
             </Text>
           </TouchableOpacity>
         </View>
@@ -757,6 +960,8 @@ export const POSScreen = () => {
           setPrintReceiptData(null);
         }}
       />
+
+      {showReturnModal && <AddSalesReturnModal visible onClose={() => setShowReturnModal(false)} />}
 
       {/* POS Customer Selection Modal */}
       <Modal
@@ -873,11 +1078,11 @@ export const POSScreen = () => {
                   onChangeText={setCustomerSearchFilter}
                 />
 
-                <View style={{ maxHeight: 220, borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 8 }}>
+                <View style={{ maxHeight: 220, borderWidth: 1, borderColor: c.border, borderRadius: 8 }}>
                   <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled">
                     {filteredCustomerList.length === 0 ? (
                       <View style={{ padding: 16, alignItems: 'center' }}>
-                        <Text style={{ color: '#94A3B8', fontSize: 13 }}>No customers found</Text>
+                        <Text style={{ color: c.textSecondary, fontSize: 13 }}>No customers found</Text>
                       </View>
                     ) : (
                       filteredCustomerList.map((c) => {
@@ -918,10 +1123,10 @@ export const POSScreen = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (c: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: c.background,
   },
   productsSection: {
     flex: 1,
@@ -931,18 +1136,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: c.border,
     marginBottom: 12,
   },
   priceTypeLabel: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#334155',
+    color: c.text,
   },
   priceTypeGroup: {
     flexDirection: 'row',
@@ -953,8 +1158,8 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#cbd5e1',
-    backgroundColor: '#f8fafc',
+    borderColor: c.border,
+    backgroundColor: c.background,
   },
   priceTypeBtnActiveWholesale: {
     backgroundColor: '#10b981',
@@ -967,7 +1172,7 @@ const styles = StyleSheet.create({
   priceTypeBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#475569',
+    color: c.textSecondary,
   },
   priceTypeBtnTextActive: {
     color: '#ffffff',
@@ -977,44 +1182,46 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   searchInput: {
-    backgroundColor: '#fff',
+    color: c.text,
+    backgroundColor: c.surface,
     padding: 16,
     borderRadius: 8,
     fontSize: 16,
     borderWidth: 1,
-    borderColor: '#ddd',
+    borderColor: c.border,
   },
   productList: {
     paddingBottom: 20,
   },
   productCard: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     padding: 16,
     margin: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#eee',
+    borderColor: c.border,
     elevation: 2,
     minWidth: 120,
   },
   productName: {
+    color: c.text,
     fontSize: 16,
     fontWeight: 'bold',
     marginBottom: 8,
   },
   productPrice: {
     fontSize: 14,
-    color: '#2e7d32',
+    color: c.success,
     marginBottom: 4,
   },
   productStock: {
     fontSize: 12,
-    color: '#666',
+    color: c.textSecondary,
   },
   cartSection: {
-    backgroundColor: '#fff',
-    borderColor: '#ddd',
+    backgroundColor: c.surface,
+    borderColor: c.border,
     flexDirection: 'column',
   },
   cartHeader: {
@@ -1023,9 +1230,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 16,
     borderBottomWidth: 1,
-    borderColor: '#ddd',
+    borderColor: c.border,
   },
   cartTitle: {
+    color: c.text,
     fontSize: 18,
     fontWeight: 'bold',
   },
@@ -1035,12 +1243,12 @@ const styles = StyleSheet.create({
   actionBtn: {
     marginLeft: 8,
     padding: 8,
-    backgroundColor: '#eee',
+    backgroundColor: c.border,
     borderRadius: 4,
   },
   actionBtnText: {
     fontSize: 14,
-    color: '#333',
+    color: c.text,
   },
   cartList: {
     flex: 1,
@@ -1049,19 +1257,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     padding: 16,
     borderBottomWidth: 1,
-    borderColor: '#eee',
+    borderColor: c.border,
     alignItems: 'center',
   },
   cartItemInfo: {
     flex: 1,
   },
   cartItemName: {
+    color: c.text,
     fontSize: 16,
     fontWeight: '500',
   },
   cartItemPrice: {
     fontSize: 12,
-    color: '#666',
+    color: c.textSecondary,
     marginTop: 4,
   },
   cartItemControls: {
@@ -1070,7 +1279,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
   },
   qtyBtn: {
-    backgroundColor: '#eee',
+    backgroundColor: c.border,
     width: 32,
     height: 32,
     justifyContent: 'center',
@@ -1078,14 +1287,17 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   qtyBtnText: {
+    color: c.text,
     fontSize: 18,
     fontWeight: 'bold',
   },
   qtyText: {
+    color: c.text,
     marginHorizontal: 12,
     fontSize: 16,
   },
   cartItemTotal: {
+    color: c.text,
     fontSize: 16,
     fontWeight: 'bold',
     width: 80,
@@ -1094,40 +1306,54 @@ const styles = StyleSheet.create({
   totalsContainer: {
     padding: 16,
     borderTopWidth: 1,
-    borderColor: '#ddd',
-    backgroundColor: '#fafafa',
+    borderColor: c.border,
+    backgroundColor: c.background,
   },
   totalRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginBottom: 8,
   },
+  amountInput: {
+    minWidth: 90,
+    height: 28,
+    paddingVertical: 0,
+    paddingHorizontal: 6,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: 4,
+    backgroundColor: c.surface,
+    textAlign: 'right',
+    fontSize: 14,
+    color: c.text,
+  },
   totalLabel: {
     fontSize: 14,
-    color: '#666',
+    color: c.textSecondary,
   },
   totalValue: {
     fontSize: 14,
-    color: '#333',
+    color: c.text,
   },
   grandTotalRow: {
     marginTop: 8,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderColor: '#ddd',
+    borderColor: c.border,
   },
   grandTotalLabel: {
+    color: c.text,
     fontSize: 18,
     fontWeight: 'bold',
   },
   grandTotalValue: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#2e7d32',
+    color: c.success,
   },
   shortcutsContainer: {
     padding: 16,
-    backgroundColor: '#eee',
+    backgroundColor: c.border,
   },
   shortcutRow: {
     flexDirection: 'row',
@@ -1136,8 +1362,8 @@ const styles = StyleSheet.create({
   },
   shortcutText: {
     fontSize: 12,
-    color: '#555',
-    backgroundColor: '#ddd',
+    color: c.textSecondary,
+    backgroundColor: c.border,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 4,
@@ -1157,9 +1383,9 @@ const styles = StyleSheet.create({
   },
   mobileTabBar: {
     flexDirection: 'row',
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderBottomWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: c.border,
   },
   mobileTabBtn: {
     flex: 1,
@@ -1176,7 +1402,7 @@ const styles = StyleSheet.create({
   mobileTabBtnText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#64748B',
+    color: c.textSecondary,
   },
   mobileTabBtnTextActive: {
     color: '#2563EB',
@@ -1198,7 +1424,7 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   cartCountPill: {
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     borderRadius: 12,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -1221,24 +1447,24 @@ const styles = StyleSheet.create({
   backToProductsBtn: {
     paddingHorizontal: 10,
     paddingVertical: 4,
-    backgroundColor: '#EEF2F6',
+    backgroundColor: c.background,
     borderRadius: 6,
     marginRight: 4,
   },
   backToProductsBtnText: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#334155',
+    color: c.text,
   },
   posCustomerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: c.background,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: c.border,
     gap: 8,
   },
   posCustomerBarLeft: {
@@ -1251,7 +1477,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: c.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1261,16 +1487,16 @@ const styles = StyleSheet.create({
   posCustomerName: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1E293B',
+    color: c.text,
   },
   posCustomerSubText: {
     fontSize: 11,
-    color: '#64748B',
+    color: c.textSecondary,
   },
   posCustomerResetBtn: {
     padding: 6,
     borderRadius: 6,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: c.background,
   },
   posCustomerChangeBtn: {
     paddingHorizontal: 10,
@@ -1292,7 +1518,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   customerModalCard: {
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     borderRadius: 12,
     width: 480,
     maxHeight: '85%',
@@ -1305,12 +1531,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: c.border,
   },
   customerModalTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#0F172A',
+    color: c.text,
   },
   customerModalCloseBtn: {
     padding: 6,
@@ -1348,9 +1574,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   mobileSectionCard: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: c.background,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: c.border,
     borderRadius: 8,
     padding: 12,
     marginBottom: 14,
@@ -1358,22 +1584,22 @@ const styles = StyleSheet.create({
   sectionHeading: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#0F172A',
+    color: c.text,
   },
   sectionSubtitle: {
     fontSize: 11,
-    color: '#64748B',
+    color: c.textSecondary,
     marginBottom: 4,
   },
   modalInput: {
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: c.border,
     borderRadius: 6,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 13,
-    color: '#0F172A',
+    color: c.text,
   },
   modalErrorBanner: {
     flexDirection: 'row',
@@ -1404,9 +1630,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   existingSectionCard: {
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: c.border,
     borderRadius: 8,
     padding: 12,
     marginBottom: 14,
@@ -1418,16 +1644,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderColor: '#F1F5F9',
+    borderColor: c.border,
   },
   customerListItemName: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#1E293B',
+    color: c.text,
   },
   customerListItemPhone: {
     fontSize: 11,
-    color: '#64748B',
+    color: c.textSecondary,
     marginTop: 1,
   },
 });

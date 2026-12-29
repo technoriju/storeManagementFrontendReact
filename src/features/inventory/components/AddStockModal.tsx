@@ -14,6 +14,7 @@ import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { ProductSearchSelect } from '../../../shared/components/inputs/ProductSearchSelect';
+import { WarehouseSelect } from '../../../shared/components/forms/WarehouseSelect';
 import { X, Layers, AlertCircle } from 'lucide-react-native';
 import { useProductStore } from '../../products/store/productStore';
 import { useAddStock } from '../api/useStock';
@@ -23,6 +24,7 @@ interface AddStockModalProps {
   visible: boolean;
   onClose: () => void;
   preselectedProductId?: number | string | null;
+  preselectedWarehouseId?: number;
   onSuccess?: () => void;
 }
 
@@ -30,6 +32,7 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
   visible,
   onClose,
   preselectedProductId,
+  preselectedWarehouseId,
   onSuccess,
 }) => {
   const theme = useTheme();
@@ -39,6 +42,7 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
 
   const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [warehouseId, setWarehouseId] = useState<number | undefined>(undefined);
   const [quantity, setQuantity] = useState<string>('');
   const [unitCost, setUnitCost] = useState<string>('');
   const [reason, setReason] = useState<string>('Direct Stock In');
@@ -61,13 +65,14 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
       } else {
         setSelectedProduct(null);
       }
+      setWarehouseId(preselectedWarehouseId);
       setQuantity('');
       setReason('Direct Stock In');
       setReference(`STK-${Math.floor(100000 + Math.random() * 900000)}`);
       setNotes('');
       setErrorMessage(null);
     }
-  }, [visible, preselectedProductId, fetchProductById]);
+  }, [visible, preselectedProductId, preselectedWarehouseId, fetchProductById]);
 
   const reasonPresets = [
     'Direct Stock In',
@@ -92,6 +97,7 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
     try {
       await addStockMutation.mutateAsync({
         productId: Number(selectedProductId),
+        warehouseId,
         quantity: numQty,
         unitCost: unitCost ? parseFloat(unitCost) : undefined,
         reason: reason.trim() || 'Direct Stock In',
@@ -182,6 +188,8 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
                 }}
               />
             </View>
+
+            <WarehouseSelect value={warehouseId} onSelect={setWarehouseId} />
 
             {/* Quantity and Unit Price row */}
             <View style={styles.row}>

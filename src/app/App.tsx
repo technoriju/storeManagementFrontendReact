@@ -29,11 +29,27 @@ import { SyncSettingsScreen } from '../features/settings/screens/SyncSettingsScr
 import { LocalDbManager } from '../features/settings/screens/LocalDbManager';
 import { PrintBarcodeScreen } from '../features/barcode';
 import { UserManagementModule } from '../features/users-roles';
-import { usePermissions } from '../core/auth/usePermissions';
+import { hasPermission, usePermissions } from '../core/auth/usePermissions';
+import { menuSections } from '../shared/components/layout/Sidebar';
 import { ShieldAlert } from 'lucide-react-native';
 import { AppButton } from '../shared/components/inputs/AppButton';
 import { initializeDatabase } from '../core/database/db';
 import { useGlobalShortcuts } from '../shared/hooks/useGlobalShortcuts';
+import { pageInAddress, useWebPage } from './useWebPage';
+
+const SETTINGS_TABS = [
+  'settings',
+  'invoice_preview',
+  'invoice',
+  'printers',
+  'gst',
+  'business',
+  'branches',
+  'warehouses',
+  'payment_accounts',
+  'financial_year',
+  'shortcuts',
+];
 
 const getRequiredPermissionForTab = (tab: string): string | null => {
   if (tab === 'dashboard') return 'dashboard:view';
@@ -58,9 +74,10 @@ const getRequiredPermissionForTab = (tab: string): string | null => {
     tab === 'manage_stock' ||
     tab === 'inventory' ||
     tab === 'stock_adjustment' ||
-    tab === 'stock_transfer' ||
     tab === 'stock'
   ) return 'stock:manage';
+  if (tab === 'stock_transfer') return 'stock:transfer';
+  if (tab === 'fast_billing') return 'pos:create';
 
   if (
     tab === 'pos' ||
@@ -101,8 +118,7 @@ const getRequiredPermissionForTab = (tab: string): string | null => {
     tab === 'suppliers' ||
     tab === 'supplier_payment' ||
     tab === 'supplier_payments' ||
-    tab === 'stores' ||
-    tab === 'warehouses'
+    tab === 'stores'
   ) return 'customers:manage';
 
   if (
@@ -148,23 +164,25 @@ const getRequiredPermissionForTab = (tab: string): string | null => {
   if (tab === 'users') return 'users:view';
   if (tab === 'roles_permissions' || tab === 'roles') return 'roles:view';
 
-  if (
-    tab === 'settings' ||
-    tab === 'invoice_preview' ||
-    tab === 'invoice' ||
-    tab === 'business' ||
-    tab === 'printers' ||
-    tab === 'shortcuts' ||
-    tab.startsWith('settings_')
-  ) return 'settings:general';
+  // Each settings page has its own right: SettingsLayout shows the ones the role has
+  return null;
+};
 
+/** First page of the menu this role may open; null when it may open none. */
+const firstAllowedTab = (can: (permission: string) => boolean): string | null => {
+  const allowed = (permission?: string | null) => !permission || can(permission);
+  for (const section of menuSections) {
+    for (const item of section.items) {
+      if (allowed(item.permission) && allowed(getRequiredPermissionForTab(item.id))) return item.id;
+    }
+  }
   return null;
 };
 
 const AuthenticatedApp = () => {
   const theme = useTheme();
   const { can } = usePermissions();
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(() => pageInAddress() || 'dashboard');
   const [tabParams, setTabParams] = useState<any>(null);
   const [loadingPermissions, setLoadingPermissions] = useState(true);
 
@@ -174,14 +192,25 @@ const AuthenticatedApp = () => {
   };
 
   useGlobalShortcuts(handleNavigateTab);
+  useWebPage(activeTab, handleNavigateTab);
 
   useEffect(() => {
     const loadPerms = async () => {
       setLoadingPermissions(true);
       await AuthService.loadPermissions();
+      // A role without the dashboard starts on the first page it may use
+      const { permissions, user } = useAuthStore.getState();
+      setActiveTab((tab) => {
+        const canOpen = (permission: string) => hasPermission(permissions, permission, user?.role);
+        const required = getRequiredPermissionForTab(tab);
+        return required && !canOpen(required) ? firstAllowedTab(canOpen) || tab : tab;
+      });
       setLoadingPermissions(false);
     };
-    loadPerms();
+    loadPerms().then(() => {
+      void registerDevice();
+      return syncEngine.pullServerChanges();
+    });
   }, []);
 
   if (loadingPermissions) {
@@ -196,6 +225,7 @@ const AuthenticatedApp = () => {
   const renderContent = () => {
     const requiredPermission = getRequiredPermissionForTab(activeTab);
     if (requiredPermission && !can(requiredPermission)) {
+      const allowedTab = firstAllowedTab(can);
       return (
         <View style={[styles.accessDeniedContainer, { backgroundColor: theme.colors.background }]}>
           <View style={[styles.accessDeniedCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
@@ -206,14 +236,10 @@ const AuthenticatedApp = () => {
               Access Restricted
             </Text>
             <Text style={[styles.accessDeniedSubtitle, { color: theme.colors.textSecondary }]}>
-              You do not have permission ({requiredPermission}) to view or manage this module. Please contact your system administrator to adjust your role privileges.
+              Your role cannot open this page (right: {requiredPermission}). The owner of the shop can change that under Roles & Permissions.
             </Text>
             <View style={{ marginTop: 20 }}>
-              <AppButton
-                title="Back to Dashboard"
-                onPress={() => setActiveTab('dashboard')}
-                size="medium"
-              />
+              {allowedTab && <AppButton title="Back" onPress={() => setActiveTab(allowedTab)} size="medium" />}
             </View>
           </View>
         </View>
@@ -238,12 +264,9 @@ const AuthenticatedApp = () => {
       activeTab === 'income_report' ||
       activeTab === 'tax_report' ||
       activeTab === 'profit_loss' ||
-      activeTab === 'annual_report' ||
-      activeTab === 'balance_sheet' ||
-      activeTab === 'balancesheet'
+      activeTab === 'annual_report'
     ) {
-      const reportId = activeTab === 'balance_sheet' || activeTab === 'balancesheet' ? 'profit_loss' : activeTab;
-      return <ReportsModule initialReport={reportId} onNavigateReport={setActiveTab} />;
+      return <ReportsModule initialReport={activeTab} onNavigateReport={setActiveTab} />;
     }
     if (activeTab === 'products' || activeTab === 'create_product' || activeTab === 'add_product') {
       return <ProductsModule initialScreen={activeTab} onNavigateTab={setActiveTab} />;
@@ -259,7 +282,7 @@ const AuthenticatedApp = () => {
       activeTab === 'low_stocks' ||
       activeTab === 'stock'
     ) {
-      return <InventoryModule initialScreen={activeTab === 'stock' ? 'manage_stock' : activeTab} />;
+      return <InventoryModule initialScreen={activeTab === 'stock' ? 'manage_stock' : activeTab} onNavigateTab={setActiveTab} />;
     }
     if (activeTab === 'category') {
       return <CategoryModule />;
@@ -276,7 +299,7 @@ const AuthenticatedApp = () => {
     if (activeTab === 'sub_units') {
       return <SubUnitsModule />;
     }
-    if (activeTab === 'pos' || activeTab === 'sales' || activeTab === 'invoices' || activeTab === 'sales_return' || activeTab === 'quotation') {
+    if (activeTab === 'pos' || activeTab === 'sales' || activeTab === 'invoices' || activeTab === 'sales_return' || activeTab === 'quotation' || activeTab === 'fast_billing') {
       return <POSModule initialScreen={activeTab} />;
     }
     if (
@@ -299,6 +322,7 @@ const AuthenticatedApp = () => {
       activeTab === 'income_category' ||
       activeTab === 'bank_accounts' ||
       activeTab === 'money_transfer' ||
+      activeTab === 'balance_sheet' ||
       activeTab === 'trial_balance' ||
       activeTab === 'cash_flow' ||
       activeTab === 'account_statement'
@@ -340,19 +364,17 @@ const AuthenticatedApp = () => {
       );
     }
 
-    if (
-      activeTab === 'settings' ||
-      activeTab === 'invoice_preview' ||
-      activeTab === 'invoice' ||
-      activeTab === 'business' ||
-      activeTab === 'printers' ||
-      activeTab === 'shortcuts' ||
-      activeTab.startsWith('settings_')
-    ) {
-      return <SettingsModule initialRoute={activeTab} />;
+    if (SETTINGS_TABS.includes(activeTab) || activeTab.startsWith('settings_')) {
+      return <SettingsModule initialRoute={activeTab} onNavigateTab={setActiveTab} />;
     }
     if (activeTab === 'print_barcode' || activeTab === 'print_qr_code') {
-      return <PrintBarcodeScreen onNavigateTab={handleNavigateTab} />;
+      return (
+        <PrintBarcodeScreen
+          key={activeTab}
+          initialSymbology={activeTab === 'print_qr_code' ? 'QR' : undefined}
+          onNavigateTab={handleNavigateTab}
+        />
+      );
     }
     if (
       activeTab === 'users' ||
@@ -408,6 +430,7 @@ const AuthenticatedApp = () => {
 };
 
 import { syncEngine } from '../core/sync/SyncEngine';
+import { registerDevice } from '../core/device/billSeries';
 import { initSettingsFromDb } from '../features/settings/store/invoiceSettings.store';
 import { PWAInstallBanner } from '../shared/components/PWAInstallBanner';
 
@@ -452,8 +475,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const queryClient = new QueryClient({
   defaultOptions: {
+    // Offline-first: reads and saves work on the device database and the sync queue. The default
+    // ('online') would hold every one of them back until the browser is online again.
     queries: {
       refetchOnWindowFocus: false,
+      networkMode: 'always',
+      refetchOnReconnect: true,
+    },
+    mutations: {
+      networkMode: 'always',
     },
   },
 });

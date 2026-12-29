@@ -422,7 +422,7 @@ export const LocalDbManager = ({ action }: { action: 'view_local_db' | 'delete_l
               <View style={{ flex: 1, marginLeft: 16 }}>
                 <Text style={[styles.cardTitle, { color: theme.colors.text }]}>Wipe Local Database</Text>
                 <Text style={[styles.cardSubtitle, { color: theme.colors.textSecondary }]}>
-                  Permanently deletes all rows from all local SQLite tables on this device.
+                  Permanently deletes everything stored on this device. Data on the server stays.
                 </Text>
               </View>
             </View>
@@ -448,7 +448,7 @@ export const LocalDbManager = ({ action }: { action: 'view_local_db' | 'delete_l
                   style={[
                     styles.gridItem,
                     {
-                      backgroundColor: tbl.rowCount > 0 ? '#FFF7ED' : theme.colors.background,
+                      backgroundColor: tbl.rowCount > 0 ? 'rgba(249, 115, 22, 0.1)' : theme.colors.background,
                       borderColor: tbl.rowCount > 0 ? '#FDBA74' : theme.colors.border,
                     },
                   ]}
@@ -457,7 +457,7 @@ export const LocalDbManager = ({ action }: { action: 'view_local_db' | 'delete_l
                   <Text
                     style={[
                       styles.gridItemCount,
-                      { color: tbl.rowCount > 0 ? '#C2410C' : theme.colors.textSecondary },
+                      { color: tbl.rowCount > 0 ? '#EA580C' : theme.colors.textSecondary },
                     ]}
                   >
                     {tbl.rowCount}
@@ -561,7 +561,7 @@ export const LocalDbManager = ({ action }: { action: 'view_local_db' | 'delete_l
                       style={[
                         styles.countBadge,
                         {
-                          backgroundColor: tbl.rowCount > 0 ? theme.colors.primary + '20' : '#E2E8F0',
+                          backgroundColor: tbl.rowCount > 0 ? theme.colors.primary + '20' : 'rgba(100, 116, 139, 0.25)',
                         },
                       ]}
                     >
@@ -605,7 +605,7 @@ export const LocalDbManager = ({ action }: { action: 'view_local_db' | 'delete_l
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[styles.actionBtn, { borderColor: '#FECACA', backgroundColor: '#FEF2F2' }]}
+                  style={[styles.actionBtn, { borderColor: 'rgba(239, 68, 68, 0.35)', backgroundColor: 'rgba(239, 68, 68, 0.1)' }]}
                   onPress={() => handleClearSingleTable(selectedTable)}
                   disabled={loading}
                 >
@@ -723,7 +723,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 14,
     borderRadius: 8,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(100, 116, 139, 0.12)',
   },
   tabBtnText: {
     fontSize: 13,
@@ -877,7 +877,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     borderRadius: 8,
     borderWidth: 1,
-    backgroundColor: '#FFFFFF',
   },
   cancelBtnText: {
     fontSize: 14,
@@ -910,7 +909,7 @@ const styles = StyleSheet.create({
   searchBoxContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(100, 116, 139, 0.12)',
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -955,7 +954,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderBottomColor: 'rgba(100, 116, 139, 0.12)',
     marginBottom: 12,
   },
   dataHeaderTitle: {
@@ -984,7 +983,7 @@ const styles = StyleSheet.create({
   },
   dataRowHeader: {
     borderBottomWidth: 2,
-    borderBottomColor: '#CBD5E1',
+    borderBottomColor: 'rgba(100, 116, 139, 0.25)',
   },
   dataCell: {
     width: 140,

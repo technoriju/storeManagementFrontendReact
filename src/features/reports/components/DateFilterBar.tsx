@@ -10,6 +10,7 @@ import {
   Platform,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme/theme';
+import { financialYearDates, financialYearLabel, financialYearOf } from '../../../shared/utils/financialYear';
 import { Calendar, X, Check, Filter } from 'lucide-react-native';
 
 export type DatePreset =
@@ -22,6 +23,7 @@ export type DatePreset =
   | 'last_month'
   | 'quarter'
   | 'year'
+  | 'last_year'
   | 'custom';
 
 export interface DateRangeState {
@@ -45,6 +47,7 @@ const PRESETS: { id: DatePreset; label: string }[] = [
   { id: 'last_month', label: 'Last Month' },
   { id: 'quarter', label: 'This Quarter' },
   { id: 'year', label: 'This Year' },
+  { id: 'last_year', label: 'Last Year' },
   { id: 'all', label: 'All Dates' },
 ];
 
@@ -110,22 +113,20 @@ export const computePresetDates = (preset: DatePreset): { startDate?: string; en
       const qMonth = Math.floor(now.getMonth() / 3) * 3;
       const start = new Date(now.getFullYear(), qMonth, 1);
       const end = new Date(now.getFullYear(), qMonth + 3, 0);
-      const qNum = Math.floor(now.getMonth() / 3) + 1;
+      // April to June is the first quarter of the financial year
+      const qNum = Math.floor(((now.getMonth() + 9) % 12) / 3) + 1;
       return {
         startDate: formatToYMD(start),
         endDate: formatToYMD(end),
-        label: `Q${qNum} ${now.getFullYear()} (${formatToYMD(start)} - ${formatToYMD(end)})`,
+        label: `Q${qNum} ${financialYearLabel(financialYearOf(now))} (${formatToYMD(start)} - ${formatToYMD(end)})`,
       };
     }
 
-    case 'year': {
-      const start = new Date(now.getFullYear(), 0, 1);
-      const end = new Date(now.getFullYear(), 11, 31);
-      return {
-        startDate: formatToYMD(start),
-        endDate: formatToYMD(end),
-        label: `Year ${now.getFullYear()}`,
-      };
+    // Financial year, April to March
+    case 'year':
+    case 'last_year': {
+      const year = financialYearOf(now) - (preset === 'last_year' ? 1 : 0);
+      return { ...financialYearDates(year), label: `Year ${financialYearLabel(year)}` };
     }
 
     case 'all':

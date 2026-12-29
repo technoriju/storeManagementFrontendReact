@@ -4,6 +4,10 @@ import { useTheme } from '../../../shared/theme/theme';
 import { PurchaseScreenType } from '../PurchasesModule';
 import { AdvancedTable } from '../../../shared/components/data-display/AdvancedTable';
 import { AddPurchaseOrderModal } from '../components/AddPurchaseOrderModal';
+import { AddPurchaseModal } from '../components/AddPurchaseModal';
+import { usePermissions } from '../../../core/auth/usePermissions';
+import { purchaseOrderRepository } from '../../../core/repositories/PurchaseOrderRepository';
+import { PurchaseOrder } from '../../../types/models';
 import { usePurchaseOrders, useDeletePurchaseOrder } from '../api/usePurchaseOrders';
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
@@ -13,9 +17,11 @@ import {
   PlusCircle,
   Trash2,
   Eye,
+  PackageCheck,
   X,
   Truck,
 } from 'lucide-react-native';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 interface Props {
   onNavigate: (screen: PurchaseScreenType, id?: string) => void;
@@ -27,6 +33,8 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [viewItem, setViewItem] = useState<any | null>(null);
+  const [converting, setConverting] = useState<PurchaseOrder | null>(null);
+  const { can } = usePermissions();
 
   const { data: dbOrders = [], isLoading, refetch } = usePurchaseOrders();
   const deletePOMutation = useDeletePurchaseOrder();
@@ -51,6 +59,7 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
         grandTotal: Number(o.grandTotal || 0),
         status: o.status || 'Ordered',
         syncStatus: (o as any).syncStatus || 'synced',
+        purchaseId: o.purchaseId,
         notes: o.notes,
         items: o.items || [],
       }));
@@ -108,6 +117,21 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
     }
   };
 
+  // The list holds no lines
+  const openDetails = async (item: any) => setViewItem({ ...item, items: await purchaseOrderRepository.getItemsForPurchaseOrder(Number(item.id)) });
+
+  const convertButton = (item: any, style: any) =>
+    can('purchases:create') && !item.purchaseId && !['Received', 'Cancelled'].includes(item.status) ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Make a purchase from ${item.orderNumber}`}
+        onPress={() => void purchaseOrderRepository.getById(Number(item.id)).then(setConverting)}
+        style={style}
+      >
+        <PackageCheck size={16} color={theme.colors.primary} />
+      </Pressable>
+    ) : null;
+
   const columns = [
     { 
       key: 'orderNumber', 
@@ -133,7 +157,7 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
       title: 'Order Date', 
       flex: 1,
       minWidth: 100,
-      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{value}</Text>
+      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{showDate(value)}</Text>
     },
     { 
       key: 'grandTotal', 
@@ -163,10 +187,11 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
     {
       key: 'actions',
       title: 'Actions',
-      width: 80,
+      width: 110,
       render: (_: any, item: any) => (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-          <Pressable onPress={() => setViewItem(item)} style={{ padding: 4 }}>
+          {convertButton(item, { padding: 4 })}
+          <Pressable onPress={() => void openDetails(item)} style={{ padding: 4 }}>
             <Eye size={16} color={theme.colors.textSecondary} />
           </Pressable>
           <Pressable onPress={() => handleDelete(item)} style={{ padding: 4 }}>
@@ -238,7 +263,7 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
         </View>
 
         <View style={styles.cardInfoRow}>
-          <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>Date: {item.orderDate}</Text>
+          <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>Date: {showDate(item.orderDate)}</Text>
           <View style={[styles.statusBadge, { backgroundColor: statusColors.bg }]}>
             <Text style={[styles.statusBadgeText, { color: statusColors.text }]}>{item.status}</Text>
           </View>
@@ -250,7 +275,8 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
             <Text style={[styles.cardPrice, { color: '#F59E0B' }]}>₹{item.grandTotal?.toFixed(2) || '0.00'}</Text>
           </View>
           <View style={styles.cardActions}>
-            <Pressable onPress={() => setViewItem(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
+            {convertButton(item, [styles.actionBtn, { borderColor: theme.colors.border }])}
+            <Pressable onPress={() => void openDetails(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
               <Eye size={15} color={theme.colors.textSecondary} />
             </Pressable>
             <Pressable onPress={() => handleDelete(item)} style={[styles.actionBtn, { borderColor: theme.colors.border }]}>
@@ -283,6 +309,8 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
         onClose={() => setShowAddModal(false)}
       />
 
+      <AddPurchaseModal visible={!!converting} fromOrder={converting} onClose={() => setConverting(null)} />
+
       {/* View PO Details Modal */}
       {viewItem && (
         <Modal visible={!!viewItem} transparent animationType="fade">
@@ -304,12 +332,12 @@ export const PurchaseOrderScreen: React.FC<Props> = ({ onNavigate: _onNavigate }
 
               <ScrollView style={{ padding: isMobile ? 12 : 16, maxHeight: 420 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Order Date: {viewItem.orderDate}</Text>
+                  <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Order Date: {showDate(viewItem.orderDate)}</Text>
                   <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Status: {viewItem.status}</Text>
                 </View>
                 {viewItem.expectedDate && (
                   <Text style={{ color: theme.colors.textSecondary, marginBottom: 8, fontSize: 13 }}>
-                    Expected Delivery: <Text style={{ color: theme.colors.text }}>{viewItem.expectedDate}</Text>
+                    Expected Delivery: <Text style={{ color: theme.colors.text }}>{showDate(viewItem.expectedDate)}</Text>
                   </Text>
                 )}
 

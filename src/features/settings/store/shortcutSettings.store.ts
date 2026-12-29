@@ -31,6 +31,7 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
   
   // Sales
   { id: 'pos', label: 'POS / Sales', category: 'Sales', description: 'Point of sale terminal' },
+  { id: 'fast_billing', label: 'Fast Billing', category: 'Sales', description: 'Touch screen for quick bills at the counter' },
   { id: 'invoices', label: 'Invoices', category: 'Sales', description: 'View and manage sales invoices' },
   { id: 'quotation', label: 'Quotation', category: 'Sales', description: 'Price estimates and quotations' },
   { id: 'sales_return', label: 'Sales Return', category: 'Sales', description: 'Customer returns management' },
@@ -39,7 +40,6 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
   { id: 'products', label: 'Products', category: 'Inventory', description: 'Product list and inventory items' },
   { id: 'add_product', label: 'Add Product', category: 'Inventory', description: 'Create new product item' },
   { id: 'low_stocks', label: 'Low Stocks', category: 'Inventory', description: 'Items needing replenishment' },
-  { id: 'expired_products', label: 'Expired Products', category: 'Inventory', description: 'Expired inventory alerts' },
   { id: 'category', label: 'Category', category: 'Inventory', description: 'Product categories' },
   { id: 'sub_category', label: 'Sub Category', category: 'Inventory', description: 'Product subcategories' },
   { id: 'brands', label: 'Brands', category: 'Inventory', description: 'Product brands' },
@@ -51,7 +51,7 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
   // Stock
   { id: 'manage_stock', label: 'Manage Stock', category: 'Stock', description: 'Stock levels and tracking' },
   { id: 'stock_adjustment', label: 'Stock Adjustment', category: 'Stock', description: 'Manual stock corrections' },
-  { id: 'stock_transfer', label: 'Stock Transfer', category: 'Stock', description: 'Transfer stock between locations' },
+  { id: 'stock_transfer', label: 'Stock Transfer', category: 'Stock', description: 'Move goods between warehouses' },
   
   // Purchases
   { id: 'purchases', label: 'Purchases', category: 'Purchases', description: 'Purchase orders and receipts' },
@@ -63,8 +63,6 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
   { id: 'customer_payment', label: 'Customer Payment', category: 'Peoples', description: 'Record customer receipt payments' },
   { id: 'suppliers', label: 'Suppliers', category: 'Peoples', description: 'Supplier/vendor directory' },
   { id: 'supplier_payment', label: 'Supplier Payment', category: 'Peoples', description: 'Record payments to suppliers' },
-  { id: 'stores', label: 'Stores', category: 'Peoples', description: 'Store branches' },
-  { id: 'warehouses', label: 'Warehouses', category: 'Peoples', description: 'Warehouse locations' },
   
   // Finance & Accounts
   { id: 'expenses', label: 'Expenses', category: 'Finance', description: 'Business expense tracker' },
@@ -100,8 +98,11 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
   
   // Settings
   { id: 'settings', label: 'Settings', category: 'Settings', description: 'System configuration' },
-  { id: 'invoice_preview', label: 'Invoice Preview', category: 'Settings', description: 'Invoice template preview' },
-  { id: 'invoice', label: 'Invoice Format', category: 'Settings', description: 'Customize print format and layout' },
+  { id: 'invoice', label: 'Invoice', category: 'Settings', description: 'What is printed on a bill, with preview' },
+  { id: 'gst', label: 'GST', category: 'Settings', description: 'GST rates, HSN and IGST' },
+  { id: 'warehouses', label: 'Branches & Warehouses', category: 'Settings', description: 'Places where goods are kept' },
+  { id: 'payment_accounts', label: 'Payment Accounts', category: 'Settings', description: 'Account of each payment method' },
+  { id: 'financial_year', label: 'Financial Year', category: 'Settings', description: 'Close a year or open it again' },
   { id: 'business', label: 'Business Profile', category: 'Settings', description: 'Business name, address, tax details' },
   { id: 'printers', label: 'Printers', category: 'Settings', description: 'Receipt and thermal printer settings' },
   { id: 'shortcuts', label: 'Keyboard Shortcuts', category: 'Settings', description: 'Manage module keyboard shortcut hotkeys' },

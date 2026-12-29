@@ -16,6 +16,7 @@ import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
+import { formatApiErrorMessage } from '../../../shared/utils/errorUtils';
 import { BankAccount } from '../../../types/models';
 import {
   RefreshCw,
@@ -26,7 +27,9 @@ import {
   Building,
   CreditCard,
   FileText,
+  Scale,
 } from 'lucide-react-native';
+import { RealBalanceDialog } from '../components/RealBalanceDialog';
 import {
   useBankAccounts,
   useAddBankAccount,
@@ -59,6 +62,7 @@ export const BankAccountListScreen: React.FC<BankAccountListScreenProps> = ({ on
   const [selectedType, setSelectedType] = useState('ALL');
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [editingAccount, setEditingAccount] = useState<BankAccount | null>(null);
+  const [counted, setCounted] = useState<BankAccount | null>(null);
 
   // Form states
   const [accountName, setAccountName] = useState('');
@@ -188,7 +192,9 @@ export const BankAccountListScreen: React.FC<BankAccountListScreenProps> = ({ on
 
   const handleDelete = (acc: BankAccount) => {
     const confirmDelete = () => {
-      deleteAccountMutation.mutate(acc.id);
+      deleteAccountMutation.mutate(acc.id, {
+        onError: (e: any) => Alert.alert('Not deleted', formatApiErrorMessage(e, 'Failed to delete the account')),
+      });
     };
 
     if (Platform.OS === 'web') {
@@ -430,6 +436,16 @@ export const BankAccountListScreen: React.FC<BankAccountListScreenProps> = ({ on
               >
                 <FileText size={actionIconSize} color={theme.colors.textSecondary} />
               </Pressable>
+              {item.id > 0 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Set the real balance of ${item.accountName}`}
+                  style={[styles.actionBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]}
+                  onPress={() => setCounted(item)}
+                >
+                  <Scale size={actionIconSize} color={theme.colors.textSecondary} />
+                </Pressable>
+              )}
               <Pressable
                 style={[styles.actionBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]}
                 onPress={() => handleOpenEdit(item)}
@@ -446,6 +462,8 @@ export const BankAccountListScreen: React.FC<BankAccountListScreenProps> = ({ on
           )}
         />
       </View>
+
+      {counted && <RealBalanceDialog account={counted} onClose={() => setCounted(null)} />}
 
       {/* Add / Edit Dialog */}
       <AppDialog

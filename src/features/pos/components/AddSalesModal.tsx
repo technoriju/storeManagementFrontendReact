@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { usePermissions } from '../../../core/auth/usePermissions';
+import { useAuthStore } from '../../../core/auth/auth.store';
 import { describeShortages, findOversold, OversellLine, OVERSELL_PERMISSION } from '../utils/oversell';
 import { OversellPrompt, OversellPromptState } from './OversellPrompt';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
-import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
-import { editPaymentState } from '../../../shared/utils/editPaymentState';
+import { dateError, getLocalDateString } from '../../../shared/utils/dateUtils';
+import { discountError } from '../../../shared/utils/discountCheck';
+import { billPayment, editPaymentState } from '../../../shared/utils/editPaymentState';
+import { SweetConfirmModal } from '../../../shared/components/feedback/SweetConfirmModal';
 import {
+  Alert,
   View,
   StyleSheet,
   Text,
@@ -19,6 +22,11 @@ import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
+import { WarehouseSelect } from '../../../shared/components/forms/WarehouseSelect';
+import { documentAsBill } from '../../../shared/utils/convertDocument';
+import { contactError } from '../../../shared/utils/contactCheck';
+import { useWarehouses } from '../../settings/api/useMasters';
+import { getWarehouseStock } from '../../../core/repositories/warehouseStock';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { ProductSearchSelect } from '../../../shared/components/inputs/ProductSearchSelect';
 import {
@@ -36,7 +44,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useCustomers, useAddCustomer, CUSTOMER_QUERY_KEY } from '../../customers/api/useCustomer';
 import { useCustomerStore } from '../../customers/store/customerStore';
-import { Customer } from '../../../types/models';
+import { Customer, Quotation, Sale } from '../../../types/models';
 import { saleRepository } from '../../../core/repositories/SaleRepository';
 import { customerRepository } from '../../../core/repositories/CustomerRepository';
 import { productRepository } from '../../../core/repositories/ProductRepository';
@@ -49,6 +57,8 @@ import { useBrands } from '../../brands/api/useBrand';
 import { Product } from '../../products/types';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from './ReceiptPrintPreviewModal';
 import { PriceType, getProductPriceByType } from '../utils/priceUtils';
+import { billGst } from '../../../shared/utils/billGst';
+import { useBillNumber } from '../../../core/device/useBillNumber';
 
 interface SaleItemRow {
   productId: number;
@@ -79,9 +89,11 @@ interface Props {
   visible: boolean;
   onClose: () => void;
   editSaleId?: number | string | null;
+  /** The new bill starts with these lines; saving marks the quotation as billed */
+  fromQuotation?: Quotation | null;
 }
 
-export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId }) => {
+export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, fromQuotation }) => {
   // Changing a party's previous balance needs 'customers:adjust_balance'; the server rejects it otherwise (audit SAL-02)
   const { can } = usePermissions();
   const canAdjustBalance = can('customers:adjust_balance');
@@ -106,13 +118,17 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   // Form State
   const [customerId, setCustomerId] = useState<string>('');
   const [supplierId, setSupplierId] = useState<string>('');
+  const [warehouseId, setWarehouseId] = useState<number | undefined>(undefined);
+  const { rows: warehouses } = useWarehouses();
   const [date, setDate] = useState<string>(() => getLocalDateString());
-  const [reference, setReference] = useState<string>(() => `SL-${Math.floor(100000 + Math.random() * 900000)}`);
+  const { number: reference, setNumber: setReference, reset: offerNextNumber, take: takeNumber } = useBillNumber('S', date, visible);
   const [status, setStatus] = useState<'Completed' | 'Pending' | 'Ordered'>('Completed');
   const [orderTax, setOrderTax] = useState<string>('0');
   const [orderDiscount, setOrderDiscount] = useState<string>('0');
   const [shipping, setShipping] = useState<string>('0');
-  const [biller, setBiller] = useState<string>('Admin');
+  const user = useAuthStore((state) => state.user);
+  const userName = user?.fullName || user?.name || user?.username || 'Admin';
+  const [biller, setBiller] = useState<string>(userName);
   const [notes, setNotes] = useState<string>('');
   const [priceType, setPriceType] = useState<PriceType>('wholesale');
 
@@ -132,7 +148,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   const [newProductWholesalePrice, setNewProductWholesalePrice] = useState<string>('');
   const [newProductPurchasePrice, setNewProductPurchasePrice] = useState<string>('');
   const [newProductUnitId, setNewProductUnitId] = useState<string>('');
-  const [newProductStock, setNewProductStock] = useState<string>('10');
+  const [newProductStock, setNewProductStock] = useState<string>('0');
   const [productModalError, setProductModalError] = useState<string | null>(null);
   const [isSavingProduct, setIsSavingProduct] = useState<boolean>(false);
 
@@ -144,9 +160,16 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   const [unpaidInvoicesCount, setUnpaidInvoicesCount] = useState<number>(0);
   const [isLoadingBalance, setIsLoadingBalance] = useState<boolean>(false);
   const loadedEditCustomerRef = useRef<string | null>(null);
+  const loadedWarehouseRef = useRef<number | undefined>(undefined);
+  // Balance shown on the bill being edited, to put back when its own customer is selected again
+  const loadedEditBalanceRef = useRef<{ show: boolean; type: 'due' | 'advance'; amount: string; raw: number } | null>(null);
+  // Received for the edited bill through the Payments screen
+  const [otherReceipts, setOtherReceipts] = useState<number>(0);
+  const [balanceChangePrompt, setBalanceChangePrompt] = useState<string | null>(null);
 
   // Payment Status & Received Amount State
-  const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Unpaid' | 'Partial'>('Unpaid');
+  const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Unpaid' | 'Partial'>('Paid');
+  const paymentChosenRef = useRef<boolean>(false);
   const [amountReceived, setAmountReceived] = useState<string>('');
 
   // Product Search & Items Table
@@ -195,6 +218,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
   useEffect(() => {
     if (visible) {
       refetchCustomers();
+      // Current stock for the "not enough stock" check
+      fetchProducts().catch(() => {});
       setErrorMessage(null);
       setPriceType('wholesale');
       setShowAddCustomerModal(false);
@@ -208,16 +233,23 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       setNewProductWholesalePrice('');
       setNewProductPurchasePrice('');
       setNewProductUnitId('');
-      setNewProductStock('10');
+      setNewProductStock('0');
       setProductModalError(null);
 
       editReleasedLinesRef.current = [];
-      if (editSaleId) {
+      setOtherReceipts(0);
+      setBalanceChangePrompt(null);
+      if (editSaleId || fromQuotation) {
         const numericId = Number(editSaleId);
         (async () => {
           try {
             let existingSale: any = null;
             let existingItems: any[] = [];
+            if (fromQuotation) {
+              const filled = documentAsBill(fromQuotation, useProductStore.getState().products);
+              existingSale = filled.bill;
+              existingItems = filled.items;
+            }
             if (/^\d+$/.test(String(editSaleId)) && numericId > 0 && numericId < 1000000000000) {
               try {
                 existingSale = await saleRepository.fetchByIdFromApi(numericId);
@@ -231,7 +263,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
             if (!existingSale) {
               existingSale = await saleRepository.getById(numericId);
             }
-            if (!existingItems || existingItems.length === 0) {
+            if (!fromQuotation && (!existingItems || existingItems.length === 0)) {
               existingItems = await saleRepository.getItemsForSale(numericId);
             }
             if ((!existingItems || existingItems.length === 0) && existingSale?.items && existingSale.items.length > 0) {
@@ -243,12 +275,15 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
               loadedEditCustomerRef.current = custIdStr || 'walkin';
               setCustomerId(custIdStr);
               setSupplierId(existingSale.supplierId ? String(existingSale.supplierId) : '');
-              setDate(existingSale.date ? getLocalDateString(existingSale.date) : getLocalDateString());
-              setReference(existingSale.reference || existingSale.invoiceNumber || `SL-${numericId}`);
-              setStatus((existingSale.status as any) || 'Completed');
+              setWarehouseId(existingSale.warehouseId);
+              loadedWarehouseRef.current = existingSale.warehouseId;
+              setDate(existingSale.date && !fromQuotation ? getLocalDateString(existingSale.date) : getLocalDateString());
+              if (fromQuotation) offerNextNumber();
+              else setReference(existingSale.reference || existingSale.invoiceNumber || `SL-${numericId}`);
+              setStatus(fromQuotation ? 'Completed' : (existingSale.status as any) || 'Completed');
               const oldStatus = String(existingSale.status || 'Completed').toUpperCase();
               editReleasedLinesRef.current =
-                oldStatus === 'COMPLETED' ? (existingItems || []).map((it: any) => ({
+                !fromQuotation && oldStatus === 'COMPLETED' ? (existingItems || []).map((it: any) => ({
                   productId: it.productId,
                   quantity: it.quantity,
                   unitType: it.unitType || 'base',
@@ -256,9 +291,11 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                   baseQuantity: it.baseQuantity,
                 })) : [];
               setOrderTax(String(existingSale.orderTax || 0));
-              setOrderDiscount(String(existingSale.discount || 0));
+              // `discount` is the total; the item discounts are filled in on their lines
+              const lineDiscounts = (existingItems || []).reduce((sum: number, it: any) => sum + Number(it.discount || 0), 0);
+              setOrderDiscount(String(Math.max(0, Number((Number(existingSale.discount || 0) - lineDiscounts).toFixed(2)))));
               setShipping(String(existingSale.shipping || 0));
-              setBiller(existingSale.biller || 'Admin');
+              setBiller(existingSale.biller || userName);
 
               // Detect price tier from notes or customer
               let detectedPriceType: PriceType = 'wholesale';
@@ -281,32 +318,29 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                 (prevDueVal > 0 || advVal > 0)
               );
 
-              if (isShowBal && prevDueVal > 0) {
-                setShowPreviousBalance(true);
-                setBalanceType('due');
-                setPreviousBalanceAmount(String(prevDueVal));
-                setCustomerRawBalance(prevDueVal);
-              } else if (isShowBal && advVal > 0) {
-                setShowPreviousBalance(true);
-                setBalanceType('advance');
-                setPreviousBalanceAmount(String(advVal));
-                setCustomerRawBalance(-advVal);
-              } else {
-                setShowPreviousBalance(false);
-                setBalanceType('due');
-                setPreviousBalanceAmount('0');
-                setCustomerRawBalance(0);
-              }
+              const loadedBalance = {
+                show: isShowBal && (prevDueVal > 0 || advVal > 0),
+                type: (isShowBal && prevDueVal <= 0 && advVal > 0 ? 'advance' : 'due') as 'due' | 'advance',
+                amount: String(isShowBal ? prevDueVal || advVal : 0),
+                raw: isShowBal ? prevDueVal || -advVal : 0,
+              };
+              loadedEditBalanceRef.current = loadedBalance;
+              setShowPreviousBalance(loadedBalance.show);
+              setBalanceType(loadedBalance.type);
+              setPreviousBalanceAmount(loadedBalance.amount);
+              setCustomerRawBalance(loadedBalance.raw);
 
               // Same basis the form saves with (bill + previous due), not the server's per-bill status
               const editPay = editPaymentState({
                 paid: Number(existingSale.paid || 0),
+                cashReceived: existingSale.cashReceived,
                 total: Number(existingSale.total || 0),
                 previousDue: isShowBal ? prevDueVal : 0,
                 advancePayment: isShowBal ? advVal : 0,
               });
               setPaymentStatus(editPay.status);
               setAmountReceived(editPay.amountReceived);
+              setOtherReceipts(editPay.otherReceipts);
 
               if (existingItems && existingItems.length > 0) {
                 const latestProds = useProductStore.getState().products;
@@ -390,7 +424,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                     brand: brandName,
                     brandName: brandName,
                     subUnit: resolvedSubUnitName,
-                    subUnitName: fallbackSubName,
+                    subUnitName: resolvedSubUnitName || (cRate > 1 ? 'Pcs' : undefined),
                     quantity: Number(item.quantity || 1),
                     unitPrice: effectivePrice,
                     discount: Number(item.discount || 0),
@@ -419,16 +453,19 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         })();
       } else {
         setDate(getLocalDateString());
-        setReference(`SL-${Math.floor(100000 + Math.random() * 900000)}`);
+        offerNextNumber();
         setItems([]);
         setCustomerId('');
         setSupplierId('');
+        setWarehouseId(undefined);
         setStatus('Completed');
         setOrderTax('0');
         setOrderDiscount('0');
         setShipping('0');
         setNotes('');
-        setPaymentStatus('Unpaid');
+        setBiller(userName);
+        setPaymentStatus('Paid');
+        paymentChosenRef.current = false;
         setAmountReceived('');
         setShowPreviousBalance(false);
         setPreviousBalanceAmount('0');
@@ -436,7 +473,14 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         setUnpaidInvoicesCount(0);
       }
     }
-  }, [visible, editSaleId, fetchProducts]);
+  }, [visible, editSaleId, fromQuotation, fetchProducts]);
+
+  // A walk-in customer pays at once, a known one can buy on credit. The user's own choice stays.
+  const chooseCustomer = (id: string) => {
+    setCustomerId(id);
+    if (editSaleId || paymentChosenRef.current || status !== 'Completed') return;
+    setPaymentStatus(!id || id === 'walkin' ? 'Paid' : 'Unpaid');
+  };
 
   // Handle Wholesale vs Retail Price Type Switching
   const handlePriceTypeChange = (newType: PriceType) => {
@@ -472,6 +516,12 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
 
     if (!trimmedName && !trimmedPhone) {
       setCustomerModalError('Please enter customer mobile number or name.');
+      return;
+    }
+
+    const wrong = contactError(trimmedPhone);
+    if (wrong) {
+      setCustomerModalError(wrong);
       return;
     }
 
@@ -521,7 +571,10 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
           useCustomerStore.getState().addCustomer(targetCustomer);
         } catch {}
 
-        setCustomerId(String(targetCustomer.id));
+        chooseCustomer(String(targetCustomer.id));
+        if (trimmedPhone && trimmedName && targetCustomer.name?.trim().toLowerCase() !== trimmedName.toLowerCase()) {
+          Alert.alert('Existing customer selected', `The phone number ${trimmedPhone} already belongs to "${targetCustomer.name}"`);
+        }
       }
       setNewCustomerName('');
       setNewCustomerPhone('');
@@ -557,9 +610,12 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       const finalRetail = !isNaN(retailP) && retailP > 0 ? retailP : wholesaleP;
       const finalWholesale = !isNaN(wholesaleP) && wholesaleP > 0 ? wholesaleP : retailP;
       const finalPurchase = parseFloat(newProductPurchasePrice) || 0;
-      const finalStock = parseFloat(newProductStock) || 10;
+      const finalStock = parseFloat(newProductStock) || 0;
       const finalSku = newProductSku.trim() || `SKU-${Math.floor(100000 + Math.random() * 900000)}`;
       const selectedUnit = newProductUnitId || (unitList.length > 0 ? String(unitList[0].id) : undefined);
+      if (finalPurchase < 0 || finalStock < 0 || wholesaleP < 0 || retailP < 0) {
+        throw new Error('Prices and stock cannot be negative');
+      }
 
       const created = await productRepository.createDirect({
         name: trimmed,
@@ -572,6 +628,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         cost: finalPurchase,
         unitId: selectedUnit ? Number(selectedUnit) : undefined,
         baseUnitId: selectedUnit ? Number(selectedUnit) : undefined,
+        baseUnitName: unitList.find((u) => String(u.id) === selectedUnit)?.name,
         stockQuantity: finalStock,
         openingStock: finalStock,
       });
@@ -591,7 +648,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       setNewProductWholesalePrice('');
       setNewProductPurchasePrice('');
       setNewProductUnitId('');
-      setNewProductStock('10');
+      setNewProductStock('0');
       setProductModalError(null);
       setShowAddProductModal(false);
     } catch (err: any) {
@@ -683,6 +740,13 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
     // do not wipe out or overwrite the existing sale's stored previous balance
     if (editSaleId && loadedEditCustomerRef.current === String(customerId)) {
       setIsLoadingBalance(false);
+      const loaded = loadedEditBalanceRef.current;
+      if (loaded) {
+        setShowPreviousBalance(loaded.show);
+        setBalanceType(loaded.type);
+        setPreviousBalanceAmount(loaded.amount);
+        setCustomerRawBalance(loaded.raw);
+      }
       return;
     }
 
@@ -731,25 +795,11 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
           setPreviousBalanceAmount(String(res.advance));
           setShowPreviousBalance(true);
         } else {
-          // Check if customer has outstandingBalance from customer record
-          const cBal = Number(selectedCustomer?.outstandingBalance || 0);
-          if (cBal > 0) {
-            setCustomerRawBalance(cBal);
-            setBalanceType('due');
-            setPreviousBalanceAmount(String(cBal));
-            setShowPreviousBalance(true);
-          } else if (cBal < 0) {
-            const adv = Math.abs(cBal);
-            setCustomerRawBalance(-adv);
-            setBalanceType('advance');
-            setPreviousBalanceAmount(String(adv));
-            setShowPreviousBalance(true);
-          } else {
-            setCustomerRawBalance(0);
-            setBalanceType('due');
-            setPreviousBalanceAmount('0');
-            setShowPreviousBalance(false);
-          }
+          // Cleared. The customer in the list can still show an older balance: never use that one
+          setCustomerRawBalance(0);
+          setBalanceType('due');
+          setPreviousBalanceAmount('0');
+          setShowPreviousBalance(false);
         }
       })
       .catch((err) => {
@@ -823,7 +873,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         (product.subunitId && (String(s.id) === String(product.subunitId) || String(s.backendId) === String(product.subunitId)))
       );
 
-      const baseUnitName = baseUnit?.name || baseUnit?.shortName || (product as any).baseUnitName || 'Box';
+      const baseUnitName = baseUnit?.name || baseUnit?.shortName || (product as any).baseUnitName || 'Unit';
       const resolvedSubUnitName = subUnit?.name || (product as any).subUnitName || product.subUnit?.name || undefined;
 
       // Default for sales: base unit unless explicitly chosen
@@ -847,7 +897,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
           brand: brandName,
           brandName: brandName,
           subUnit: resolvedSubUnitName,
-          subUnitName: resolvedSubUnitName || 'Pcs',
+          subUnitName: resolvedSubUnitName || (cRate > 1 ? 'Pcs' : undefined),
           quantity: qtyToAdd,
           unitPrice: initialPrice,
           basePrice,
@@ -856,7 +906,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
           subCost,
           unitCost: initialCost,
           discount: 0,
-          gst: product.gst || 0,
+          gst: billGst(product),
           unit: initialUnit,
           unitType: initialType,
           baseUnitName,
@@ -872,6 +922,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
 
   const handleToggleUnit = (index: number) => {
     const item = items[index];
+    // The product is sold in one unit only
+    if (item.unitType === 'base' && !item.subUnitName) return;
     const nextType: 'base' | 'sub' = item.unitType === 'base' ? 'sub' : 'base';
     const nextUnit = nextType === 'base' ? (item.baseUnitName || 'Unit') : (item.subUnitName || 'Pcs');
     const nextPrice = nextType === 'base' ? (item.basePrice || Number(item.unitPrice)) : (item.subPrice || Number(((parseFloat(String(item.unitPrice)) || 0) / (item.conversionRate || 1)).toFixed(2)));
@@ -949,17 +1001,33 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
     itemsSubtotal - totalDiscount + itemsTax + orderTaxNum + shippingNum
   );
 
+  // The amount belongs to one side only: a due of 500 must not turn into an advance of 500
+  const handleBalanceTypeChange = (type: 'due' | 'advance') => {
+    if (type === balanceType || !canAdjustBalance) return;
+    setBalanceType(type);
+    const isRealSide = type === 'due' ? customerRawBalance > 0 : customerRawBalance < 0;
+    setPreviousBalanceAmount(isRealSide ? String(Math.abs(customerRawBalance)) : '0');
+  };
+
   // Submit Handler
-  const handleSubmit = async (opts?: { confirmedOversell?: boolean }) => {
-    if (isSubmitting || createSaleMutation.isPending) return;
+  const handleSubmit = async (opts?: { confirmedOversell?: boolean; confirmedBalanceChange?: boolean }) => {
+    if (isSubmitting || createSaleMutation.isPending || updateSaleMutation.isPending) return;
     setErrorMessage(null);
     if (items.length === 0) {
       setErrorMessage('Please add at least one product to the sale.');
       return;
     }
+    const wrong = dateError(date, 'date of the bill') || discountError(items, orderDiscount, itemsTax + orderTaxNum + shippingNum);
+    if (wrong) {
+      setErrorMessage(wrong);
+      return;
+    }
 
     // More than the local stock (SAL-09); only completed sales take stock
     if (opts?.confirmedOversell !== true && status === 'Completed') {
+      // With several warehouses the goods must lie in the chosen one
+      const warehouse = warehouses.find((w) => w.id === warehouseId) || warehouses.find((w) => w.isDefault) || warehouses[0];
+      const inWarehouse = warehouses.length > 1 ? await getWarehouseStock(warehouse.id) : null;
       const shortages = findOversold(
         calculatedItems.map((item) => ({
           productId: item.productId,
@@ -969,8 +1037,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
           conversionRate: item.conversionRate,
           baseUnitName: item.baseUnitName,
         })),
-        (id) => products.find((p) => Number(p.id) === id)?.stockQuantity,
-        editSaleId ? editReleasedLinesRef.current : [],
+        (id) => (inWarehouse ? inWarehouse[id] || 0 : products.find((p) => Number(p.id) === id)?.stockQuantity),
+        editSaleId && warehouseId === loadedWarehouseRef.current ? editReleasedLinesRef.current : [],
       );
       if (shortages.length > 0) {
         setOversellPrompt({ lines: describeShortages(shortages), allowed: can(OVERSELL_PERMISSION) });
@@ -978,43 +1046,45 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       }
     }
 
+    const parsedBalanceAmt = Math.abs(parseFloat(previousBalanceAmount) || 0);
+    const prevDueVal = showPreviousBalance && balanceType === 'due' ? parsedBalanceAmt : 0;
+    const advPaymentVal = showPreviousBalance && balanceType === 'advance' ? parsedBalanceAmt : 0;
+    const enteredBalance = prevDueVal > 0 ? prevDueVal : (advPaymentVal > 0 ? -advPaymentVal : 0);
+    const balanceAdjustment = showPreviousBalance && canAdjustBalance ? Number((enteredBalance - customerRawBalance).toFixed(2)) : 0;
+    const payment = billPayment({
+      total: grandTotal,
+      previousDue: prevDueVal,
+      advancePayment: advPaymentVal,
+      otherReceipts,
+      status: paymentStatus,
+      amount: amountReceived,
+    });
+    if (payment.cash > payment.payable + 0.005) {
+      setErrorMessage(
+        `Amount paid ₹${payment.cash.toFixed(2)} is more than the payable amount ₹${payment.payable.toFixed(2)}. Enter the payable amount here and record the extra money as an advance with "Receive Payment".`
+      );
+      return;
+    }
+    if (status === 'Completed' && (!customerId || customerId === 'walkin') && payment.due > 0.005) {
+      setErrorMessage(`₹${payment.due.toFixed(2)} is still unpaid. Select a customer to sell on credit, or set Payment Status to Paid.`);
+      return;
+    }
+
+    // A changed previous balance changes the customer's ledger without any money: ask first
+    if (Math.abs(balanceAdjustment) > 0.001 && opts?.confirmedBalanceChange !== true) {
+      const label = (n: number) => (n > 0 ? `₹${n.toFixed(2)} due` : n < 0 ? `₹${Math.abs(n).toFixed(2)} advance` : '₹0.00');
+      setBalanceChangePrompt(
+        `You changed the previous balance of ${selectedCustomer?.name || 'this customer'} from ${label(customerRawBalance)} to ${label(enteredBalance)}. This is saved in the customer's ledger as a correction, without any payment.`
+      );
+      return;
+    }
+
     try {
-      const parsedBalanceAmt = Math.abs(parseFloat(previousBalanceAmount) || 0);
-      const prevDueVal = showPreviousBalance && balanceType === 'due' ? parsedBalanceAmt : 0;
-      const advPaymentVal = showPreviousBalance && balanceType === 'advance' ? parsedBalanceAmt : 0;
-      const enteredBalance = prevDueVal > 0 ? prevDueVal : (advPaymentVal > 0 ? -advPaymentVal : 0);
-      const expectedBalance = customerRawBalance;
-      const balanceAdjustment = showPreviousBalance && canAdjustBalance ? Number((enteredBalance - expectedBalance).toFixed(2)) : 0;
-      const adjustedAdvance = Math.min(advPaymentVal, grandTotal);
-      const netPayable = Math.max(0, grandTotal - adjustedAdvance);
-      const totalPayableWithDue = prevDueVal > 0 ? grandTotal + prevDueVal : grandTotal;
-
-      let finalPaid = grandTotal;
-      let finalDue = 0;
-      let effectivePaymentStatus: 'Paid' | 'Unpaid' | 'Partial' = paymentStatus;
-
-      if (paymentStatus === 'Paid') {
-        finalPaid = showPreviousBalance && balanceType === 'due' ? totalPayableWithDue : grandTotal;
-        finalDue = 0;
-      } else if (paymentStatus === 'Unpaid') {
-        finalPaid = adjustedAdvance;
-        finalDue = netPayable;
-        effectivePaymentStatus = adjustedAdvance >= grandTotal ? 'Paid' : (adjustedAdvance > 0 ? 'Partial' : 'Unpaid');
-      } else if (paymentStatus === 'Partial') {
-        const parsed = parseFloat(amountReceived);
-        const cashPaid = !isNaN(parsed) && parsed > 0 ? parsed : 0;
-        finalPaid = Math.min(totalPayableWithDue, adjustedAdvance + cashPaid);
-        finalDue = Math.max(0, totalPayableWithDue - finalPaid);
-        if (finalPaid >= totalPayableWithDue) effectivePaymentStatus = 'Paid';
-        else if (finalPaid > 0) effectivePaymentStatus = 'Partial';
-        else effectivePaymentStatus = 'Unpaid';
-      } else {
-        finalPaid = status === 'Completed'
-          ? (showPreviousBalance && balanceType === 'due' ? totalPayableWithDue : grandTotal)
-          : adjustedAdvance;
-        finalDue = status === 'Completed' ? 0 : netPayable;
-        effectivePaymentStatus = status === 'Completed' ? 'Paid' : (finalPaid > 0 ? 'Partial' : 'Unpaid');
-      }
+      setIsSubmitting(true);
+      const finalPaid = payment.received;
+      const finalDue = payment.due;
+      // What this bill itself has got; money above it pays the previous due
+      const billPaid = Math.min(grandTotal, finalPaid);
 
       const isWalkIn = !customerId || customerId === 'walkin';
       let effectiveCustomerId: number | undefined = undefined;
@@ -1036,7 +1106,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         }
       }
 
-      const docNumber = reference || generateDocumentNumber('SL');
+      const docNumber = await takeNumber();
       const salePayload = {
         invoiceNumber: docNumber,
         reference: docNumber,
@@ -1044,6 +1114,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         customerName: isWalkIn ? 'Walk-in Customer' : (custName || 'Walk-in Customer'),
         supplierId: supplierId ? Number(supplierId) : undefined,
         supplierName: selectedSupplier?.name || undefined,
+        warehouseId,
+        quotationId: editSaleId ? undefined : fromQuotation?.id,
         date: date || getLocalDateString(),
         subtotal: itemsSubtotal,
         discount: totalDiscount,
@@ -1051,10 +1123,15 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         shipping: shippingNum,
         gst: itemsTax,
         total: grandTotal,
-        paid: finalPaid,
-        due: finalDue,
+        paid: billPaid,
+        due: Math.max(0, Number((grandTotal - billPaid).toFixed(2))),
+        cashReceived: payment.cash,
         status,
-        paymentStatus: effectivePaymentStatus,
+        paymentStatus: (billPaid >= grandTotal - 0.005 && grandTotal > 0
+          ? 'Paid'
+          : billPaid > 0
+          ? 'Partial'
+          : 'Unpaid') as 'Paid' | 'Partial' | 'Unpaid',
         biller: biller || 'Admin',
         notes: notes || undefined,
         previousDue: prevDueVal,
@@ -1089,17 +1166,19 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         };
       });
 
+      let savedSale: Sale;
       if (editSaleId) {
-        await updateSaleMutation.mutateAsync({
+        savedSale = await updateSaleMutation.mutateAsync({
           id: Number(editSaleId),
           sale: salePayload,
           items: itemsPayload,
         });
       } else {
-        await createSaleMutation.mutateAsync({
+        savedSale = await createSaleMutation.mutateAsync({
           sale: salePayload,
           items: itemsPayload,
         });
+        if (fromQuotation) void queryClient.invalidateQueries({ queryKey: ['quotations'] });
       }
 
       const customerObj =
@@ -1108,14 +1187,15 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
         selectedCustomer;
 
       const receiptData: ReceiptPrintData = {
-        invoiceNumber: reference,
-        reference,
+        invoiceNumber: docNumber,
+        reference: docNumber,
         date,
         customerName: customerObj?.name || 'Walk-in Customer',
         customerPhone: customerObj?.phone || '',
         customerAddress: customerObj?.address || '',
         customerGstin: customerObj?.gstin || '',
         customerType: priceType, // 'wholesale' | 'retail' based on user selection
+        isInterState: savedSale.isInterState,
         biller,
         subtotal: itemsSubtotal,
         discount: totalDiscount,
@@ -1139,6 +1219,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
             productId: item.productId,
             productName: item.productName,
             sku: item.sku,
+            hsn: prod?.hsn,
             brand: validBrand,
             brandName: validBrand,
             subUnit: validSubUnit,
@@ -1167,7 +1248,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
       setPreviousBalanceAmount('0');
       setCustomerRawBalance(0);
       setUnpaidInvoicesCount(0);
-      setPaymentStatus('Unpaid');
+      setPaymentStatus('Paid');
       setStatus('Completed');
       setAmountReceived('');
       onClose();
@@ -1202,7 +1283,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <ShoppingCart size={20} color="#F97316" />
               <Text style={{ color: theme.colors.text, fontSize: 18, fontWeight: '700' }}>
-                {editSaleId ? 'Edit Sales' : 'Add Sales'}
+                {editSaleId ? 'Edit Sales' : fromQuotation ? `Sale from ${fromQuotation.quotationNumber}` : 'Add Sales'}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -1235,7 +1316,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                       placeholder={allCustomers.length === 0 ? 'Walk-in Customer (Cash)' : 'Select / Walk-in Customer'}
                       options={customerOptions}
                       value={customerId}
-                      onSelect={(val) => setCustomerId(String(val))}
+                      onSelect={(val) => chooseCustomer(String(val))}
                       searchable
                     />
                   </View>
@@ -1265,6 +1346,8 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                     <Calendar size={18} color={theme.colors.textSecondary} />
                   </View>
                 </View>
+
+                <WarehouseSelect value={warehouseId} onSelect={setWarehouseId} containerStyle={{ flex: 1 }} />
 
                 {/* Supplier */}
                 <View style={{ flex: 1 }}>
@@ -1368,7 +1451,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                           <View style={styles.miniSegmentGroup}>
                             <TouchableOpacity
                               style={[styles.miniSegmentBtn, balanceType === 'due' && styles.miniSegmentBtnRedActive]}
-                              onPress={() => setBalanceType('due')}
+                              onPress={() => handleBalanceTypeChange('due')}
                             >
                               <Text style={[styles.miniSegmentText, balanceType === 'due' && styles.miniSegmentTextActive]}>
                                 Previous Due
@@ -1376,7 +1459,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                             </TouchableOpacity>
                             <TouchableOpacity
                               style={[styles.miniSegmentBtn, balanceType === 'advance' && styles.miniSegmentBtnGreenActive]}
-                              onPress={() => setBalanceType('advance')}
+                              onPress={() => handleBalanceTypeChange('advance')}
                             >
                               <Text style={[styles.miniSegmentText, balanceType === 'advance' && styles.miniSegmentTextActive]}>
                                 Advance Payment
@@ -1503,7 +1586,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                     setNewProductWholesalePrice('');
                     setNewProductPurchasePrice('');
                     setNewProductUnitId(unitList.length > 0 ? String(unitList[0].id) : '');
-                    setNewProductStock('10');
+                    setNewProductStock('0');
                     setProductModalError(null);
                     setShowAddProductModal(true);
                   }}
@@ -1589,7 +1672,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                               onPress={() => handleToggleUnit(index)}
                             >
                               <Text style={{ color: 'white', fontSize: 11, fontWeight: '700' }}>
-                                {item.unit || item.baseUnitName || 'Unit'} ⇄
+                                {item.unit || item.baseUnitName || 'Unit'}{item.subUnitName ? ' ⇄' : ''}
                               </Text>
                               {item.conversionRate && item.conversionRate > 1 ? (
                                 <Text style={{ color: 'rgba(255,255,255,0.9)', fontSize: 9 }}>
@@ -1838,6 +1921,9 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                     onSelect={(val) => {
                       setStatus(val);
                       if (val === 'Pending') setPaymentStatus('Unpaid');
+                      else if (val === 'Completed' && !paymentChosenRef.current && !editSaleId) {
+                        setPaymentStatus(!customerId || customerId === 'walkin' ? 'Paid' : 'Unpaid');
+                      }
                     }}
                   />
                 </View>
@@ -1847,7 +1933,10 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                     placeholder="Select Payment"
                     options={paymentStatusOptions}
                     value={paymentStatus}
-                    onSelect={(val) => setPaymentStatus(val as any)}
+                    onSelect={(val) => {
+                      paymentChosenRef.current = true;
+                      setPaymentStatus(val as any);
+                    }}
                   />
                 </View>
                 {paymentStatus === 'Partial' && (
@@ -1868,9 +1957,9 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
               </View>
 
               {/* Bottom Section: Notes & Live Grand Total Summary */}
-              <View style={[styles.summarySection, isMobile && { flexDirection: 'column' }]}>
+              <View style={[styles.summarySection, isMobile && { flexDirection: 'column', alignItems: 'stretch' }]}>
                 {/* Notes & Reference */}
-                <View style={{ flex: 1.5, gap: 10 }}>
+                <View style={isMobile ? { gap: 10 } : { flex: 1.5, gap: 10 }}>
                   <View style={{ flexDirection: 'row', gap: 12 }}>
                     <View style={{ flex: 1 }}>
                       <AppInput
@@ -1974,6 +2063,14 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                       </Text>
                     </View>
                   )}
+                  {otherReceipts > 0 && (
+                    <View style={styles.summaryLine}>
+                      <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Already received (Payments)</Text>
+                      <Text style={{ color: '#16A34A', fontWeight: '600', fontSize: 13 }}>
+                        -₹{Math.min(otherReceipts, grandTotal).toFixed(2)}
+                      </Text>
+                    </View>
+                  )}
                   <View
                     style={[
                       styles.summaryLine,
@@ -1993,13 +2090,14 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                         : 'Grand Total'}
                     </Text>
                     <Text style={{ color: '#F97316', fontWeight: '800', fontSize: 17 }}>
-                      ₹{(
-                        showPreviousBalance
-                          ? balanceType === 'due'
-                            ? grandTotal + (parseFloat(previousBalanceAmount) || 0)
-                            : Math.max(0, grandTotal - (parseFloat(previousBalanceAmount) || 0))
-                          : grandTotal
-                      ).toFixed(2)}
+                      ₹{billPayment({
+                        total: grandTotal,
+                        previousDue: showPreviousBalance && balanceType === 'due' ? parseFloat(previousBalanceAmount) || 0 : 0,
+                        advancePayment: showPreviousBalance && balanceType === 'advance' ? parseFloat(previousBalanceAmount) || 0 : 0,
+                        otherReceipts,
+                        status: 'Unpaid',
+                        amount: 0,
+                      }).payable.toFixed(2)}
                     </Text>
                   </View>
                 </View>
@@ -2045,6 +2143,19 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
           setOversellPrompt(null);
           handleSubmit({ confirmedOversell: true });
         }}
+      />
+      <SweetConfirmModal
+        visible={!!balanceChangePrompt}
+        type="warning"
+        title="Change previous balance?"
+        subtitle={balanceChangePrompt || ''}
+        confirmText="Yes, change it"
+        cancelText="Go back"
+        onConfirm={() => {
+          setBalanceChangePrompt(null);
+          handleSubmit({ confirmedOversell: true, confirmedBalanceChange: true });
+        }}
+        onClose={() => setBalanceChangePrompt(null)}
       />
     </Modal>
 
@@ -2377,7 +2488,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                       backgroundColor: theme.colors.background,
                     },
                   ]}
-                  placeholder="10"
+                  placeholder="0"
                   placeholderTextColor={theme.colors.textSecondary}
                   keyboardType="decimal-pad"
                   value={newProductStock}
@@ -2414,7 +2525,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId })
                     label="Unit"
                     placeholder="Select Unit"
                     options={unitOptions}
-                    value={newProductUnitId}
+                    value={newProductUnitId || String(unitList[0]?.id || '')}
                     onSelect={(val) => setNewProductUnitId(String(val))}
                   />
                 </View>

@@ -29,6 +29,7 @@ import {
   useAddHoliday,
   useDeleteHoliday,
 } from '../api/useHolidays';
+import { dateError, getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 
 export const HolidayScreen: React.FC = () => {
   const theme = useTheme();
@@ -43,14 +44,14 @@ export const HolidayScreen: React.FC = () => {
 
   // Form states
   const [name, setName] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(getLocalDateString());
   const [holidayType, setHolidayType] = useState<'PUBLIC' | 'COMPANY' | 'OPTIONAL'>('PUBLIC');
   const [description, setDescription] = useState('');
   const [formError, setFormError] = useState('');
 
   // KPIs
   const kpis = useMemo(() => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalDateString();
     const total = holidays.length;
     const upcoming = holidays.filter((h) => h.date >= today).length;
     const publicCount = holidays.filter((h) => h.type === 'PUBLIC').length;
@@ -85,7 +86,7 @@ export const HolidayScreen: React.FC = () => {
 
   const handleOpenAdd = () => {
     setName('');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(getLocalDateString());
     setHolidayType('PUBLIC');
     setDescription('');
     setFormError('');
@@ -97,8 +98,9 @@ export const HolidayScreen: React.FC = () => {
       setFormError('Holiday name is required');
       return;
     }
-    if (!date.trim()) {
-      setFormError('Date is required');
+    const wrongDate = dateError(date);
+    if (wrongDate) {
+      setFormError(wrongDate);
       return;
     }
 
@@ -144,7 +146,7 @@ export const HolidayScreen: React.FC = () => {
       width: 140,
       render: (val: string, item: Holiday) => (
         <View>
-          <Text style={[styles.cellTextBold, { color: theme.colors.text }]}>{val}</Text>
+          <Text style={[styles.cellTextBold, { color: theme.colors.text }]}>{showDate(val)}</Text>
           <Text style={[styles.cellTextSmall, { color: theme.colors.textSecondary }]}>
             {item.dayOfWeek || 'Weekday'}
           </Text>
@@ -188,7 +190,7 @@ export const HolidayScreen: React.FC = () => {
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       {/* Header */}
       <View style={styles.header}>
-        <View>
+        <View style={{ flexShrink: 1 }}>
           <View style={styles.titleRow}>
             <Calendar size={24} color={theme.colors.primary} style={{ marginRight: 8 }} />
             <Text style={[styles.title, { color: theme.colors.text }]}>Holidays Calendar</Text>
@@ -289,7 +291,7 @@ export const HolidayScreen: React.FC = () => {
                 <View>
                   <Text style={[styles.cardTitle, { color: theme.colors.text }]}>{item.name}</Text>
                   <Text style={[styles.cardCode, { color: theme.colors.primary }]}>
-                    {item.date} ({item.dayOfWeek || 'Day'})
+                    {showDate(item.date)} ({item.dayOfWeek || 'Day'})
                   </Text>
                 </View>
                 <View style={[styles.typeBadge, { backgroundColor: item.type === 'PUBLIC' ? '#ECFDF5' : '#EEF2FF' }]}>

@@ -27,6 +27,7 @@ import {
   printOrSavePdfReport,
   shareReportToWhatsApp,
 } from '../../reports/utils/reportExportUtils';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 export const CustomerDetailsScreen = ({ route, navigation, customerId, onNavigate }: any) => {
   const theme = useTheme();
@@ -91,6 +92,7 @@ export const CustomerDetailsScreen = ({ route, navigation, customerId, onNavigat
     return {
       totalInvoices: statementData?.summary?.totalOrders ?? statementData?.sales?.length ?? 0,
       totalBilled: statementData?.summary?.totalBilled ?? 0,
+      totalReturned: statementData?.summary?.totalReturned ?? 0,
       totalPaid: statementData?.summary?.totalPaid ?? 0,
       totalDue: dueAmt,
     };
@@ -107,6 +109,7 @@ export const CustomerDetailsScreen = ({ route, navigation, customerId, onNavigat
         { key: 'invoiceNumber', title: 'Invoice #' },
         { key: 'date', title: 'Date' },
         { key: 'total', title: 'Total (₹)' },
+        { key: 'returned', title: 'Returned (₹)' },
         { key: 'paid', title: 'Paid (₹)' },
         { key: 'due', title: 'Due (₹)' },
         { key: 'paymentStatus', title: 'Status' },
@@ -129,6 +132,7 @@ export const CustomerDetailsScreen = ({ route, navigation, customerId, onNavigat
         { key: 'invoiceNumber', title: 'Invoice #' },
         { key: 'date', title: 'Date' },
         { key: 'total', title: 'Total (₹)' },
+        { key: 'returned', title: 'Returned (₹)' },
         { key: 'paid', title: 'Paid (₹)' },
         { key: 'due', title: 'Due (₹)' },
         { key: 'paymentStatus', title: 'Status' },
@@ -151,6 +155,7 @@ export const CustomerDetailsScreen = ({ route, navigation, customerId, onNavigat
         { key: 'invoiceNumber', title: 'Invoice #' },
         { key: 'date', title: 'Date' },
         { key: 'total', title: 'Total (₹)' },
+        { key: 'returned', title: 'Returned (₹)' },
         { key: 'paid', title: 'Paid (₹)' },
         { key: 'due', title: 'Due (₹)' },
         { key: 'paymentStatus', title: 'Status' },
@@ -173,6 +178,7 @@ export const CustomerDetailsScreen = ({ route, navigation, customerId, onNavigat
         { key: 'invoiceNumber', title: 'Invoice #' },
         { key: 'date', title: 'Date' },
         { key: 'total', title: 'Total (₹)' },
+        { key: 'returned', title: 'Returned (₹)' },
         { key: 'paid', title: 'Paid (₹)' },
         { key: 'due', title: 'Due (₹)' },
         { key: 'paymentStatus', title: 'Status' },
@@ -394,6 +400,12 @@ export const CustomerDetailsScreen = ({ route, navigation, customerId, onNavigat
                 ₹{Number(statementData?.summary?.totalBilled ?? 0).toLocaleString()}
               </Text>
             </View>
+            <View style={[styles.periodKpiCard, { backgroundColor: '#FFF7ED', borderColor: '#FFEDD5' }]}>
+              <Text style={styles.periodKpiLabel}>Returned (₹)</Text>
+              <Text style={[styles.periodKpiValue, { color: '#F97316' }]}>
+                ₹{Number(statementData?.summary?.totalReturned ?? 0).toLocaleString()}
+              </Text>
+            </View>
             <View style={[styles.periodKpiCard, { backgroundColor: '#F0FDF4', borderColor: '#DCFCE7' }]}>
               <Text style={styles.periodKpiLabel}>Paid (₹)</Text>
               <Text style={[styles.periodKpiValue, { color: '#10B981' }]}>
@@ -423,7 +435,7 @@ export const CustomerDetailsScreen = ({ route, navigation, customerId, onNavigat
                 <View key={item.id || idx} style={[styles.txnRow, { borderBottomColor: theme.colors.divider }]}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.txnTitle, { color: theme.colors.text }]}>{item.invoiceNumber}</Text>
-                    <Text style={{ fontSize: 10.5, color: theme.colors.textSecondary }}>{item.date} • {item.paymentStatus || 'Completed'}</Text>
+                    <Text style={{ fontSize: 10.5, color: theme.colors.textSecondary }}>{showDate(item.date)} • {item.paymentStatus || 'Completed'}{Number(item.returned || 0) > 0 ? ` • Returned ₹${Number(item.returned).toLocaleString()}` : ''}</Text>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
                     <Text style={[styles.txnAmount, { color: theme.colors.text }]}>₹{Number(item.total || 0).toLocaleString()}</Text>
@@ -655,7 +667,7 @@ const styles = StyleSheet.create({
   },
   periodKpiCard: {
     flex: 1,
-    minWidth: '22%',
+    minWidth: 110,
     paddingVertical: 5,
     paddingHorizontal: 8,
     borderRadius: 6,

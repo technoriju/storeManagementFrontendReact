@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { leaveRepository, leaveTypeRepository } from '../../../core/repositories/LeaveRepository';
 import { LeaveRequest, LeaveType } from '../../../types/models';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const LEAVES_QUERY_KEY = ['hrm_leaves'];
 export const LEAVE_TYPES_QUERY_KEY = ['hrm_leave_types'];
@@ -41,8 +42,8 @@ export const useAddLeave = () => {
         departmentName: data.departmentName || '',
         leaveTypeId: data.leaveTypeId || 0,
         leaveTypeName: data.leaveTypeName || 'Casual Leave',
-        startDate: data.startDate || new Date().toISOString().split('T')[0],
-        endDate: data.endDate || new Date().toISOString().split('T')[0],
+        startDate: data.startDate || getLocalDateString(),
+        endDate: data.endDate || getLocalDateString(),
         totalDays: Number(data.totalDays || 1),
         reason: data.reason || '',
         status: data.status || 'PENDING',
