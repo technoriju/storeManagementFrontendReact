@@ -213,6 +213,8 @@ export class SubCategoryRepository extends BaseRepository<SubCategory> {
         const serverId = responseData?.id || responseData?._id || responseData?.subcategoryId || responseData?.sub_category_id;
         if (serverId && serverId.toString() !== entity.id.toString()) {
            const newId = Number(serverId);
+           // The list can have loaded the same record in between
+           await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [newId]);
            await db.execute(`UPDATE ${this.tableName} SET id = ?, backendId = ?, syncStatus = 'synced' WHERE id = ?`, [newId, newId, entity.id]);
            await outboxRepo.rebaseEntity(this.tableName, entity.id, newId, newId);
            entity.id = newId;
@@ -247,7 +249,7 @@ export class SubCategoryRepository extends BaseRepository<SubCategory> {
         error?.response?.data?.statusCode ??
         error?.statusCode ??
         error?.status;
-      if (operation === 'delete' && responseStatus >= 400 && responseStatus < 500) {
+      if (operation === 'delete' && responseStatus === 404) {
         return;
       }
       console.error(`Failed to sync subCategory ${entity.id} with API:`, error);
@@ -344,6 +346,7 @@ export class SubCategoryRepository extends BaseRepository<SubCategory> {
                 `UPDATE sub_categories SET id = ?, backendId = ?, syncStatus = 'synced' WHERE id = ?`,
                 [item.id, item.id, pendingRow.id],
               );
+              await outboxRepo.removeForEntity('sub_categories', Number(pendingRow.id));
               await outboxRepo.rebaseEntity('sub_categories', Number(pendingRow.id), Number(item.id), Number(item.id));
             } else {
               await this.insert(item, false);

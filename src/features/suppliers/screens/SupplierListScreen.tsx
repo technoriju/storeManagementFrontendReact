@@ -8,17 +8,16 @@ import { AdvancedTable } from '../../../shared/components/data-display/AdvancedT
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
 import {
-  FileText,
-  FileSpreadsheet,
   RefreshCw,
   PlusCircle,
   Eye,
   Edit,
   Trash2,
-  ChevronDown,
   Phone,
   Mail,
 } from 'lucide-react-native';
+import { AppSelect } from '../../../shared/components/forms/AppSelect';
+import { ExportButtons } from '../../../shared/components/data-display/ExportButtons';
 
 interface Props {
   onNavigate: (screen: SupplierScreenType, supplierId?: string | number) => void;
@@ -29,7 +28,8 @@ export const SupplierListScreen: React.FC<Props> = ({ onNavigate }) => {
   const { isMobile, windowWidth } = useResponsive();
   const { data: suppliers = [], isLoading, refetch } = useSuppliers();
   const deleteMutation = useDeleteSupplier();
-  const [, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const lastSyncedAt = useSyncStore((s) => s.lastSyncedAt);
 
   useEffect(() => {
@@ -38,8 +38,12 @@ export const SupplierListScreen: React.FC<Props> = ({ onNavigate }) => {
     }
   }, [lastSyncedAt, refetch]);
 
-  // In a real app, you'd fetch here
-  // Using dummy Code like SU001 for demonstration to match screenshot
+  const isInactive = (s: any) => ['INACTIVE', 'DISABLED'].includes(String(s.status || '').toUpperCase());
+  const filteredSuppliers = suppliers.filter((s) => {
+    if (statusFilter && isInactive(s) !== (statusFilter === 'INACTIVE')) return false;
+    const q = searchQuery.trim().toLowerCase();
+    return !q || [s.name, s.phone, s.email, s.address].some((v) => String(v || '').toLowerCase().includes(q));
+  });
 
   const columns = [
     { 
@@ -48,7 +52,7 @@ export const SupplierListScreen: React.FC<Props> = ({ onNavigate }) => {
       width: 100,
       render: (value: any, item: any, _index?: number) => {
         // Generating a dummy code based on ID or index, assuming simple string
-        const code = `SU${String((String(item.id).charCodeAt(0) || 0) % 999).padStart(3, '0')}`;
+        const code = `SU-${String(item.id).padStart(3, '0')}`;
         return <Text style={{ color: theme.colors.textSecondary }}>{code}</Text>;
       }
     },
@@ -76,15 +80,11 @@ export const SupplierListScreen: React.FC<Props> = ({ onNavigate }) => {
       render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{value || 'N/A'}</Text>
     },
     { 
-      key: 'country', 
-      title: 'Country', 
+      key: 'address', 
+      title: 'Address', 
       flex: 1,
       minWidth: 100,
-      render: (value: string, item: any) => {
-        // Extract country from address or default
-        const country = item.address?.split(',').pop()?.trim() || 'N/A';
-        return <Text style={{ color: theme.colors.textSecondary }}>{country}</Text>;
-      }
+      render: (value: string) => <Text numberOfLines={2} style={{ color: theme.colors.textSecondary }}>{value || 'N/A'}</Text>
     },
     { 
       key: 'outstandingBalance', 
@@ -138,12 +138,11 @@ export const SupplierListScreen: React.FC<Props> = ({ onNavigate }) => {
     ]}>
       {!isMobile && (
         <>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileText size={16} color="#E11D48" />
-          </Pressable>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileSpreadsheet size={16} color="#10B981" />
-          </Pressable>
+          <ExportButtons
+            title="Suppliers"
+            columns={[{ key: 'name', title: 'Supplier' }, { key: 'phone', title: 'Phone' }, { key: 'email', title: 'Email' }, { key: 'address', title: 'Address' }, { key: 'outstandingBalance', title: 'Payable Due', align: 'right' }]}
+            getRows={() => filteredSuppliers}
+          />
         </>
       )}
       <Pressable 
@@ -179,14 +178,24 @@ export const SupplierListScreen: React.FC<Props> = ({ onNavigate }) => {
   );
 
   const filters = (
-    <View style={[styles.filterDropdown, { borderColor: theme.colors.border }]}>
-      <Text style={{ color: theme.colors.text }}>Status</Text>
-      <ChevronDown size={14} color={theme.colors.textSecondary} style={{ marginLeft: 8 }} />
-    </View>
+    <AppSelect
+      placeholder="Supplier Status"
+      value={statusFilter}
+      options={[
+        { label: 'Active', value: 'ACTIVE' },
+        { label: 'Inactive', value: 'INACTIVE' },
+      ]}
+      onSelect={(val) => setStatusFilter(val ? String(val) : '')}
+      clearable
+      containerStyle={isMobile ? styles.filterSelectMobile : styles.filterSelect}
+    />
   );
 
   const handleDelete = (item: any) => {
-    const remove = () => deleteMutation.mutate(item.id);
+    const remove = () =>
+      deleteMutation.mutate(item.id, {
+        onError: (error: any) => Alert.alert('Cannot delete supplier', error?.message || 'Failed to delete the supplier.'),
+      });
     if (Platform.OS === 'web') {
       if ((globalThis as any).confirm(`Delete ${item.name}?`)) remove();
       return;
@@ -219,7 +228,7 @@ export const SupplierListScreen: React.FC<Props> = ({ onNavigate }) => {
     const statusLabel = isInactive ? 'Inactive' : 'Active';
     const bal = Number(item.outstandingBalance !== undefined ? item.outstandingBalance : 0);
     const balColor = bal > 0 ? '#EF4444' : bal < 0 ? '#10B981' : theme.colors.textSecondary;
-    const code = `SU${String((String(item.id).charCodeAt(0) || 0) % 999).padStart(3, '0')}`;
+    const code = `SU-${String(item.id).padStart(3, '0')}`;
     const displayName = item.name || `Supplier #${item.id}`;
 
     return (
@@ -300,7 +309,7 @@ export const SupplierListScreen: React.FC<Props> = ({ onNavigate }) => {
         subtitle="Manage your suppliers"
         headerActions={headerActions}
         columns={columns}
-        data={suppliers}
+        data={filteredSuppliers}
         onSearch={setSearchQuery}
         filters={filters}
         renderRowActions={renderRowActions}
@@ -373,15 +382,8 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '600',
   },
-  filterDropdown: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 12,
-    height: 36,
-    backgroundColor: 'white',
-  },
+  filterSelect: { width: 160, marginBottom: 0 },
+  filterSelectMobile: { flex: 1, minWidth: 0, marginBottom: 0 },
   rowActionBtn: {
     width: 30,
     height: 30,

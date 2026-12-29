@@ -40,6 +40,8 @@ export interface AdvancedTableProps<T> {
   debounceSearchMs?: number;
   filters?: React.ReactNode;
   renderRowActions?: (item: T) => React.ReactNode;
+  /** Room for the buttons of a row. They stay in view above the last columns of a wide table. */
+  rowActionsWidth?: number;
   hasCheckbox?: boolean;
   isLoading?: boolean;
   isLoadingMore?: boolean;
@@ -208,6 +210,20 @@ const CardSkeleton = ({
   );
 };
 
+/**
+ * Browser: one box scrolls both ways, so that the header and the buttons of a row can stay in view.
+ * (A sticky cell only follows the nearest box that scrolls.)
+ */
+const isWeb = Platform.OS === 'web';
+const Body: any = isWeb ? View : ScrollView;
+const webTable: Record<string, any> = {
+  scroll: { overflowX: 'auto', overflowY: 'auto' },
+  content: { alignItems: 'flex-start' },
+  table: { flexGrow: 1, flexShrink: 0, flexBasis: 'auto' },
+  header: { position: 'sticky', top: 0, zIndex: 2 },
+  actions: { position: 'sticky', right: 0 },
+};
+
 export const AdvancedTable = <T extends Record<string, any>>({
   title,
   subtitle,
@@ -221,6 +237,7 @@ export const AdvancedTable = <T extends Record<string, any>>({
   debounceSearchMs,
   filters,
   renderRowActions,
+  rowActionsWidth = 140,
   hasCheckbox = true,
   isLoading = false,
   isLoadingMore: controlledIsLoadingMore,
@@ -254,6 +271,8 @@ export const AdvancedTable = <T extends Record<string, any>>({
   const [accumulatedData, setAccumulatedData] = useState<T[]>([]);
 
   const isFetchingRef = useRef(false);
+  const scrolledMeanwhileRef = useRef(false);
+  const loadMoreRef = useRef(() => {});
 
   const currentViewMode = controlledViewMode ?? internalViewMode;
 
@@ -348,9 +367,20 @@ export const AdvancedTable = <T extends Record<string, any>>({
     }
   };
 
+  // Someone who reached the end while rows were loading cannot scroll again
+  const loadMissed = () => {
+    if (isFetchingRef.current || !scrolledMeanwhileRef.current) return;
+    scrolledMeanwhileRef.current = false;
+    loadMoreRef.current();
+  };
+  useEffect(() => {
+    if (!isLoading && !controlledIsLoadingMore) loadMissed();
+  }, [isLoading, controlledIsLoadingMore]);
+
   // Scroll load more handler
   const handleLoadMore = useCallback(() => {
     if (isFetchingRef.current || !hasMore || isLoading || controlledIsLoadingMore) {
+      scrolledMeanwhileRef.current = hasMore;
       return;
     }
     isFetchingRef.current = true;
@@ -367,8 +397,10 @@ export const AdvancedTable = <T extends Record<string, any>>({
 
     setTimeout(() => {
       isFetchingRef.current = false;
+      loadMissed();
     }, 350);
   }, [hasMore, isLoading, controlledIsLoadingMore, isServerSide, onLoadMore, onPageChange, controlledPage, totalPages, batchSize, totalItems]);
+  loadMoreRef.current = handleLoadMore;
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (paginationMode !== 'scroll') return;
@@ -413,6 +445,9 @@ export const AdvancedTable = <T extends Record<string, any>>({
   }
 
   const isLoadingMore = controlledIsLoadingMore || (isFetchingRef.current && isLoading);
+
+  // A table wider than the page moves below its edit and delete buttons
+  const actionsInView = isWeb && [webTable.actions, { backgroundColor: theme.colors.surface }];
 
   return (
     <View style={styles.container}>
@@ -548,10 +583,16 @@ export const AdvancedTable = <T extends Record<string, any>>({
             )}
           </ScrollView>
         ) : (
-          <ScrollView horizontal style={styles.tableScroll} contentContainerStyle={{ minWidth: '100%', flexGrow: 1 }}>
-            <View style={{ minWidth: '100%', flex: 1 }}>
+          <ScrollView
+            horizontal
+            style={[styles.tableScroll, isWeb && webTable.scroll]}
+            contentContainerStyle={[{ minWidth: '100%', flexGrow: 1 }, isWeb && webTable.content]}
+            onScroll={isWeb ? handleScroll : undefined}
+            scrollEventThrottle={16}
+          >
+            <View style={[{ minWidth: '100%', flex: 1 }, isWeb && webTable.table]}>
               {/* Header Row */}
-              <View style={[styles.headerRow, { borderBottomColor: theme.colors.divider }]}>
+              <View style={[styles.headerRow, { borderBottomColor: theme.colors.divider }, isWeb && [webTable.header, { backgroundColor: theme.colors.surface }]]}>
                 {hasCheckbox && (
                   <View style={styles.checkboxCell}>
                     <View style={[styles.checkbox, { borderColor: theme.colors.border }]} />
@@ -566,12 +607,12 @@ export const AdvancedTable = <T extends Record<string, any>>({
                   </View>
                 ))}
                 {renderRowActions && (
-                  <View style={[styles.cell, { width: 140, paddingRight: 24 }]} />
+                  <View style={[styles.cell, { width: rowActionsWidth, paddingRight: 24 }, actionsInView]} />
                 )}
               </View>
 
               {/* Body Rows */}
-              <ScrollView 
+              <Body
                 style={{ flex: 1 }}
                 onScroll={handleScroll}
                 scrollEventThrottle={16}
@@ -619,7 +660,7 @@ export const AdvancedTable = <T extends Record<string, any>>({
                           </View>
                         ))}
                         {renderRowActions && (
-                          <View style={[styles.cell, { width: 140, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8, paddingRight: 24 }]}>
+                          <View style={[styles.cell, { width: rowActionsWidth, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8, paddingRight: 24 }, actionsInView]}>
                             {renderRowActions(item)}
                           </View>
                         )}
@@ -636,7 +677,7 @@ export const AdvancedTable = <T extends Record<string, any>>({
                     )}
                   </>
                 )}
-              </ScrollView>
+              </Body>
             </View>
           </ScrollView>
         )}

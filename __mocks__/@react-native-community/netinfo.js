@@ -1,26 +1,28 @@
+// Web version: the browser tells whether it is online
+const currentState = () => {
+  const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+  return {
+    type: online ? 'wifi' : 'none',
+    isConnected: online,
+    isInternetReachable: online,
+    details: { isConnectionExpensive: false },
+  };
+};
+
 const NetInfo = {
-  fetch: async () => ({
-    type: 'wifi',
-    isConnected: true,
-    isInternetReachable: true,
-    details: { isConnectionExpensive: false },
-  }),
+  fetch: async () => currentState(),
   addEventListener: (listener) => {
-    // Call immediately to simulate initial connection
-    listener({
-      type: 'wifi',
-      isConnected: true,
-      isInternetReachable: true,
-      details: { isConnectionExpensive: false },
-    });
-    return () => {}; // return unsubscribe function
+    const notify = () => listener(currentState());
+    notify();
+    if (typeof window === 'undefined' || !window.addEventListener) return () => {};
+    window.addEventListener('online', notify);
+    window.addEventListener('offline', notify);
+    return () => {
+      window.removeEventListener('online', notify);
+      window.removeEventListener('offline', notify);
+    };
   },
-  useNetInfo: () => ({
-    type: 'wifi',
-    isConnected: true,
-    isInternetReachable: true,
-    details: { isConnectionExpensive: false },
-  }),
+  useNetInfo: () => currentState(),
 };
 
 export default NetInfo;

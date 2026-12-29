@@ -36,6 +36,7 @@ import {
   useAddLeaveType,
 } from '../api/useLeaves';
 import { useEmployees } from '../api/useEmployees';
+import { dateError, getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 
 interface LeaveScreenProps {
   initialSubTab?: 'leave_list' | 'leave_types';
@@ -75,11 +76,22 @@ export const LeaveScreen: React.FC<LeaveScreenProps> = ({ initialSubTab = 'leave
   const [isApplyModalVisible, setIsApplyModalVisible] = useState(false);
   const [employeeId, setEmployeeId] = useState<number | undefined>(undefined);
   const [leaveTypeId, setLeaveTypeId] = useState<number | undefined>(undefined);
-  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
-  const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
+  const [startDate, setStartDate] = useState(getLocalDateString());
+  const [endDate, setEndDate] = useState(getLocalDateString());
   const [totalDays, setTotalDays] = useState('1');
   const [reason, setReason] = useState('');
   const [formError, setFormError] = useState('');
+
+  /** First to last day, both included. NaN while a date is incomplete */
+  const leaveDays = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+
+  // The number of days follows the dates (it can still be changed for a half day)
+  const changeDates = (from: string, to: string) => {
+    setStartDate(from);
+    setEndDate(to);
+    const days = leaveDays(from, to);
+    if (days > 0) setTotalDays(String(days));
+  };
 
   // Add Leave Type Modal
   const [isTypeModalVisible, setIsTypeModalVisible] = useState(false);
@@ -140,7 +152,7 @@ export const LeaveScreen: React.FC<LeaveScreenProps> = ({ initialSubTab = 'leave
   const handleOpenApply = () => {
     setEmployeeId(employees[0]?.id);
     setLeaveTypeId(leaveTypes[0]?.id);
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalDateString();
     setStartDate(today);
     setEndDate(today);
     setTotalDays('1');
@@ -164,6 +176,15 @@ export const LeaveScreen: React.FC<LeaveScreenProps> = ({ initialSubTab = 'leave
     }
     if (!leaveTypeId) {
       setFormError('Please select a leave type');
+      return;
+    }
+    const wrongDate = dateError(startDate, 'start date') || dateError(endDate, 'end date');
+    if (wrongDate) {
+      setFormError(wrongDate);
+      return;
+    }
+    if (!(leaveDays(startDate, endDate) > 0)) {
+      setFormError('Enter valid dates: the end date cannot be before the start date');
       return;
     }
     if (!reason.trim()) {
@@ -284,7 +305,7 @@ export const LeaveScreen: React.FC<LeaveScreenProps> = ({ initialSubTab = 'leave
       render: (_: any, item: LeaveRequest) => (
         <View>
           <Text style={[styles.cellText, { color: theme.colors.text }]}>
-            {item.startDate} to {item.endDate}
+            {showDate(item.startDate)} to {showDate(item.endDate)}
           </Text>
           <Text style={[styles.cellTextSmall, { color: theme.colors.textSecondary }]}>
             {item.totalDays} day{item.totalDays > 1 ? 's' : ''}
@@ -361,7 +382,7 @@ export const LeaveScreen: React.FC<LeaveScreenProps> = ({ initialSubTab = 'leave
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       {/* Header */}
       <View style={styles.header}>
-        <View>
+        <View style={{ flexShrink: 1 }}>
           <View style={styles.titleRow}>
             <Calendar size={24} color={theme.colors.primary} style={{ marginRight: 8 }} />
             <Text style={[styles.title, { color: theme.colors.text }]}>Leaves Management</Text>
@@ -539,7 +560,7 @@ export const LeaveScreen: React.FC<LeaveScreenProps> = ({ initialSubTab = 'leave
                   </View>
 
                   <Text style={[styles.cardPeriod, { color: theme.colors.textSecondary }]}>
-                    {item.startDate} to {item.endDate} ({item.totalDays} day{item.totalDays > 1 ? 's' : ''})
+                    {showDate(item.startDate)} to {showDate(item.endDate)} ({item.totalDays} day{item.totalDays > 1 ? 's' : ''})
                   </Text>
 
                   <Text style={[styles.cardReason, { color: theme.colors.text }]}>
@@ -643,7 +664,7 @@ export const LeaveScreen: React.FC<LeaveScreenProps> = ({ initialSubTab = 'leave
               <AppInput
                 label="Start Date (YYYY-MM-DD) *"
                 value={startDate}
-                onChangeText={setStartDate}
+                onChangeText={(text: string) => changeDates(text, endDate)}
                 placeholder="2026-11-01"
               />
             </View>
@@ -651,7 +672,7 @@ export const LeaveScreen: React.FC<LeaveScreenProps> = ({ initialSubTab = 'leave
               <AppInput
                 label="End Date (YYYY-MM-DD) *"
                 value={endDate}
-                onChangeText={setEndDate}
+                onChangeText={(text: string) => changeDates(startDate, text)}
                 placeholder="2026-11-03"
               />
             </View>

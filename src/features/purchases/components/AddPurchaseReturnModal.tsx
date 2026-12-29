@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
-import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
+import { dateError, getLocalDateString } from '../../../shared/utils/dateUtils';
 import {
   View,
   StyleSheet,
@@ -36,6 +35,8 @@ import { Product } from '../../products/types';
 import { Purchase } from '../../../types/models';
 import { purchaseRepository } from '../../../core/repositories/PurchaseRepository';
 import { purchaseReturnRepository } from '../../../core/repositories/PurchaseReturnRepository';
+import { returnableLines, returnLineTotal } from '../../../shared/utils/returnLines';
+import { useBillNumber } from '../../../core/device/useBillNumber';
 
 export interface ReturnItemRow {
   productId: number;
@@ -52,6 +53,8 @@ export interface ReturnItemRow {
   unitPrice: number;
   unitDiscount: number;
   unitTax: number;
+  unitNet: number;
+  fullTotal: number;
   total: number;
 }
 
@@ -82,9 +85,10 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
   const [isLoadingInvoice, setIsLoadingInvoice] = useState<boolean>(false);
 
   const [date, setDate] = useState<string>(() => getLocalDateString());
-  const [returnNumber, setReturnNumber] = useState<string>(() => `PRT-${Math.floor(100000 + Math.random() * 900000)}`);
+  const { number: returnNumber, setNumber: setReturnNumber, reset: offerNextNumber, take: takeNumber } = useBillNumber('PR', date, visible);
   const [reason, setReason] = useState<string>('');
-  const [status, setStatus] = useState<'Received' | 'Pending'>('Received');
+  // Money handed back right now; the rest of the return stays as credit
+  const [refundAmount, setRefundAmount] = useState<string>('');
 
   const [items, setItems] = useState<ReturnItemRow[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -125,8 +129,9 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
   useEffect(() => {
     if (visible) {
       setDate(getLocalDateString());
-      setReturnNumber(`PRT-${Math.floor(100000 + Math.random() * 900000)}`);
+      offerNextNumber();
       setErrorMessage(null);
+      setRefundAmount('');
       setItems([]);
       setSelectedPurchase(null);
       setPurchaseId('');
@@ -161,11 +166,6 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
   const selectedSupplier = useMemo(() => {
     return suppliers.find((s) => String(s.id) === String(supplierId));
   }, [suppliers, supplierId]);
-
-  const statusOptions = [
-    { label: 'Received / Returned (Deduct from inventory)', value: 'Received' },
-    { label: 'Pending Approval', value: 'Pending' },
-  ];
 
   // Core loader: Retrieves verified purchase and populates items with purchase pricing and return limits
   const loadPurchaseForReturn = async (targetIdOrInvoice: string) => {
@@ -235,23 +235,27 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
       }
 
       // 2. Fetch previously returned quantities for this purchase
-      const returnedMap = await purchaseReturnRepository.getReturnedQuantitiesForPurchase(purchase.id);
+      const returned = await purchaseReturnRepository.getReturnedForPurchase(purchase.id);
 
       // 3. Cross-reference with global productStore for names, sku, units
       const productStoreList = useProductStore.getState().products || [];
 
-      const mappedRows: ReturnItemRow[] = rawItems.map((pi: any) => {
+      const unitOf = (pi: any): { unitType: 'base' | 'sub'; conversionRate: number } => {
+        const prod = productStoreList.find((p) => Number(p.id) === Number(pi.productId));
+        return {
+          unitType: pi.unitType || 'base',
+          conversionRate: Number(pi.conversionRate || prod?.conversionRate || 1),
+        };
+      };
+      const returnable = returnableLines(purchase, rawItems.map((pi: any) => ({ ...pi, ...unitOf(pi) })), returned);
+
+      const mappedRows: ReturnItemRow[] = rawItems.map((pi: any, idx: number) => {
+        const line = returnable[idx];
         const pId = Number(pi.productId);
         const rawPuId = pi.productUnitId || (pi.productUnit && pi.productUnit.id);
         const resolvedPuId = rawPuId ? Number(rawPuId) : undefined;
         const purchasedQty = Number(pi.quantity || 0);
-        const alreadyReturned = Number(returnedMap[pId] || 0);
-        const maxReturnable = Math.max(0, Number((purchasedQty - alreadyReturned).toFixed(4)));
         const unitPrice = Number(pi.unitPrice || 0);
-        const discount = Number(pi.discount || 0);
-        const taxAmount = Number(pi.taxAmount || 0);
-        const unitDiscount = purchasedQty > 0 ? discount / purchasedQty : 0;
-        const unitTax = purchasedQty > 0 ? taxAmount / purchasedQty : 0;
 
         const matchedProd = productStoreList.find((p) => Number(p.id) === pId);
         const resolvedName =
@@ -264,12 +268,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
           (typeof matchedProd?.unit === 'string' ? matchedProd?.unit : (matchedProd as any)?.unit?.name) ||
           matchedProd?.baseUnitName ||
           'Pcs';
-        const resolvedUnitType = (pi.unitType as any) || 'base';
-        const resolvedConvRate = Number(pi.conversionRate || matchedProd?.conversionRate || 1);
-
-        const defaultQty = maxReturnable;
-        const netUnitPrice = Math.max(0, unitPrice - unitDiscount);
-        const rowTotal = defaultQty > 0 ? Number((defaultQty * netUnitPrice + defaultQty * unitTax).toFixed(2)) : 0;
+        const { unitType: resolvedUnitType, conversionRate: resolvedConvRate } = unitOf(pi);
 
         return {
           productId: pId,
@@ -280,13 +279,15 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
           unitType: resolvedUnitType,
           conversionRate: resolvedConvRate,
           purchasedQuantity: purchasedQty,
-          alreadyReturnedQuantity: alreadyReturned,
-          maxReturnableQuantity: maxReturnable,
-          quantity: defaultQty,
+          alreadyReturnedQuantity: line.alreadyReturned,
+          maxReturnableQuantity: line.maxReturnable,
+          quantity: line.maxReturnable,
           unitPrice,
-          unitDiscount,
-          unitTax,
-          total: rowTotal,
+          unitDiscount: line.unitDiscount,
+          unitTax: line.unitTax,
+          unitNet: line.unitNet,
+          fullTotal: line.fullTotal,
+          total: line.fullTotal,
         };
       });
 
@@ -308,10 +309,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
   };
 
   // Recalculate row total
-  const computeRowTotal = (row: ReturnItemRow, qty: number): number => {
-    const netUnitPrice = Math.max(0, row.unitPrice - row.unitDiscount);
-    return Number((qty * netUnitPrice + qty * row.unitTax).toFixed(2));
-  };
+  const computeRowTotal = (row: ReturnItemRow, qty: number): number => returnLineTotal(row, qty);
 
   // Update quantity with strict boundary check (0 <= qty <= maxReturnableQuantity)
   const handleUpdateQuantityRaw = (index: number, val: string) => {
@@ -328,7 +326,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
 
     if (isNaN(qtyNum)) return;
 
-    if (row.maxReturnableQuantity > 0 && qtyNum > row.maxReturnableQuantity) {
+    if (qtyNum > row.maxReturnableQuantity) {
       Alert.alert(
         'Return Limit Exceeded',
         `Cannot return more than available purchased quantity (${row.maxReturnableQuantity}). Available return quantity was capped.`
@@ -348,9 +346,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
     if (isNaN(qtyNum)) return;
     const updated = [...items];
     const row = updated[index];
-    const boundedQty = row.maxReturnableQuantity > 0
-      ? Math.min(row.maxReturnableQuantity, Math.max(0, Number(qtyNum.toFixed(4))))
-      : Math.max(0, Number(qtyNum.toFixed(4)));
+    const boundedQty = Math.min(row.maxReturnableQuantity, Math.max(0, Number(qtyNum.toFixed(4))));
     row.quantity = boundedQty;
     row.total = computeRowTotal(row, boundedQty);
     setItems(updated);
@@ -385,13 +381,12 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
   // Manual product addition (optional ad-hoc item)
   const handleSelectProduct = (product: Product) => {
     const existingIndex = items.findIndex((i) => i.productId === product.id);
-    const unitPrice = Number(product.purchasePrice || product.cost || 0);
 
     if (existingIndex >= 0) {
       const updated = [...items];
       const curr = parseFloat(String(updated[existingIndex].quantity)) || 0;
       const nextQty = Number((curr + 1).toFixed(4));
-      if (updated[existingIndex].maxReturnableQuantity > 0 && nextQty > updated[existingIndex].maxReturnableQuantity) {
+      if (nextQty > updated[existingIndex].maxReturnableQuantity) {
         Alert.alert(
           'Return Limit Exceeded',
           `Cannot return more than available purchased quantity (${updated[existingIndex].maxReturnableQuantity}).`
@@ -402,25 +397,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
       updated[existingIndex].total = computeRowTotal(updated[existingIndex], nextQty);
       setItems(updated);
     } else {
-      setItems((prev) => [
-        ...prev,
-        {
-          productId: product.id,
-          productName: product.name,
-          sku: product.sku,
-          unit: typeof product.unit === 'string' ? product.unit : (product as any)?.unit?.name || product.baseUnitName || 'Pcs',
-          unitType: 'base',
-          conversionRate: 1,
-          purchasedQuantity: 0,
-          alreadyReturnedQuantity: 0,
-          maxReturnableQuantity: 999999,
-          quantity: 1,
-          unitPrice,
-          unitDiscount: 0,
-          unitTax: 0,
-          total: unitPrice,
-        },
-      ]);
+      Alert.alert('Not on this bill', `"${product.name}" is not on the selected purchase bill, so it cannot be returned on it.`);
     }
   };
 
@@ -446,6 +423,16 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
   }, [items]);
 
   const handleSubmit = async () => {
+    if (!purchaseId) {
+      setErrorMessage('Please choose or enter a valid purchase bill.');
+      return;
+    }
+    const wrongDate = dateError(date, 'date of the return');
+    if (wrongDate) {
+      setErrorMessage(wrongDate);
+      return;
+    }
+
     const validReturnItems = items.filter((row) => {
       const q = parseFloat(String(row.quantity));
       return !isNaN(q) && q > 0;
@@ -458,12 +445,18 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
 
     for (const item of validReturnItems) {
       const q = parseFloat(String(item.quantity));
-      if (item.maxReturnableQuantity > 0 && q > item.maxReturnableQuantity) {
+      if (q > item.maxReturnableQuantity) {
         setErrorMessage(
           `Item "${item.productName}" exceeds allowed return quantity (${item.maxReturnableQuantity}).`
         );
         return;
       }
+    }
+
+    const refund = parseFloat(refundAmount) || 0;
+    if (refund > totalReturnAmount + 0.005) {
+      setErrorMessage(`The cash amount ₹${refund.toFixed(2)} is more than the return total ₹${totalReturnAmount.toFixed(2)}.`);
+      return;
     }
 
     try {
@@ -472,11 +465,12 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
       const discountTotal = validReturnItems.reduce((acc, i) => acc + (parseFloat(String(i.quantity)) * i.unitDiscount), 0);
       const taxTotal = validReturnItems.reduce((acc, i) => acc + (parseFloat(String(i.quantity)) * i.unitTax), 0);
 
+      const docNumber = await takeNumber();
       await createPurchaseReturnMutation.mutateAsync({
         purchaseReturn: {
           purchaseId: purchaseId ? Number(purchaseId) : undefined,
-          returnNumber: returnNumber || generateDocumentNumber('PRT'),
-          reference: returnNumber,
+          returnNumber: docNumber,
+          reference: docNumber,
           supplierId: supplierId ? Number(supplierId) : (selectedPurchase?.supplierId || undefined),
           supplierName: selectedPurchase?.supplierName || selectedSupplier?.name || 'Supplier',
           date: date || getLocalDateString(),
@@ -484,7 +478,8 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
           taxTotal: Number(taxTotal.toFixed(2)),
           discountTotal: Number(discountTotal.toFixed(2)),
           totalAmount: returnTotal,
-          status,
+          status: 'Received',
+          refundAmount: refund || undefined,
           reason,
         },
         items: validReturnItems.map((i) => ({
@@ -510,7 +505,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
         useProductStore.getState().fetchProducts(true).catch(() => {});
       } catch {}
 
-      Alert.alert('Success', 'Purchase return created! Products restocked from inventory and supplier balance adjusted.');
+      Alert.alert('Success', 'Purchase return created! Stock and supplier balance were updated.');
     } catch (err: any) {
       setErrorMessage(err?.message || 'Failed to create purchase return');
     }
@@ -619,7 +614,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
                     </Text>
                     <Text style={{ fontSize: 12, color: '#0F172A' }}>
                       <Text style={{ fontWeight: '600' }}>Date: </Text>
-                      {selectedPurchase.date ? selectedPurchase.date.split('T')[0] : ''}
+                      {selectedPurchase.date ? getLocalDateString(selectedPurchase.date) : ''}
                     </Text>
                     <Text style={{ fontSize: 12, color: '#0F172A' }}>
                       <Text style={{ fontWeight: '600' }}>Invoice Total: </Text>
@@ -663,11 +658,12 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
                 />
               </View>
               <View style={styles.formCol}>
-                <AppSelect
-                  label="Status"
-                  options={statusOptions}
-                  value={status}
-                  onSelect={(v: any) => setStatus(v)}
+                <AppInput
+                  label="Cash received back now (₹)"
+                  value={refundAmount}
+                  onChangeText={(v: string) => setRefundAmount(v.replace(/[^0-9.]/g, ''))}
+                  keyboardType="decimal-pad"
+                  placeholder="0.00"
                 />
               </View>
             </View>
@@ -684,7 +680,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
             {/* Optional Ad-hoc Product Search */}
             <View style={{ marginTop: 12, zIndex: 100, elevation: Platform.OS === 'android' ? 5 : undefined }}>
               <ProductSearchSelect
-                label="Add Extra Product to Return (Optional)"
+                label="Find a product of this bill (Optional)"
                 priceType="purchase"
                 placeholder="Scan barcode or type product name/sku..."
                 onSelectProduct={handleSelectProduct}
@@ -741,7 +737,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
                       </View>
 
                       {items.map((row, idx) => {
-                        const isOver = row.maxReturnableQuantity > 0 && Number(row.quantity) > row.maxReturnableQuantity;
+                        const isOver = Number(row.quantity) > row.maxReturnableQuantity;
                         return (
                           <View key={idx} style={[styles.tableRow, { borderBottomColor: theme.colors.border }, isOver && { backgroundColor: '#FEF2F2' }]}>
                             <View style={{ flex: 2.2, minWidth: 160, paddingRight: 8 }}>
@@ -763,7 +759,7 @@ export const AddPurchaseReturnModal: React.FC<Props> = ({
 
                             <View style={{ width: 95, alignItems: 'center' }}>
                               <Text style={{ color: '#16A34A', fontWeight: '700', fontSize: 13 }}>
-                                {row.maxReturnableQuantity < 999999 ? row.maxReturnableQuantity : 'Any'}
+                                {row.maxReturnableQuantity}
                               </Text>
                             </View>
 

@@ -1,12 +1,12 @@
-import { BaseRepository } from './BaseRepository';
+import { HrmRepository, serverRef } from './HrmRepository';
 import { LeaveRequest, LeaveType } from '../../types/models';
-import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
-import { employeeRepository } from './EmployeeRepository';
+import { getLocalDateString } from '../../shared/utils/dateUtils';
 
-export class LeaveRepository extends BaseRepository<LeaveRequest> {
+export class LeaveRepository extends HrmRepository<LeaveRequest> {
   protected tableName = 'leaves';
+  protected endpoint = { BASE: API_ENDPOINTS.HRM.LEAVES, BY_ID: API_ENDPOINTS.HRM.LEAVE_BY_ID };
 
   async getAll(): Promise<LeaveRequest[]> {
     const items = await super.getAll();
@@ -15,113 +15,47 @@ export class LeaveRepository extends BaseRepository<LeaveRequest> {
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   }
 
-  async insert(entity: LeaveRequest): Promise<void> {
-    try {
-      let targetEmpId = entity.employeeId;
-      if (targetEmpId <= 0) {
-        const localEmp = await employeeRepository.getById(targetEmpId);
-        if (localEmp?.backendId) targetEmpId = localEmp.backendId;
-      }
-      let targetTypeId = entity.leaveTypeId;
-      if (targetTypeId <= 0) {
-        const localType = await leaveTypeRepository.getById(targetTypeId);
-        if (localType?.backendId) targetTypeId = localType.backendId;
-      }
-
-      if (targetEmpId > 0 && targetTypeId > 0) {
-        const res = await apiClient.post(API_ENDPOINTS.HRM.LEAVES, {
-          employeeId: targetEmpId,
-          leaveTypeId: targetTypeId,
-          startDate: entity.startDate,
-          endDate: entity.endDate,
-          days: entity.totalDays,
-          reason: entity.reason,
-          status: entity.status,
-        });
-        const data = res.data?.data || res.data;
-        if (data?.id) {
-          entity.id = Number(data.id);
-          entity.backendId = Number(data.id);
-        }
-      }
-    } catch (e: any) {
-      console.warn('[LeaveRepository] API insert failed:', e?.message || e);
-    }
-    await super.insert(entity, false);
+  protected payload(entity: LeaveRequest): Record<string, unknown> {
+    return {
+      employeeId: serverRef(entity.employeeId, 'Employee'),
+      leaveTypeId: serverRef(entity.leaveTypeId, 'Leave type'),
+      startDate: entity.startDate,
+      endDate: entity.endDate,
+      days: entity.totalDays,
+      reason: entity.reason,
+      status: entity.status,
+    };
   }
 
-  async update(entity: LeaveRequest): Promise<void> {
-    const targetId = entity.backendId || entity.id;
-    try {
-      if (targetId && targetId > 0) {
-        await apiClient.patch(`${API_ENDPOINTS.HRM.LEAVES}/${targetId}/status`, {
-          status: entity.status,
-          approvedBy: entity.approvedBy,
-        });
-      }
-    } catch (e: any) {
-      console.warn('[LeaveRepository] API update failed:', e?.message || e);
-    }
-    await super.update(entity, false);
+  // Only the decision on a request can change
+  protected override sendUpdate(entity: LeaveRequest, serverId: number) {
+    return apiClient.patch(`${API_ENDPOINTS.HRM.LEAVES}/${serverId}/status`, {
+      status: entity.status,
+      approvedBy: entity.approvedBy,
+    });
   }
 
-  async delete(itemOrId: number | LeaveRequest): Promise<void> {
-    const id = typeof itemOrId === 'number' ? itemOrId : itemOrId.id;
-    const existing = typeof itemOrId === 'number' ? await this.getById(id) : itemOrId;
-    const targetId = existing?.backendId || id;
-    try {
-      if (targetId && targetId > 0) {
-        await apiClient.delete(API_ENDPOINTS.HRM.LEAVE_BY_ID(targetId));
-      }
-    } catch {}
-    await db.execute(`DELETE FROM leaves WHERE id = ? OR backendId = ?`, [id, targetId]);
-  }
-
-  public async fetchFromApi(): Promise<LeaveRequest[]> {
-    try {
-      const res = await apiClient.get(API_ENDPOINTS.HRM.LEAVES);
-      const items = res.data?.data || res.data || [];
-      if (Array.isArray(items)) {
-        const incomingIds: number[] = [];
-        for (const item of items) {
-          const normalized: LeaveRequest = {
-            id: Number(item.id),
-            backendId: Number(item.id),
-            employeeId: Number(item.employeeId),
-            employeeName: item.employeeName || (item.employee ? `${item.employee.firstName} ${item.employee.lastName}` : ''),
-            departmentName: item.departmentName || '',
-            leaveTypeId: Number(item.leaveTypeId),
-            leaveTypeName: item.leaveTypeName || (item.leaveType ? item.leaveType.name : ''),
-            startDate: item.startDate ? String(item.startDate).split('T')[0] : '',
-            endDate: item.endDate ? String(item.endDate).split('T')[0] : '',
-            totalDays: Number(item.days || 1),
-            reason: item.reason || '',
-            status: item.status || 'PENDING',
-            appliedAt: item.appliedAt || item.createdAt || new Date().toISOString(),
-            approvedBy: item.approvedBy,
-            createdAt: item.createdAt || new Date().toISOString(),
-            updatedAt: item.updatedAt || new Date().toISOString(),
-            deletedAt: item.deletedAt || null,
-            syncStatus: 'synced',
-          };
-          incomingIds.push(normalized.id);
-          const local = await this.getById(normalized.id);
-          if (local) {
-            await super.update(normalized, false);
-          } else {
-            await super.insert(normalized, false);
-          }
-        }
-
-        if (incomingIds.length > 0) {
-          const placeholders = incomingIds.map(() => '?').join(',');
-          await db.execute(`DELETE FROM leaves WHERE syncStatus = 'synced' AND id NOT IN (${placeholders})`, incomingIds);
-        } else {
-          await db.execute(`DELETE FROM leaves WHERE syncStatus = 'synced'`);
-        }
-      }
-    } catch {}
-    return this.getAll();
+  protected normalize(item: any): LeaveRequest {
+    return {
+      id: Number(item.id),
+      backendId: Number(item.id),
+      employeeId: Number(item.employeeId),
+      employeeName: item.employeeName || (item.employee ? `${item.employee.firstName} ${item.employee.lastName}` : ''),
+      departmentName: item.departmentName || '',
+      leaveTypeId: Number(item.leaveTypeId),
+      leaveTypeName: item.leaveTypeName || (item.leaveType ? item.leaveType.name : ''),
+      startDate: item.startDate ? String(item.startDate).split('T')[0] : '',
+      endDate: item.endDate ? String(item.endDate).split('T')[0] : '',
+      totalDays: Number(item.days || 1),
+      reason: item.reason || '',
+      status: item.status || 'PENDING',
+      appliedAt: item.appliedAt || item.createdAt || new Date().toISOString(),
+      approvedBy: item.approvedBy,
+      createdAt: item.createdAt || new Date().toISOString(),
+      updatedAt: item.updatedAt || new Date().toISOString(),
+      deletedAt: item.deletedAt || null,
+      syncStatus: 'synced',
+    };
   }
 
   protected getInsertColumns(): string {
@@ -145,8 +79,8 @@ export class LeaveRepository extends BaseRepository<LeaveRequest> {
       entity.departmentName || '',
       entity.leaveTypeId,
       entity.leaveTypeName || '',
-      entity.startDate || new Date().toISOString().split('T')[0],
-      entity.endDate || new Date().toISOString().split('T')[0],
+      entity.startDate || getLocalDateString(),
+      entity.endDate || getLocalDateString(),
       Number(entity.totalDays || 1),
       entity.reason || '',
       entity.status || 'PENDING',
@@ -181,8 +115,12 @@ export class LeaveRepository extends BaseRepository<LeaveRequest> {
   }
 }
 
-export class LeaveTypeRepository extends BaseRepository<LeaveType> {
+export class LeaveTypeRepository extends HrmRepository<LeaveType> {
   protected tableName = 'leave_types';
+  protected endpoint = { BASE: API_ENDPOINTS.HRM.LEAVE_TYPES, BY_ID: API_ENDPOINTS.HRM.LEAVE_TYPE_BY_ID };
+  protected override references = [
+    { table: 'leaves', column: 'leaveTypeId' },
+  ];
 
   async getAll(): Promise<LeaveType[]> {
     const items = await super.getAll();
@@ -191,67 +129,28 @@ export class LeaveTypeRepository extends BaseRepository<LeaveType> {
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   }
 
-  async insert(entity: LeaveType): Promise<void> {
-    try {
-      const res = await apiClient.post(API_ENDPOINTS.HRM.LEAVE_TYPES, {
-        name: entity.name,
-        daysAllowed: entity.daysAllowed,
-        description: entity.description,
-        status: entity.status,
-      });
-      const data = res.data?.data || res.data;
-      if (data?.id) {
-        entity.id = data.id;
-        entity.backendId = data.id;
-      }
-    } catch {}
-    await super.insert(entity, false);
+  protected payload(entity: LeaveType): Record<string, unknown> {
+    return {
+      name: entity.name,
+      daysAllowed: entity.daysAllowed,
+      description: entity.description,
+      status: entity.status,
+    };
   }
 
-  async update(entity: LeaveType): Promise<void> {
-    await super.update(entity, false);
-  }
-
-  async delete(itemOrId: number | LeaveType): Promise<void> {
-    const id = typeof itemOrId === 'number' ? itemOrId : itemOrId.id;
-    const existing = typeof itemOrId === 'number' ? await this.getById(id) : itemOrId;
-    const targetId = existing?.backendId || id;
-    try {
-      if (targetId && targetId > 0) {
-        await apiClient.delete(API_ENDPOINTS.HRM.LEAVE_TYPE_BY_ID(targetId));
-      }
-    } catch {}
-    await db.execute(`DELETE FROM leave_types WHERE id = ?`, [id]);
-  }
-
-  public async fetchFromApi(): Promise<LeaveType[]> {
-    try {
-      const res = await apiClient.get(API_ENDPOINTS.HRM.LEAVE_TYPES);
-      const items = res.data?.data || res.data || [];
-      if (Array.isArray(items)) {
-        for (const item of items) {
-          const normalized: LeaveType = {
-            id: Number(item.id),
-            backendId: Number(item.id),
-            name: item.name || '',
-            daysAllowed: Number(item.daysAllowed || 12),
-            description: item.description || '',
-            status: item.status || 'ACTIVE',
-            createdAt: item.createdAt || new Date().toISOString(),
-            updatedAt: item.updatedAt || new Date().toISOString(),
-            deletedAt: item.deletedAt || null,
-            syncStatus: 'synced',
-          };
-          const local = await this.getById(normalized.id);
-          if (local) {
-            await super.update(normalized, false);
-          } else {
-            await super.insert(normalized, false);
-          }
-        }
-      }
-    } catch {}
-    return this.getAll();
+  protected normalize(item: any): LeaveType {
+    return {
+      id: Number(item.id),
+      backendId: Number(item.id),
+      name: item.name || '',
+      daysAllowed: Number(item.daysAllowed || 12),
+      description: item.description || '',
+      status: item.status || 'ACTIVE',
+      createdAt: item.createdAt || new Date().toISOString(),
+      updatedAt: item.updatedAt || new Date().toISOString(),
+      deletedAt: item.deletedAt || null,
+      syncStatus: 'synced',
+    };
   }
 
   protected getInsertColumns(): string {

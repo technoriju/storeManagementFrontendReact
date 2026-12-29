@@ -1,11 +1,11 @@
-import { BaseRepository } from './BaseRepository';
+import { HrmRepository } from './HrmRepository';
 import { Holiday } from '../../types/models';
-import { db } from '../database/db';
-import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
+import { getLocalDateString } from '../../shared/utils/dateUtils';
 
-export class HolidayRepository extends BaseRepository<Holiday> {
+export class HolidayRepository extends HrmRepository<Holiday> {
   protected tableName = 'holidays';
+  protected endpoint = { BASE: API_ENDPOINTS.HRM.HOLIDAYS, BY_ID: API_ENDPOINTS.HRM.HOLIDAY_BY_ID };
 
   async getAll(): Promise<Holiday[]> {
     const items = await super.getAll();
@@ -14,72 +14,33 @@ export class HolidayRepository extends BaseRepository<Holiday> {
       .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
   }
 
-  async insert(entity: Holiday): Promise<void> {
-    try {
-      const res = await apiClient.post(API_ENDPOINTS.HRM.HOLIDAYS, {
-        name: entity.name,
-        date: entity.date,
-        type: entity.type,
-        description: entity.description,
-        status: entity.status,
-      });
-      const data = res.data?.data || res.data;
-      if (data?.id) {
-        entity.id = data.id;
-        entity.backendId = data.id;
-      }
-    } catch {}
-    await super.insert(entity, false);
+  protected payload(entity: Holiday): Record<string, unknown> {
+    return {
+      name: entity.name,
+      date: entity.date,
+      type: entity.type,
+      description: entity.description,
+      status: entity.status,
+    };
   }
 
-  async update(entity: Holiday): Promise<void> {
-    await super.update(entity, false);
-  }
-
-  async delete(itemOrId: number | Holiday): Promise<void> {
-    const id = typeof itemOrId === 'number' ? itemOrId : itemOrId.id;
-    const existing = typeof itemOrId === 'number' ? await this.getById(id) : itemOrId;
-    const targetId = existing?.backendId || id;
-    try {
-      if (targetId && targetId > 0) {
-        await apiClient.delete(API_ENDPOINTS.HRM.HOLIDAY_BY_ID(targetId));
-      }
-    } catch {}
-    await db.execute(`DELETE FROM holidays WHERE id = ?`, [id]);
-  }
-
-  public async fetchFromApi(): Promise<Holiday[]> {
-    try {
-      const res = await apiClient.get(API_ENDPOINTS.HRM.HOLIDAYS);
-      const items = res.data?.data || res.data || [];
-      if (Array.isArray(items)) {
-        for (const item of items) {
-          const dateStr = item.date ? String(item.date).split('T')[0] : '';
-          const dayOfWeek = dateStr ? new Date(dateStr).toLocaleDateString('en-US', { weekday: 'long' }) : 'Weekday';
-          const normalized: Holiday = {
-            id: Number(item.id),
-            backendId: Number(item.id),
-            name: item.name || '',
-            date: dateStr,
-            dayOfWeek,
-            type: item.type || 'PUBLIC',
-            description: item.description || '',
-            status: item.status || 'ACTIVE',
-            createdAt: item.createdAt || new Date().toISOString(),
-            updatedAt: item.updatedAt || new Date().toISOString(),
-            deletedAt: item.deletedAt || null,
-            syncStatus: 'synced',
-          };
-          const local = await this.getById(normalized.id);
-          if (local) {
-            await super.update(normalized, false);
-          } else {
-            await super.insert(normalized, false);
-          }
-        }
-      }
-    } catch {}
-    return this.getAll();
+  protected normalize(item: any): Holiday {
+    const dateStr = item.date ? String(item.date).split('T')[0] : '';
+    const dayOfWeek = dateStr ? new Date(dateStr).toLocaleDateString('en-US', { weekday: 'long' }) : 'Weekday';
+    return {
+      id: Number(item.id),
+      backendId: Number(item.id),
+      name: item.name || '',
+      date: dateStr,
+      dayOfWeek,
+      type: item.type || 'PUBLIC',
+      description: item.description || '',
+      status: item.status || 'ACTIVE',
+      createdAt: item.createdAt || new Date().toISOString(),
+      updatedAt: item.updatedAt || new Date().toISOString(),
+      deletedAt: item.deletedAt || null,
+      syncStatus: 'synced',
+    };
   }
 
   protected getInsertColumns(): string {
@@ -99,7 +60,7 @@ export class HolidayRepository extends BaseRepository<Holiday> {
       entity.id || Math.floor(Math.random() * -1000000000),
       entity.backendId || null,
       entity.name || '',
-      entity.date || new Date().toISOString().split('T')[0],
+      entity.date || getLocalDateString(),
       entity.dayOfWeek || '',
       entity.type || 'PUBLIC',
       entity.description || '',

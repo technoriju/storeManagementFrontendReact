@@ -2,15 +2,18 @@ import { Payment } from '../../types/models';
 import { CrudConfig, OfflineCrudRepository, endpointFor, idOf, now } from './OfflineCrudRepository';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
-import { outboxRepo } from '../sync/outbox';
+import { isSurelyUnsent, outboxRepo, tombstoneRepo } from '../sync/outbox';
+import { isLocalId } from '../../shared/utils/localId';
+import { assertYearOpen } from './yearLock';
+import { PartyKind, changePartyBalance, payOpenBills, paymentImpact } from './partyLedger';
 
 const config: CrudConfig<Payment> = {
   tableName: 'payments',
   entityType: 'payments',
   endpoint: endpointFor('PAYMENTS'),
-  columns: 'id, backendId, amount, method, type, reference, notes, customerId, supplierId, createdAt, updatedAt, syncStatus',
-  placeholders: '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?',
-  updateSet: 'backendId = ?, amount = ?, method = ?, type = ?, reference = ?, notes = ?, customerId = ?, supplierId = ?, createdAt = ?, updatedAt = ?, syncStatus = ?',
+  columns: 'id, backendId, amount, method, type, reference, notes, customerId, supplierId, purchaseId, paidAt, createdAt, updatedAt, syncStatus',
+  placeholders: '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?',
+  updateSet: 'backendId = ?, amount = ?, method = ?, type = ?, reference = ?, notes = ?, customerId = ?, supplierId = ?, purchaseId = ?, paidAt = ?, createdAt = ?, updatedAt = ?, syncStatus = ?',
   toRow: (e) => [
     e.id,
     e.backendId || null,
@@ -21,6 +24,8 @@ const config: CrudConfig<Payment> = {
     e.notes || null,
     e.customerId || null,
     e.supplierId || null,
+    e.purchaseId || null,
+    e.paidAt || null,
     e.createdAt || now(),
     e.updatedAt || now(),
     e.syncStatus || 'synced',
@@ -35,6 +40,8 @@ const config: CrudConfig<Payment> = {
     notes: r.notes || undefined,
     customerId: r.customerId || undefined,
     supplierId: r.supplierId || undefined,
+    purchaseId: r.purchaseId || undefined,
+    paidAt: r.paidAt || undefined,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     syncStatus: r.syncStatus,
@@ -49,6 +56,8 @@ const config: CrudConfig<Payment> = {
     notes: r.notes || undefined,
     customerId: r.customerId ? Number(r.customerId) : undefined,
     supplierId: r.supplierId ? Number(r.supplierId) : undefined,
+    purchaseId: r.purchaseId ? Number(r.purchaseId) : undefined,
+    paidAt: r.paymentDate || undefined,
     createdAt: r.createdAt || r.paymentDate || now(),
     updatedAt: r.updatedAt || now(),
     syncStatus: 'synced',
@@ -81,90 +90,65 @@ export class PaymentRepository extends OfflineCrudRepository<Payment> {
     super(config);
   }
 
+  /**
+   * The one place where a payment changes the local balance. Screens must not do it again: the
+   * payment form did, so receiving 500 on a due of 500 showed an advance of 500.
+   */
   public override async insert(entity: Payment, shouldSync = true) {
+    // Before the payment is queued: once it is sent, the balance from the server includes it
+    if (shouldSync) await this.applyToLedger(entity, 1);
     await super.insert(entity, shouldSync);
-    await this.applyLocalLedgerAdjustment(entity);
   }
 
-  public override async createDirect(data: Partial<Payment>): Promise<Payment> {
-    const created = await super.createDirect(data);
-    await this.applyLocalLedgerAdjustment(created);
-    return created;
-  }
-
-  private async applyLocalLedgerAdjustment(entity: Payment): Promise<void> {
-    const amt = Number(entity.amount || 0);
-    if (amt <= 0) return;
-    const nowIso = new Date().toISOString();
-
-    // Customer Payment: update customer balance and auto-allocate towards unpaid sales locally
-    const pType = String(entity.type || '').toLowerCase();
-    if (entity.customerId && (pType === 'receive' || pType === 'received')) {
-      const cId = Number(entity.customerId);
-      try {
-        await db.execute(
-          `UPDATE customers SET outstandingBalance = COALESCE(outstandingBalance, 0) - ?, updatedAt = ? WHERE id = ?`,
-          [amt, nowIso, cId]
-        );
-
-        const salesRes = await db.execute(
-          `SELECT id, due, paid, paymentStatus FROM sales WHERE customerId = ? AND due > 0 ORDER BY date ASC, id ASC`,
-          [cId]
-        );
-        const rows = this.extractRows(salesRes);
-        let remaining = amt;
-        for (const s of rows) {
-          if (remaining <= 0) break;
-          const sDue = Number(s.due || 0);
-          const sPaid = Number(s.paid || 0);
-          if (sDue <= 0) continue;
-          const alloc = Math.min(sDue, remaining);
-          const newDue = Math.max(0, Number((sDue - alloc).toFixed(2)));
-          const newPaid = Number((sPaid + alloc).toFixed(2));
-          const newStatus = newDue === 0 ? 'Paid' : 'Partial';
-          await db.execute(
-            `UPDATE sales SET due = ?, paid = ?, paymentStatus = ?, updatedAt = ? WHERE id = ?`,
-            [newDue, newPaid, newStatus, nowIso, s.id]
-          );
-          remaining = Number((remaining - alloc).toFixed(2));
-        }
-      } catch (err) {
-        console.warn('Failed to apply local customer ledger adjustment:', err);
-      }
+  /** Amount, method, reference or notes of a saved payment. The party and the direction stay. */
+  public override async update(entity: Payment, shouldSync = true) {
+    if (!shouldSync) return super.update(entity, false);
+    const stored = await this.getById(entity.id);
+    if (!stored) throw new Error('This list is out of date. Refresh it and try again.');
+    await assertYearOpen(stored.paidAt || stored.createdAt);
+    const create = await outboxRepo.getCreate(config.entityType, entity.id);
+    if (create && !isSurelyUnsent(create)) {
+      throw new Error('This payment is still being sent to the server. Change it after it is synced.');
+    }
+    if (!create && isLocalId(entity.id)) {
+      throw new Error('This payment belongs to a bill that is not on the server yet. Change it on the bill.');
     }
 
-    // Supplier Payment: update supplier balance and auto-allocate towards unpaid purchases locally
-    if (entity.supplierId && (pType === 'pay' || pType === 'paid')) {
-      const sId = Number(entity.supplierId);
-      try {
-        await db.execute(
-          `UPDATE suppliers SET outstandingBalance = COALESCE(outstandingBalance, 0) - ?, updatedAt = ? WHERE id = ?`,
-          [amt, nowIso, sId]
-        );
+    const changed: Payment = { ...stored, ...entity, updatedAt: now() };
+    for (const [kind, partyId] of [['customer', stored.customerId], ['supplier', stored.supplierId]] as Array<[PartyKind, any]>) {
+      if (!partyId) continue;
+      const more = paymentImpact(kind, changed) - paymentImpact(kind, stored);
+      await changePartyBalance(kind, partyId, more);
+      // A smaller payment leaves a bill open again: the server knows which one, the next refresh shows it
+      if (more < 0) await payOpenBills(kind, partyId, -more);
+    }
+    if (!create) return super.update(changed, true);
+    await super.update({ ...changed, syncStatus: 'pending_insert' }, false);
+    await outboxRepo.replaceCreate(create, changed);
+  }
 
-        const purRes = await db.execute(
-          `SELECT id, due, paid, paymentStatus FROM purchases WHERE supplierId = ? AND due > 0 ORDER BY date ASC, id ASC`,
-          [sId]
-        );
-        const rows = this.extractRows(purRes);
-        let remaining = amt;
-        for (const p of rows) {
-          if (remaining <= 0) break;
-          const pDue = Number(p.due || 0);
-          const pPaid = Number(p.paid || 0);
-          if (pDue <= 0) continue;
-          const alloc = Math.min(pDue, remaining);
-          const newDue = Math.max(0, Number((pDue - alloc).toFixed(2)));
-          const newPaid = Number((pPaid + alloc).toFixed(2));
-          const newStatus = newDue === 0 ? 'Paid' : 'Partial';
-          await db.execute(
-            `UPDATE purchases SET due = ?, paid = ?, paymentStatus = ?, updatedAt = ? WHERE id = ?`,
-            [newDue, newPaid, newStatus, nowIso, p.id]
-          );
-          remaining = Number((remaining - alloc).toFixed(2));
-        }
+  public override async delete(entityOrId: number | string | Payment, shouldSync = true) {
+    if (shouldSync) {
+      const id = typeof entityOrId === 'object' ? entityOrId.id : Number(entityOrId);
+      const stored = await this.getById(Number(id));
+      if (stored) {
+        await assertYearOpen(stored.paidAt || stored.createdAt);
+        await this.applyToLedger(stored, -1);
+      }
+    }
+    await super.delete(entityOrId, shouldSync);
+  }
+
+  private async applyToLedger(entity: Payment, sign: 1 | -1): Promise<void> {
+    if (!(Number(entity.amount || 0) > 0)) return;
+    for (const [kind, partyId] of [['customer', entity.customerId], ['supplier', entity.supplierId]] as Array<[PartyKind, any]>) {
+      if (!partyId) continue;
+      try {
+        const impact = paymentImpact(kind, entity);
+        await changePartyBalance(kind, partyId, sign * impact);
+        if (sign === 1 && impact < 0) await payOpenBills(kind, partyId, -impact);
       } catch (err) {
-        console.warn('Failed to apply local supplier ledger adjustment:', err);
+        console.warn(`Failed to apply local ${kind} ledger adjustment:`, err);
       }
     }
   }
@@ -257,6 +241,9 @@ export class PaymentRepository extends OfflineCrudRepository<Payment> {
       const rawList = extractList(response.data);
       if (!Array.isArray(rawList)) return await this.getAll();
 
+      const waiting = new Set(
+        (await outboxRepo.getAll()).filter((i) => i.entityType === config.entityType).map((i) => Number(i.entityId)),
+      );
       const serverIds: number[] = [];
       for (const raw of rawList) {
         if (!raw.id) continue;
@@ -265,30 +252,14 @@ export class PaymentRepository extends OfflineCrudRepository<Payment> {
         const serverId = Number(item.id);
         serverIds.push(serverId);
 
-        // 1. Check if row exists locally by server ID
-        let existing = await super.getById(serverId);
+        // Deleted here, the server does not know yet
+        if (await tombstoneRepo.isDeleted(config.entityType, serverId)) continue;
 
-        // 2. If not found by server ID, check by reference & type (e.g. bill payment created locally)
-        if (!existing && item.reference) {
-          const matchRes = await db.execute(
-            `SELECT * FROM ${this.tableName} WHERE reference = ? AND type = ? LIMIT 1`,
-            [item.reference, item.type]
-          );
-          let matchedRows: any[] = [];
-          if (matchRes.rows && Array.isArray(matchRes.rows)) matchedRows = matchRes.rows;
-          else if (matchRes.rows && typeof matchRes.rows === 'object' && '_array' in matchRes.rows) matchedRows = (matchRes.rows as any)._array;
-
-          if (matchedRows.length > 0) {
-            const oldId = Number(matchedRows[0].id);
-            if (oldId && oldId !== serverId) {
-              await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [oldId]);
-              await outboxRepo.removeForEntity(config.entityType, oldId);
-            }
-          }
-        }
+        const existing = await super.getById(serverId);
 
         if (existing) {
-          await super.update(item, false);
+          // Changed here, the server does not know yet
+          if (!waiting.has(serverId)) await super.update(item, false);
         } else {
           await super.insert(item, false);
         }
@@ -304,6 +275,15 @@ export class PaymentRepository extends OfflineCrudRepository<Payment> {
       } else {
         await db.execute(`DELETE FROM ${this.tableName} WHERE syncStatus = 'synced'`);
       }
+
+      // Payments of a bill saved on this device are only shown until the bill is on the server,
+      // which then sends the real payment. Payments waiting in the outbox stay.
+      await db.execute(
+        `DELETE FROM ${this.tableName} WHERE syncStatus != 'synced'
+         AND id NOT IN (SELECT entityId FROM outbox WHERE entityType = 'payments')
+         AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.invoiceNumber = ${this.tableName}.reference AND s.syncStatus != 'synced')
+         AND NOT EXISTS (SELECT 1 FROM purchases p WHERE p.invoiceNumber = ${this.tableName}.reference AND p.syncStatus != 'synced')`
+      );
 
       return await this.getAll();
     } catch (error) {

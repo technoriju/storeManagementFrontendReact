@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { employeeRepository } from '../../../core/repositories/EmployeeRepository';
 import { Employee } from '../../../types/models';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const EMPLOYEES_QUERY_KEY = ['hrm_employees'];
 
@@ -33,7 +34,7 @@ export const useAddEmployee = () => {
         designationName: data.designationName || '',
         shiftId: data.shiftId,
         shiftName: data.shiftName || '',
-        joiningDate: data.joiningDate || new Date().toISOString().split('T')[0],
+        joiningDate: data.joiningDate || getLocalDateString(),
         salary: Number(data.salary || 0),
         employmentType: data.employmentType || 'FULL_TIME',
         status: data.status || 'ACTIVE',
@@ -79,7 +80,7 @@ export const useUpdateEmployee = () => {
         emergencyContact: data.emergencyContact ?? existing?.emergencyContact ?? '',
         salary: data.salary !== undefined ? Number(data.salary) : Number(existing?.salary || 0),
         status: data.status ?? existing?.status ?? 'ACTIVE',
-        joiningDate: data.joiningDate ?? existing?.joiningDate ?? new Date().toISOString().split('T')[0],
+        joiningDate: data.joiningDate ?? existing?.joiningDate ?? getLocalDateString(),
         employmentType: data.employmentType ?? existing?.employmentType ?? 'FULL_TIME',
         createdAt: existing?.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),

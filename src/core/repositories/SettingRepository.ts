@@ -2,8 +2,22 @@ import { db } from '../database/db';
 import { Setting } from '../../types/models';
 import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
+import { OutboxItem, outboxRepo } from '../sync/outbox';
+
+/** Settings of the shop, the same on every device. All other keys (paper size, shortcuts) stay on this device. */
+export const SHARED_SETTINGS = ['business_profile', 'invoice_settings', 'gst_settings', 'payment_accounts'] as const;
+export type SharedSettingKey = (typeof SHARED_SETTINGS)[number];
+
+/** Closed financial years. Only the owner changes it, on the server; the devices just read it. */
+export const YEAR_LOCK_KEY = 'year_lock';
+
+/** The sync queue wants a number per record */
+const idOfKey = (key: string) => SHARED_SETTINGS.indexOf(key as SharedSettingKey) + 1;
 
 export class SettingRepository {
+  /** Set by the settings store: a shared setting arrived from the server */
+  public onShared: (key: SharedSettingKey, value: any) => void = () => undefined;
+
   async get(key: string): Promise<Setting | null> {
     const res = await db.execute(
       'SELECT * FROM settings WHERE key = ?',
@@ -36,49 +50,49 @@ export class SettingRepository {
     return items;
   }
 
+  /** On this device only */
   async set(key: string, value: string): Promise<void> {
     const updatedAt = new Date().toISOString();
     await db.execute(
       'INSERT INTO settings (key, value, updatedAt) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = ?, updatedAt = ?',
       [key, value, updatedAt, value, updatedAt]
     );
-
-    // Optional sync to API
-    this.syncWithApi({ key, value, updatedAt }).catch(console.error);
   }
 
   async delete(key: string): Promise<void> {
     await db.execute('DELETE FROM settings WHERE key = ?', [key]);
   }
 
-  protected async syncWithApi(setting: Setting): Promise<void> {
-    try {
-      await apiClient.put(API_ENDPOINTS.SETTINGS.BY_KEY(setting.key), { value: setting.value });
-    } catch (error) {
-      console.error(`Failed to sync setting ${setting.key} with API:`, error);
-    }
+  /** "Save" on a settings page: for every device of the shop. */
+  async saveShared(key: SharedSettingKey, value: unknown): Promise<void> {
+    await this.set(key, JSON.stringify(value));
+    await outboxRepo.removeForEntity('settings', idOfKey(key));
+    await outboxRepo.add('settings', idOfKey(key), 'UPDATE', { key, value });
+    const { syncEngine } = await import('../sync/SyncEngine');
+    await syncEngine.syncNow();
+    await syncEngine.refreshPendingCount();
   }
 
+  async syncOutboxItem(item: OutboxItem): Promise<void> {
+    const { key, value } = JSON.parse(item.payload || '{}');
+    await apiClient.put(API_ENDPOINTS.SETTINGS.BY_KEY(key), { value: JSON.stringify(value) });
+  }
+
+  /** What was saved on any device. A change waiting to be sent from here is newer and stays. */
   public async fetchFromApi(): Promise<void> {
-    try {
-      const response = await apiClient.get(API_ENDPOINTS.SETTINGS.BASE);
-      const rawData = response.data?.data !== undefined ? response.data.data : response.data;
-      const items = rawData;
-      if (Array.isArray(items)) {
-        for (const item of items) {
-          if (item && item.key) {
-            await this.set(item.key, item.value ?? '');
-          }
-        }
-      } else if (items && typeof items === 'object') {
-        for (const key of Object.keys(items)) {
-          if (typeof items[key] === 'string' || typeof items[key] === 'number') {
-            await this.set(key, String(items[key]));
-          }
-        }
+    const response = await apiClient.get<any>(API_ENDPOINTS.SETTINGS.BASE);
+    const list: any[] = response.data?.data || response.data || [];
+    const waiting = new Set((await outboxRepo.getAll()).filter((i) => i.entityType === 'settings').map((i) => i.entityId));
+    for (const { key, value } of list) {
+      if (key === YEAR_LOCK_KEY && value) await this.set(key, value);
+      if (!SHARED_SETTINGS.includes(key) || !value || waiting.has(idOfKey(key))) continue;
+      try {
+        const parsed = JSON.parse(value);
+        await this.set(key, value);
+        this.onShared(key, parsed);
+      } catch {
+        console.warn(`Setting ${key} from the server is not readable`);
       }
-    } catch (error) {
-      console.error('Failed to fetch settings from API:', error);
     }
   }
 }

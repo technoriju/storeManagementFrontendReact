@@ -54,19 +54,6 @@ export const initializeDatabase = () => {
       );
     `);
 
-    try {
-      db.execute('ALTER TABLE categories ADD COLUMN backendId INTEGER;');
-    } catch {
-      // Column might already exist, ignore
-    }
-    
-    // Attempt to add deletedAt if missing (for existing local DBs)
-    try {
-      db.execute('ALTER TABLE categories ADD COLUMN deletedAt TEXT;');
-    } catch {
-      // Column might already exist, ignore
-    }
-
     // SubCategories Table
     db.execute(`
       CREATE TABLE IF NOT EXISTS sub_categories (
@@ -82,12 +69,6 @@ export const initializeDatabase = () => {
         syncStatus TEXT DEFAULT 'synced'
       );
     `);
-
-    try {
-      db.execute("ALTER TABLE sub_categories ADD COLUMN status TEXT DEFAULT 'active';");
-    } catch {
-      // Column might already exist, ignore
-    }
 
     // Units Table
     db.execute(`
@@ -129,100 +110,6 @@ export const initializeDatabase = () => {
         syncStatus TEXT DEFAULT 'synced'
       );
     `);
-
-    for (const statement of [
-      'ALTER TABLE units RENAME COLUMN abbreviation TO shortName',
-      'ALTER TABLE units ADD COLUMN backendId INTEGER',
-      'ALTER TABLE brands ADD COLUMN backendId INTEGER',
-      'ALTER TABLE brands ADD COLUMN status TEXT DEFAULT \'Active\'',
-      'ALTER TABLE sub_units ADD COLUMN backendId INTEGER',
-      'ALTER TABLE sub_units ADD COLUMN multiplier REAL DEFAULT 1',
-      'ALTER TABLE sub_units ADD COLUMN parentUnitId INTEGER',
-      'ALTER TABLE sub_units ADD COLUMN status TEXT DEFAULT \'Active\'',
-      'ALTER TABLE customers ADD COLUMN backendId INTEGER',
-      'ALTER TABLE customers ADD COLUMN status TEXT DEFAULT \'ACTIVE\'',
-      'ALTER TABLE suppliers ADD COLUMN backendId INTEGER',
-      'ALTER TABLE suppliers ADD COLUMN status TEXT DEFAULT \'Active\'',
-      'ALTER TABLE products ADD COLUMN subCategoryId INTEGER',
-      'ALTER TABLE purchases ADD COLUMN reference TEXT',
-      'ALTER TABLE purchases ADD COLUMN supplierName TEXT',
-      'ALTER TABLE purchases ADD COLUMN date TEXT',
-      'ALTER TABLE purchases ADD COLUMN paid REAL DEFAULT 0',
-      'ALTER TABLE purchases ADD COLUMN due REAL DEFAULT 0',
-      'ALTER TABLE purchases ADD COLUMN paymentStatus TEXT DEFAULT \'Unpaid\'',
-      'ALTER TABLE purchases ADD COLUMN shipping REAL DEFAULT 0',
-      'ALTER TABLE purchases ADD COLUMN orderTax REAL DEFAULT 0',
-      'ALTER TABLE purchases ADD COLUMN notes TEXT',
-      'ALTER TABLE purchase_items ADD COLUMN productName TEXT',
-      'ALTER TABLE purchase_items ADD COLUMN taxAmount REAL DEFAULT 0',
-      'ALTER TABLE purchase_items ADD COLUMN unitCost REAL DEFAULT 0',
-      'ALTER TABLE purchase_items ADD COLUMN unit TEXT',
-      'ALTER TABLE purchase_items ADD COLUMN unitType TEXT DEFAULT \'base\'',
-      'ALTER TABLE purchase_items ADD COLUMN conversionRate REAL DEFAULT 1',
-      'ALTER TABLE sales ADD COLUMN reference TEXT',
-      'ALTER TABLE sales ADD COLUMN customerName TEXT',
-      'ALTER TABLE sales ADD COLUMN supplierId INTEGER',
-      'ALTER TABLE sales ADD COLUMN supplierName TEXT',
-      'ALTER TABLE sales ADD COLUMN date TEXT',
-      'ALTER TABLE sales ADD COLUMN paid REAL DEFAULT 0',
-      'ALTER TABLE sales ADD COLUMN due REAL DEFAULT 0',
-      'ALTER TABLE sales ADD COLUMN paymentStatus TEXT DEFAULT \'Unpaid\'',
-      'ALTER TABLE sales ADD COLUMN shipping REAL DEFAULT 0',
-      'ALTER TABLE sales ADD COLUMN orderTax REAL DEFAULT 0',
-      'ALTER TABLE sales ADD COLUMN biller TEXT',
-      'ALTER TABLE sales ADD COLUMN notes TEXT',
-      'ALTER TABLE sale_items ADD COLUMN productName TEXT',
-      'ALTER TABLE sale_items ADD COLUMN unitCost REAL DEFAULT 0',
-      'ALTER TABLE sale_items ADD COLUMN taxAmount REAL DEFAULT 0',
-      'ALTER TABLE sale_items ADD COLUMN unit TEXT',
-      'ALTER TABLE sale_items ADD COLUMN unitType TEXT DEFAULT \'base\'',
-      'ALTER TABLE sale_items ADD COLUMN conversionRate REAL DEFAULT 1',
-      'ALTER TABLE users ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE categories ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE sub_categories ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE units ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE brands ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE sub_units ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE unit_conversions ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE products ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE customers ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE suppliers ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE payments ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE sales ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE sale_items ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE purchases ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE purchase_items ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE expenses ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE quotations ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE quotation_items ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE purchase_orders ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE purchase_order_items ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE sale_returns ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE sale_return_items ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE purchase_returns ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE purchase_return_items ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
-      'ALTER TABLE products ADD COLUMN categoryName TEXT',
-      'ALTER TABLE products ADD COLUMN brandName TEXT',
-      'ALTER TABLE payments ADD COLUMN backendId INTEGER',
-      'ALTER TABLE payments ADD COLUMN type TEXT DEFAULT \'receive\'',
-      'ALTER TABLE payments ADD COLUMN notes TEXT',
-      'ALTER TABLE payments ADD COLUMN customerId INTEGER',
-      'ALTER TABLE payments ADD COLUMN supplierId INTEGER',
-      'ALTER TABLE sales ADD COLUMN previousDue REAL DEFAULT 0',
-      'ALTER TABLE sales ADD COLUMN advancePayment REAL DEFAULT 0',
-      'ALTER TABLE sales ADD COLUMN showPreviousBalance INTEGER DEFAULT 0',
-      'ALTER TABLE purchases ADD COLUMN previousDue REAL DEFAULT 0',
-      'ALTER TABLE purchases ADD COLUMN advancePayment REAL DEFAULT 0',
-      'ALTER TABLE purchases ADD COLUMN showPreviousBalance INTEGER DEFAULT 0',
-      'ALTER TABLE purchases ADD COLUMN clientRequestId TEXT',
-      'CREATE UNIQUE INDEX IF NOT EXISTS idx_purchases_client_request_id ON purchases(clientRequestId)',
-      'ALTER TABLE sale_items ADD COLUMN brandName TEXT',
-      'ALTER TABLE sale_items ADD COLUMN subUnitName TEXT',
-      'ALTER TABLE expenses ADD COLUMN backendId INTEGER',
-      'ALTER TABLE expenses ADD COLUMN deletedAt TEXT',
-    ]) {
-      try { db.execute(statement); } catch { /* Existing database already migrated. */ }
-    }
 
     // Unit Conversions Table
     db.execute(`
@@ -959,14 +846,199 @@ export const initializeDatabase = () => {
       );
     `);
 
-    // Clean up any demo HRM data
-    db.execute(`DELETE FROM payrolls;`);
-    db.execute(`DELETE FROM attendances;`);
-    db.execute(`DELETE FROM leaves;`);
-    db.execute(`DELETE FROM employees WHERE employeeCode IN ('EMP-001', 'EMP-002', 'EMP-003', 'EMP-004', 'EMP-005', 'EMP-0001', 'TEST-5595');`);
+    // Branches, warehouses and what each warehouse holds (as sent with the product list)
+    db.execute(`
+      CREATE TABLE IF NOT EXISTS branches (
+        id INTEGER PRIMARY KEY,
+        backendId INTEGER,
+        name TEXT NOT NULL,
+        code TEXT,
+        address TEXT,
+        phone TEXT,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL,
+        syncStatus TEXT DEFAULT 'synced'
+      );
+    `);
+    db.execute(`
+      CREATE TABLE IF NOT EXISTS warehouses (
+        id INTEGER PRIMARY KEY,
+        backendId INTEGER,
+        name TEXT NOT NULL,
+        code TEXT,
+        address TEXT,
+        branchId INTEGER,
+        branchName TEXT,
+        isDefault INTEGER DEFAULT 0,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL,
+        syncStatus TEXT DEFAULT 'synced'
+      );
+    `);
+    db.execute(`
+      CREATE TABLE IF NOT EXISTS warehouse_stock (
+        productId INTEGER NOT NULL,
+        warehouseId INTEGER NOT NULL,
+        quantity REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY (productId, warehouseId)
+      );
+    `);
+    // The lines of a transfer are only shown, so they are kept as JSON
+    db.execute(`
+      CREATE TABLE IF NOT EXISTS stock_transfers (
+        id INTEGER PRIMARY KEY,
+        backendId INTEGER,
+        fromWarehouseId INTEGER NOT NULL,
+        toWarehouseId INTEGER NOT NULL,
+        fromWarehouseName TEXT,
+        toWarehouseName TEXT,
+        transferDate TEXT NOT NULL,
+        notes TEXT,
+        items TEXT NOT NULL,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL,
+        syncStatus TEXT DEFAULT 'synced'
+      );
+    `);
+    db.execute(`
+      CREATE TABLE IF NOT EXISTS tax_rates (
+        id INTEGER PRIMARY KEY,
+        backendId INTEGER,
+        name TEXT NOT NULL,
+        rate REAL NOT NULL,
+        status TEXT DEFAULT 'ACTIVE',
+        productCount INTEGER DEFAULT 0,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL,
+        syncStatus TEXT DEFAULT 'synced'
+      );
+    `);
 
-    // Seed initial HRM structure (departments, designations, shifts, leave types, holidays) if empty
-    seedHrmDefaults();
+    // Columns added after the first release. Must run after the tables above exist, otherwise a new
+    // installation misses them until its second start.
+    for (const statement of [
+      'ALTER TABLE units RENAME COLUMN abbreviation TO shortName',
+      'ALTER TABLE units ADD COLUMN backendId INTEGER',
+      'ALTER TABLE brands ADD COLUMN backendId INTEGER',
+      'ALTER TABLE brands ADD COLUMN status TEXT DEFAULT \'Active\'',
+      'ALTER TABLE sub_units ADD COLUMN backendId INTEGER',
+      'ALTER TABLE sub_units ADD COLUMN multiplier REAL DEFAULT 1',
+      'ALTER TABLE sub_units ADD COLUMN parentUnitId INTEGER',
+      'ALTER TABLE sub_units ADD COLUMN status TEXT DEFAULT \'Active\'',
+      'ALTER TABLE customers ADD COLUMN backendId INTEGER',
+      'ALTER TABLE customers ADD COLUMN status TEXT DEFAULT \'ACTIVE\'',
+      'ALTER TABLE suppliers ADD COLUMN backendId INTEGER',
+      'ALTER TABLE suppliers ADD COLUMN status TEXT DEFAULT \'Active\'',
+      'ALTER TABLE products ADD COLUMN subCategoryId INTEGER',
+      'ALTER TABLE products ADD COLUMN isPriceInclusive INTEGER',
+      'ALTER TABLE purchases ADD COLUMN reference TEXT',
+      'ALTER TABLE purchases ADD COLUMN supplierName TEXT',
+      'ALTER TABLE purchases ADD COLUMN date TEXT',
+      'ALTER TABLE purchases ADD COLUMN paid REAL DEFAULT 0',
+      'ALTER TABLE purchases ADD COLUMN due REAL DEFAULT 0',
+      'ALTER TABLE purchases ADD COLUMN paymentStatus TEXT DEFAULT \'Unpaid\'',
+      'ALTER TABLE purchases ADD COLUMN shipping REAL DEFAULT 0',
+      'ALTER TABLE purchases ADD COLUMN orderTax REAL DEFAULT 0',
+      'ALTER TABLE purchases ADD COLUMN notes TEXT',
+      'ALTER TABLE purchase_items ADD COLUMN productName TEXT',
+      'ALTER TABLE purchase_items ADD COLUMN taxAmount REAL DEFAULT 0',
+      'ALTER TABLE purchase_items ADD COLUMN unitCost REAL DEFAULT 0',
+      'ALTER TABLE purchase_items ADD COLUMN unit TEXT',
+      'ALTER TABLE purchase_items ADD COLUMN unitType TEXT DEFAULT \'base\'',
+      'ALTER TABLE purchase_items ADD COLUMN conversionRate REAL DEFAULT 1',
+      'ALTER TABLE sales ADD COLUMN reference TEXT',
+      'ALTER TABLE sales ADD COLUMN customerName TEXT',
+      'ALTER TABLE sales ADD COLUMN supplierId INTEGER',
+      'ALTER TABLE sales ADD COLUMN supplierName TEXT',
+      'ALTER TABLE sales ADD COLUMN date TEXT',
+      'ALTER TABLE sales ADD COLUMN paid REAL DEFAULT 0',
+      'ALTER TABLE sales ADD COLUMN due REAL DEFAULT 0',
+      'ALTER TABLE sales ADD COLUMN paymentStatus TEXT DEFAULT \'Unpaid\'',
+      'ALTER TABLE sales ADD COLUMN shipping REAL DEFAULT 0',
+      'ALTER TABLE sales ADD COLUMN orderTax REAL DEFAULT 0',
+      'ALTER TABLE sales ADD COLUMN biller TEXT',
+      'ALTER TABLE sales ADD COLUMN notes TEXT',
+      'ALTER TABLE sale_items ADD COLUMN productName TEXT',
+      'ALTER TABLE sale_items ADD COLUMN unitCost REAL DEFAULT 0',
+      'ALTER TABLE sale_items ADD COLUMN taxAmount REAL DEFAULT 0',
+      'ALTER TABLE sale_items ADD COLUMN unit TEXT',
+      'ALTER TABLE sale_items ADD COLUMN unitType TEXT DEFAULT \'base\'',
+      'ALTER TABLE sale_items ADD COLUMN conversionRate REAL DEFAULT 1',
+      'ALTER TABLE users ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE categories ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE sub_categories ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE units ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE brands ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE sub_units ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE unit_conversions ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE products ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE customers ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE suppliers ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE payments ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE sales ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE sale_items ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE purchases ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE purchase_items ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE expenses ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE quotations ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE quotation_items ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE purchase_orders ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE purchase_order_items ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE sale_returns ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE sale_return_items ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE purchase_returns ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE purchase_return_items ADD COLUMN syncStatus TEXT DEFAULT \'synced\'',
+      'ALTER TABLE products ADD COLUMN categoryName TEXT',
+      'ALTER TABLE products ADD COLUMN brandName TEXT',
+      'ALTER TABLE payments ADD COLUMN backendId INTEGER',
+      'ALTER TABLE payments ADD COLUMN type TEXT DEFAULT \'receive\'',
+      'ALTER TABLE payments ADD COLUMN notes TEXT',
+      'ALTER TABLE payments ADD COLUMN customerId INTEGER',
+      'ALTER TABLE payments ADD COLUMN supplierId INTEGER',
+      'ALTER TABLE sales ADD COLUMN previousDue REAL DEFAULT 0',
+      'ALTER TABLE sales ADD COLUMN advancePayment REAL DEFAULT 0',
+      'ALTER TABLE sales ADD COLUMN showPreviousBalance INTEGER DEFAULT 0',
+      'ALTER TABLE purchases ADD COLUMN previousDue REAL DEFAULT 0',
+      'ALTER TABLE purchases ADD COLUMN advancePayment REAL DEFAULT 0',
+      'ALTER TABLE purchases ADD COLUMN showPreviousBalance INTEGER DEFAULT 0',
+      'ALTER TABLE purchases ADD COLUMN clientRequestId TEXT',
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_purchases_client_request_id ON purchases(clientRequestId)',
+      'ALTER TABLE sale_items ADD COLUMN brandName TEXT',
+      'ALTER TABLE sale_items ADD COLUMN subUnitName TEXT',
+      'ALTER TABLE expenses ADD COLUMN backendId INTEGER',
+      'ALTER TABLE expenses ADD COLUMN deletedAt TEXT',
+      'ALTER TABLE categories ADD COLUMN backendId INTEGER',
+      'ALTER TABLE categories ADD COLUMN deletedAt TEXT',
+      'ALTER TABLE sub_categories ADD COLUMN status TEXT DEFAULT \'active\'',
+      'ALTER TABLE sales ADD COLUMN cashReceived REAL',
+      'ALTER TABLE purchases ADD COLUMN cashReceived REAL',
+      'ALTER TABLE sales ADD COLUMN isInterState INTEGER DEFAULT 0',
+      'ALTER TABLE sales ADD COLUMN warehouseId INTEGER',
+      'ALTER TABLE sales ADD COLUMN billAt TEXT',
+      'ALTER TABLE purchases ADD COLUMN isInterState INTEGER DEFAULT 0',
+      'ALTER TABLE purchases ADD COLUMN warehouseId INTEGER',
+      'ALTER TABLE purchases ADD COLUMN billAt TEXT',
+      'ALTER TABLE sale_items ADD COLUMN costAmount REAL',
+      'ALTER TABLE sale_items ADD COLUMN costEstimated INTEGER DEFAULT 0',
+      'ALTER TABLE payments ADD COLUMN paidAt TEXT',
+      'ALTER TABLE expenses ADD COLUMN paymentMethod TEXT',
+      'ALTER TABLE expenses ADD COLUMN userName TEXT',
+      'ALTER TABLE expenses ADD COLUMN payrollId INTEGER',
+      'ALTER TABLE incomes ADD COLUMN paymentMethod TEXT',
+      'ALTER TABLE incomes ADD COLUMN userName TEXT',
+      'ALTER TABLE quotations ADD COLUMN saleId INTEGER',
+      'ALTER TABLE purchase_orders ADD COLUMN purchaseId INTEGER',
+      'ALTER TABLE suppliers ADD COLUMN gstin TEXT',
+      'ALTER TABLE bank_accounts ADD COLUMN linkStartAt TEXT',
+      'ALTER TABLE bank_accounts ADD COLUMN linkStartBalance REAL',
+      'ALTER TABLE payments ADD COLUMN purchaseId INTEGER',
+      'ALTER TABLE customers ADD COLUMN openingBalance REAL DEFAULT 0',
+      'ALTER TABLE suppliers ADD COLUMN openingBalance REAL DEFAULT 0',
+      'ALTER TABLE products ADD COLUMN averageCost REAL',
+    ]) {
+      // Fails when the column is already there
+      db.execute(statement).catch(() => undefined);
+    }
 
     console.log('Database tables created successfully');
   } catch (error) {
@@ -974,107 +1046,3 @@ export const initializeDatabase = () => {
     throw error;
   }
 };
-
-const seedHrmDefaults = async () => {
-  try {
-    const check = await db.execute('SELECT * FROM departments;');
-    let rows: any[] = [];
-    if (Array.isArray(check?.rows)) rows = check.rows;
-    else if (check?.rows?._array) rows = check.rows._array;
-
-    const hasValidDepts = rows.some((r) => r && r.name && typeof r.name === 'string' && r.name.trim().length > 0);
-    if (hasValidDepts) return;
-
-    // Clean any corrupt rows without names
-    await db.execute('DELETE FROM departments;');
-    await db.execute('DELETE FROM designations;');
-    await db.execute('DELETE FROM shifts;');
-    await db.execute('DELETE FROM employees;');
-    await db.execute('DELETE FROM leave_types;');
-    await db.execute('DELETE FROM holidays;');
-    await db.execute('DELETE FROM attendances;');
-    await db.execute('DELETE FROM leaves;');
-    await db.execute('DELETE FROM payrolls;');
-
-    const now = new Date().toISOString();
-
-    // Default Departments
-    const depts = [
-      ['Sales & Marketing', 'DEP-SALES', 'Handles client relations, sales and marketing campaigns', 'Sarah Connor', 'ACTIVE', now, now],
-      ['Accounts & Finance', 'DEP-FIN', 'Manages accounting, invoices, taxes, and audits', 'Michael Scott', 'ACTIVE', now, now],
-      ['Inventory & Warehouse', 'DEP-INV', 'Oversees stock levels, dispatch, and goods receipts', 'Dwight Schrute', 'ACTIVE', now, now],
-      ['Human Resources', 'DEP-HR', 'Recruitment, employee relations, and attendance', 'Toby Flenderson', 'ACTIVE', now, now],
-      ['Information Technology', 'DEP-IT', 'Systems support, database and software infrastructure', 'Jim Halpert', 'ACTIVE', now, now],
-    ];
-    for (const d of depts) {
-      await db.execute(
-        'INSERT INTO departments (name, code, description, managerName, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?);',
-        d
-      );
-    }
-
-    // Default Designations
-    const desigs = [
-      ['Sales Executive', 'DES-SE', 1, 'Sales & Marketing', 'Field sales and customer acquisition', 'ACTIVE', now, now],
-      ['Senior Accountant', 'DES-SA', 2, 'Accounts & Finance', 'General ledger and financial reporting', 'ACTIVE', now, now],
-      ['Warehouse Manager', 'DES-WM', 3, 'Inventory & Warehouse', 'Warehouse operations and fulfillment', 'ACTIVE', now, now],
-      ['HR Executive', 'DES-HR', 4, 'Human Resources', 'Employee onboarding and records', 'ACTIVE', now, now],
-      ['Store Supervisor', 'DES-SS', 1, 'Sales & Marketing', 'Retail outlet floor supervision', 'ACTIVE', now, now],
-    ];
-    for (const dg of desigs) {
-      await db.execute(
-        'INSERT INTO designations (name, code, departmentId, departmentName, description, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?);',
-        dg
-      );
-    }
-
-    // Default Shifts
-    const shiftList = [
-      ['Morning General', 'SHF-MG', '09:00', '18:00', 15, 60, 'ACTIVE', now, now],
-      ['Early Shift', 'SHF-ES', '07:00', '16:00', 15, 60, 'ACTIVE', now, now],
-      ['Evening Shift', 'SHF-EV', '14:00', '23:00', 15, 60, 'ACTIVE', now, now],
-      ['Night Shift', 'SHF-NT', '22:00', '07:00', 15, 60, 'ACTIVE', now, now],
-    ];
-    for (const s of shiftList) {
-      await db.execute(
-        'INSERT INTO shifts (name, code, startTime, endTime, lateToleranceMinutes, breakDurationMinutes, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);',
-        s
-      );
-    }
-
-    // Default Leave Types
-    const ltypes = [
-      ['Casual Leave', 12, 'Paid leave for personal matters', 'ACTIVE', now, now],
-      ['Sick Leave', 10, 'Medical and sickness leave with certificate', 'ACTIVE', now, now],
-      ['Annual Privilege Leave', 15, 'Earned annual paid time off', 'ACTIVE', now, now],
-      ['Maternity / Paternity Leave', 90, 'Parental care leave', 'ACTIVE', now, now],
-    ];
-    for (const lt of ltypes) {
-      await db.execute(
-        'INSERT INTO leave_types (name, daysAllowed, description, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?);',
-        lt
-      );
-    }
-
-    // Default Holidays
-    const hols = [
-      ['New Year\'s Day', '2026-01-01', 'Thursday', 'PUBLIC', 'National holiday celebration', 'ACTIVE', now, now],
-      ['Labor Day', '2026-05-01', 'Friday', 'PUBLIC', 'International workers day', 'ACTIVE', now, now],
-      ['Independence Day', '2026-07-04', 'Saturday', 'PUBLIC', 'National independence commemoration', 'ACTIVE', now, now],
-      ['Company Foundation Day', '2026-10-15', 'Thursday', 'COMPANY', 'Annual corporate anniversary', 'ACTIVE', now, now],
-      ['Christmas Day', '2026-12-25', 'Friday', 'PUBLIC', 'Christmas festival celebration', 'ACTIVE', now, now],
-    ];
-    for (const h of hols) {
-      await db.execute(
-        'INSERT INTO holidays (name, date, dayOfWeek, type, description, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?);',
-        h
-      );
-    }
-  } catch (err) {
-    console.warn('Could not seed HRM defaults:', err);
-  }
-};
-
-
-
-

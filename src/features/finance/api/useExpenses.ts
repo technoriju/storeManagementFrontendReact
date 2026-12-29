@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { expenseRepository } from '../../../core/repositories/ExpenseRepository';
 import { Expense } from '../../../types/models';
+import { getLocalDateString } from '../../../shared/utils/dateUtils';
 
 export const EXPENSES_QUERY_KEY = ['expenses'];
 
@@ -25,7 +26,7 @@ export const useAddExpense = () => {
       const newExpense: Expense = {
         category: data.category || 'General',
         amount: Number(data.amount) || 0,
-        date: data.date || new Date().toISOString().slice(0, 10),
+        date: data.date || getLocalDateString(),
         description: data.description || '',
         reference: data.reference || '',
         ...data,

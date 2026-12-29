@@ -4,6 +4,7 @@ import { db } from '../database/db';
 import { API_ENDPOINTS } from '../api/api-urls';
 import { outboxRepo, tombstoneRepo, OutboxItem } from '../sync/outbox';
 import { BaseEntity } from '../../types/models';
+import { partiesWithUnsyncedMoney } from './partyLedger';
 
 type Operation = 'insert' | 'update' | 'delete';
 
@@ -88,7 +89,10 @@ export class OfflineCrudRepository<T extends BaseEntity> extends BaseRepository<
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         } as T;
-        await this.insert(fallbackEntity, true);
+        await super.insert(fallbackEntity, false);
+        const item = await outboxRepo.add(this.config.entityType, fallbackEntity.id, 'CREATE', fallbackEntity);
+        await outboxRepo.updateStatus(item.id, 'PENDING', String(error?.message || error));
+        this.requestSync();
         return fallbackEntity;
       }
       throw error;
@@ -172,6 +176,8 @@ export class OfflineCrudRepository<T extends BaseEntity> extends BaseRepository<
         const camelEntityName = entityName.replace(/_([a-z])/g, (g) => g[1].toUpperCase());
         const returnedId = body.id || body._id || body[`${entityName}Id`] || body[`${camelEntityName}Id`];
         if (returnedId && String(returnedId) !== String(entity.id)) {
+          // The list can have loaded the same record in between
+          await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [Number(returnedId)]);
           await db.execute(`UPDATE ${this.tableName} SET id = ?, backendId = ?, syncStatus = 'synced' WHERE id = ?`, [Number(returnedId), Number(returnedId), entity.id]);
           await outboxRepo.rebaseEntity(this.config.entityType, entity.id as number, Number(returnedId), Number(returnedId));
           return;
@@ -180,8 +186,12 @@ export class OfflineCrudRepository<T extends BaseEntity> extends BaseRepository<
       if (operation !== 'delete') await super.update({ ...entity, syncStatus: 'synced' } as T, false);
     } catch (error: any) {
       const status = error?.response?.status ?? error?.response?.data?.statusCode ?? error?.status;
-      // DELETE is idempotent. Missing server row is already deleted.
-      if (operation === 'delete' && status >= 400 && status < 500) return;
+      if (operation === 'delete') {
+        // DELETE is idempotent. Missing server row is already deleted.
+        if (status === 404 || status === 410) return;
+        // Refused (for example a customer that still has bills): the record stays, so show it again
+        if (status >= 400 && status < 500) await tombstoneRepo.remove(this.config.entityType, Number(entity.id));
+      }
       throw error;
     }
   }
@@ -191,6 +201,11 @@ export class OfflineCrudRepository<T extends BaseEntity> extends BaseRepository<
     if (item.operation === 'DELETE' && !/^\d+$/.test(String(item.entityId))) return;
     const entity = item.payload ? JSON.parse(item.payload) as T : await this.getById(item.entityId);
     if (!entity && item.operation !== 'DELETE') throw new Error(`${this.config.entityType} ${item.entityId} not found`);
+    if (item.operation === 'CREATE' && item.lastError) {
+      // The server can have saved it although its answer was lost: loading the list links the two
+      await this.fetchFromApi();
+      if (!(await this.getById(item.entityId))) return;
+    }
     await this.syncWithApi(entity || ({ id: item.entityId } as T), item.operation === 'CREATE' ? 'insert' : item.operation === 'UPDATE' ? 'update' : 'delete');
   }
 
@@ -221,33 +236,51 @@ export class OfflineCrudRepository<T extends BaseEntity> extends BaseRepository<
       return undefined;
     };
 
+    // Bills and payments of a party that are not on the server yet are only in the local balance
+    const unsyncedParties =
+      this.tableName === 'customers'
+        ? await partiesWithUnsyncedMoney('customer')
+        : this.tableName === 'suppliers'
+        ? await partiesWithUnsyncedMoney('supplier')
+        : new Set<number>();
+
     const normalized: T[] = [];
     for (const raw of findItems(response.data)) {
       if (raw.deletedAt) continue;
       try {
         const item = this.config.normalize(raw);
+        // Two customers can share a name, their phone tells them apart
+        const samePhone =
+          this.tableName === 'customers'
+            ? { sql: ` AND COALESCE(TRIM(phone), '') = ?`, args: [String((item as any).phone || '').trim()] }
+            : { sql: '', args: [] };
         const existing = await super.getById(item.id);
         if (existing) {
-          if ((item as any).outstandingBalance === undefined && (existing as any).outstandingBalance !== undefined) {
+          if (
+            (existing as any).outstandingBalance !== undefined &&
+            ((item as any).outstandingBalance === undefined || unsyncedParties.has(Number(item.id)))
+          ) {
             (item as any).outstandingBalance = (existing as any).outstandingBalance;
           }
           // Pull must not overwrite local insert/update waiting in outbox.
           if (existing.syncStatus === 'synced') await super.update(item, false);
           const duplicateResult = await db.execute(
-            `SELECT id FROM ${this.tableName} WHERE syncStatus = 'pending_insert' AND name = ? AND id != ?`,
-            [(item as any).name, item.id],
+            `SELECT id FROM ${this.tableName} WHERE syncStatus = 'pending_insert' AND name = ? AND id != ?${samePhone.sql}`,
+            [(item as any).name, item.id, ...samePhone.args],
           );
           const duplicateRow = extractFirstRow(duplicateResult);
           if (duplicateRow) {
             await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [duplicateRow.id]);
             await outboxRepo.removeForEntity(this.config.entityType, Number(duplicateRow.id));
+            // Bills and payments saved for the local copy belong to the server record
+            await outboxRepo.rebaseEntity(this.config.entityType, Number(duplicateRow.id), Number(item.id), Number(item.id));
           }
         } else {
           // API returns server ID, local pending row may still use temporary ID.
           // Reuse pending row so pull cannot show one record twice.
           const pendingResult = await db.execute(
-            `SELECT id FROM ${this.tableName} WHERE syncStatus = 'pending_insert' AND name = ? LIMIT 1`,
-            [(item as any).name],
+            `SELECT id FROM ${this.tableName} WHERE syncStatus = 'pending_insert' AND name = ?${samePhone.sql} LIMIT 1`,
+            [(item as any).name, ...samePhone.args],
           );
           const pendingRow = extractFirstRow(pendingResult);
           if (pendingRow && String(pendingRow.id) !== String(item.id)) {
@@ -256,6 +289,7 @@ export class OfflineCrudRepository<T extends BaseEntity> extends BaseRepository<
               `UPDATE ${this.tableName} SET id = ?, backendId = ?, syncStatus = 'synced' WHERE id = ?`,
               [item.id, item.id, pendingRow.id],
             );
+            await outboxRepo.removeForEntity(this.config.entityType, Number(pendingRow.id));
             await outboxRepo.rebaseEntity(this.config.entityType, Number(pendingRow.id), Number(item.id), Number(item.id));
           } else {
             await this.insert(item, false);

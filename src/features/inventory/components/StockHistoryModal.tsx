@@ -14,6 +14,7 @@ import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { X, History, ArrowUpRight, ArrowDownLeft, RefreshCw } from 'lucide-react-native';
 import { useStockTransactions } from '../api/useStock';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 interface StockHistoryModalProps {
   visible: boolean;
@@ -36,22 +37,17 @@ export const StockHistoryModal: React.FC<StockHistoryModalProps> = ({
     ? Math.min((windowHeight || 700) * 0.88, 620)
     : Math.min((windowHeight || 700) * 0.85, 680);
 
-  const getTypeStyle = (type: string) => {
-    const t = (type || '').toUpperCase();
-    if (t.includes('ADD') || t.includes('IN') || t.includes('PURCHASE')) {
-      return { bg: '#ECFDF5', text: '#10B981', isPositive: true };
-    }
-    if (t.includes('SUB') || t.includes('OUT') || t.includes('SALE')) {
-      return { bg: '#FEF2F2', text: '#EF4444', isPositive: false };
-    }
-    return { bg: '#EFF6FF', text: '#3B82F6', isPositive: true };
-  };
+  // The sign of the movement decides, not its name: cancelling a purchase takes goods out
+  const getTypeStyle = (quantity: number) =>
+    quantity < 0
+      ? { bg: '#FEF2F2', text: '#EF4444', isPositive: false }
+      : { bg: '#ECFDF5', text: '#10B981', isPositive: true };
 
   const formatDate = (isoString?: string) => {
     if (!isoString) return '';
     try {
       const d = new Date(isoString);
-      return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      return `${showDate(isoString)} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     } catch {
       return isoString;
     }
@@ -116,14 +112,14 @@ export const StockHistoryModal: React.FC<StockHistoryModalProps> = ({
                 keyExtractor={(item) => String(item.id)}
                 contentContainerStyle={{ paddingVertical: 8 }}
                 renderItem={({ item }) => {
-                  const typeMeta = getTypeStyle(item.type);
+                  const typeMeta = getTypeStyle(Number(item.quantity || 0));
                   return (
                     <View style={[styles.logItem, { borderColor: theme.colors.border }]}>
                       <View style={{ flex: 1, marginRight: 8 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                           <View style={[styles.typeBadge, { backgroundColor: typeMeta.bg }]}>
                             <Text style={[styles.typeBadgeText, { color: typeMeta.text }]}>
-                              {item.type.replace('_', ' ')}
+                              {item.type.replace(/_/g, ' ')}
                             </Text>
                           </View>
                           <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>

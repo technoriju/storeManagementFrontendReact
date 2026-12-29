@@ -37,6 +37,7 @@
     "react-native-svg": "^15.15.5",
     "react-native-view-shot": "^6.1.0",
     "react-native-web": "^0.21.2",
+    "sql.js": "^1.17.0",
     "uuid": "^14.0.2",
     "xlsx": "^0.18.5",
     "zustand": "^5.0.15"

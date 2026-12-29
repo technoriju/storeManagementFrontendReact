@@ -1,6 +1,7 @@
 import { db } from '../../../core/database/db';
 import { apiClient } from '../../../core/api/api-client';
 import { API_ENDPOINTS } from '../../../core/api/api-urls';
+import { offlineProfitSummary } from '../../reports/services/offlineProfit';
 import { format } from 'date-fns';
 
 export interface RecentSaleItem {
@@ -46,7 +47,10 @@ export interface DashboardMetrics {
   recentSales: RecentSaleItem[];
   hourlySalesData: ChartPoint[];
   weeklySalesData: ChartPoint[];
-  monthlySalesData: ChartPoint[];
+  /** Last 30 days, day by day */
+  dailySalesData: ChartPoint[];
+  /** Last 12 months */
+  yearlySalesData: ChartPoint[];
   customerDistribution?: CustomerDistribution;
 }
 
@@ -98,7 +102,8 @@ export class DashboardService {
           recentSales: Array.isArray(resData.recentSales) ? resData.recentSales : [],
           hourlySalesData: Array.isArray(resData.hourlySalesData) ? resData.hourlySalesData : [],
           weeklySalesData: Array.isArray(resData.weeklySalesData) ? resData.weeklySalesData : [],
-          monthlySalesData: Array.isArray(resData.monthlySalesData) ? resData.monthlySalesData : [],
+          dailySalesData: Array.isArray(resData.dailySalesData) ? resData.dailySalesData : [],
+          yearlySalesData: Array.isArray(resData.yearlySalesData) ? resData.yearlySalesData : [],
           customerDistribution: resData.customerDistribution || { firstTime: 0, returnCount: 0 },
         };
         cachedMetricsMap.set(cacheKey, { timestamp: Date.now(), data: metrics });
@@ -121,6 +126,12 @@ export class DashboardService {
   private static async getMetricsFromLocalDb(selectedDate?: string): Promise<DashboardMetrics> {
     const targetDateStr = selectedDate || format(new Date(), 'yyyy-MM-dd');
     const todayStr = targetDateStr;
+    // Same rules as the server: completed bills only, on the date of the bill
+    const POSTED = "LOWER(status) IN ('completed', 'received')";
+    const BILL_DAY = "SUBSTR(COALESCE(NULLIF(date, ''), createdAt), 1, 10)";
+    const [year, month, day] = todayStr.split('-').map(Number);
+    const chartStart = format(new Date(year, month - 12, 1), 'yyyy-MM-dd');
+    const billedToday = `COALESCE(NULLIF(date, ''), createdAt) LIKE '${todayStr}%'`;
 
     const [
       salesRes,
@@ -133,29 +144,27 @@ export class DashboardService {
       custOutRes,
       suppRes,
       expRes,
-      cogsRes,
+      todayProfit,
       recRes,
-      weeklySalesRes,
-      weeklyPurchasesRes,
-      monthlySalesRes,
-      monthlyPurchasesRes,
+      chartSalesRes,
+      chartPurchasesRes,
     ] = await Promise.all([
       db.execute(`
         SELECT SUM(total) as total, COUNT(*) as count FROM sales 
-        WHERE (createdAt LIKE '${todayStr}%' OR date LIKE '${todayStr}%') AND status != 'cancelled'
+        WHERE ${billedToday} AND ${POSTED}
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
-        SELECT SUM(total) as total FROM sales WHERE status != 'cancelled'
+        SELECT SUM(total) as total FROM sales WHERE ${POSTED}
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
         SELECT SUM(total) as total FROM purchases 
-        WHERE (createdAt LIKE '${todayStr}%' OR date LIKE '${todayStr}%' OR purchaseDate LIKE '${todayStr}%') AND status != 'cancelled'
+        WHERE ${billedToday} AND ${POSTED}
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
-        SELECT SUM(total) as total FROM purchases WHERE status != 'cancelled'
+        SELECT SUM(total) as total FROM purchases WHERE ${POSTED}
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
@@ -168,14 +177,17 @@ export class DashboardService {
 
       db.execute(`
         SELECT 
-          SUM(stockQuantity * cost) as totalValue,
+          SUM(stockQuantity * COALESCE(averageCost, cost)) as totalValue,
           COUNT(*) as count,
           SUM(CASE WHEN lowStockThreshold IS NOT NULL AND stockQuantity <= lowStockThreshold THEN 1 ELSE 0 END) as lowCount
         FROM products
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
-        SELECT SUM(outstandingBalance) as total, COUNT(*) as count FROM customers
+        SELECT COALESCE(SUM(CASE WHEN outstandingBalance > 0 THEN outstandingBalance ELSE 0 END), 0)
+            + (SELECT COALESCE(SUM(due), 0) FROM sales WHERE ${POSTED} AND COALESCE(customerId, 0) = 0) as total,
+          COUNT(*) as count
+        FROM customers
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
@@ -184,59 +196,27 @@ export class DashboardService {
 
       db.execute(`
         SELECT SUM(amount) as total FROM expenses
-        WHERE (date LIKE '${todayStr}%' OR createdAt LIKE '${todayStr}%')
+        WHERE date LIKE '${todayStr}%'
       `).catch(() => ({ rows: [] })),
 
-      db.execute(`
-        SELECT SUM(
-          si.quantity * CASE 
-            WHEN si.unitCost IS NOT NULL AND si.unitCost > 0 THEN si.unitCost
-            WHEN p.purchasePrice IS NOT NULL AND p.purchasePrice > 0 THEN (
-              CASE
-                WHEN p.conversionRate > 1 AND (si.unitType = 'sub' OR si.unitPrice < p.purchasePrice * 0.6) THEN (p.purchasePrice / p.conversionRate)
-                ELSE p.purchasePrice
-              END
-            )
-            WHEN p.cost IS NOT NULL AND p.cost > 0 THEN (
-              CASE
-                WHEN p.conversionRate > 1 AND (si.unitType = 'sub' OR si.unitPrice < p.cost * 0.6) THEN (p.cost / p.conversionRate)
-                ELSE p.cost
-              END
-            )
-            ELSE 0
-          END
-        ) as total 
-        FROM sale_items si
-        JOIN products p ON si.productId = p.id
-        JOIN sales s ON si.saleId = s.id
-        WHERE (s.createdAt LIKE '${todayStr}%' OR s.date LIKE '${todayStr}%' OR s.saleDate LIKE '${todayStr}%') AND s.status != 'cancelled'
-      `).catch(() => ({ rows: [] })),
+      // The rules of the Profit & Loss report, so both show the same
+      offlineProfitSummary(todayStr, todayStr),
 
       db.execute(`
         SELECT id, invoiceNumber, customerName, total, paymentStatus, date, createdAt
         FROM sales 
-        WHERE status != 'cancelled'
-        ORDER BY id DESC LIMIT 5
+        WHERE LOWER(status) != 'cancelled'
+        ORDER BY createdAt DESC LIMIT 5
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
-        SELECT date, createdAt, total FROM sales
-        WHERE status != 'cancelled' AND (date >= date('now', '-7 days') OR createdAt >= date('now', '-7 days'))
+        SELECT ${BILL_DAY} as day, billAt, createdAt, total FROM sales
+        WHERE ${POSTED} AND ${BILL_DAY} BETWEEN '${chartStart}' AND '${todayStr}'
       `).catch(() => ({ rows: [] })),
 
       db.execute(`
-        SELECT date, createdAt, total FROM purchases
-        WHERE status != 'cancelled' AND (date >= date('now', '-7 days') OR createdAt >= date('now', '-7 days'))
-      `).catch(() => ({ rows: [] })),
-
-      db.execute(`
-        SELECT date, createdAt, total FROM sales
-        WHERE status != 'cancelled' AND (date >= date('now', '-6 months') OR createdAt >= date('now', '-6 months'))
-      `).catch(() => ({ rows: [] })),
-
-      db.execute(`
-        SELECT date, createdAt, total FROM purchases
-        WHERE status != 'cancelled' AND (date >= date('now', '-6 months') OR createdAt >= date('now', '-6 months'))
+        SELECT ${BILL_DAY} as day, createdAt, total FROM purchases
+        WHERE ${POSTED} AND ${BILL_DAY} BETWEEN '${chartStart}' AND '${todayStr}'
       `).catch(() => ({ rows: [] })),
     ]);
 
@@ -255,10 +235,10 @@ export class DashboardService {
     const totalSuppliers = Number(suppRes.rows?.[0]?.count || 0);
     const expenses = Number(expRes.rows?.[0]?.total || 0);
 
-    const cogs = Math.round(Number(cogsRes.rows?.[0]?.total || 0) * 100) / 100;
-    const profit = Math.round((todaySales - cogs) * 100) / 100;
+    const cogs = todayProfit.costOfGoodsSold;
+    const profit = todayProfit.grossProfit;
     const netProfit = Math.round((profit - expenses) * 100) / 100;
-    const profitMargin = todaySales > 0 ? Math.round(((profit / todaySales) * 100) * 10) / 10 : 0;
+    const profitMargin = Math.round(todayProfit.grossProfitMargin * 10) / 10;
 
     const recentSales: RecentSaleItem[] = (recRes.rows || []).map((row: any) => ({
       id: row.id,
@@ -269,72 +249,58 @@ export class DashboardService {
       date: row.date || row.createdAt || todayStr,
     }));
 
-    // Build real weekly chart points from local DB
-    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const weeklyMap = new Map<string, { sales: number; purchase: number }>();
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const key = format(d, 'yyyy-MM-dd');
-      weeklyMap.set(key, { sales: 0, purchase: 0 });
-    }
+    // Charts, up to the chosen day
+    const chartSales = (chartSalesRes.rows || []) as any[];
+    const chartPurchases = (chartPurchasesRes.rows || []) as any[];
+    const points = (slots: { key: string; label: string }[], salesKey: (r: any) => string, purchaseKey = salesKey): ChartPoint[] => {
+      const bySlot = new Map(slots.map((slot) => [slot.key, { label: slot.label, sales: 0, purchase: 0 }]));
+      for (const r of chartSales) {
+        const point = bySlot.get(salesKey(r));
+        if (point) point.sales += Number(r.total || 0);
+      }
+      for (const r of chartPurchases) {
+        const point = bySlot.get(purchaseKey(r));
+        if (point) point.purchase += Number(r.total || 0);
+      }
+      return Array.from(bySlot.values()).map((p) => ({
+        label: p.label,
+        sales: Math.round(p.sales),
+        purchase: Math.round(p.purchase),
+      }));
+    };
+    const lastDays = (count: number, label: string) =>
+      Array.from({ length: count }, (_, i) => {
+        const d = new Date(year, month - 1, day - (count - 1 - i));
+        return { key: format(d, 'yyyy-MM-dd'), label: format(d, label) };
+      });
+    const dayKey = (r: any) => String(r.day);
+    const weeklySalesData = points(lastDays(7, 'EEE'), dayKey);
+    const dailySalesData = points(lastDays(30, 'd MMM'), dayKey);
+    const yearlySalesData = points(
+      Array.from({ length: 12 }, (_, i) => {
+        const d = new Date(year, month - 12 + i, 1);
+        return { key: format(d, 'yyyy-MM'), label: format(d, 'MMM') };
+      }),
+      (r) => String(r.day).slice(0, 7),
+    );
+    // Slots of two hours. A purchase has no time of day, so the time it was entered counts
+    const hourKey = (r: any, at: string) =>
+      r.day === todayStr ? String(Math.min(6, Math.max(0, Math.floor((new Date(at).getHours() - 7) / 2)))) : '';
+    const hourlySalesData = points(
+      ['8 am', '10 am', '12 pm', '2 pm', '4 pm', '6 pm', '8 pm'].map((label, i) => ({ key: String(i), label })),
+      (r) => hourKey(r, r.billAt || r.createdAt),
+      (r) => hourKey(r, r.createdAt),
+    );
 
-    for (const r of weeklySalesRes.rows || []) {
-      const key = (r.date || r.createdAt || '').slice(0, 10);
-      const entry = weeklyMap.get(key);
-      if (entry) entry.sales += Number(r.total || 0);
-    }
-    for (const r of weeklyPurchasesRes.rows || []) {
-      const key = (r.date || r.createdAt || '').slice(0, 10);
-      const entry = weeklyMap.get(key);
-      if (entry) entry.purchase += Number(r.total || 0);
-    }
-
-    const weeklySalesData: ChartPoint[] = Array.from(weeklyMap.entries()).map(([key, val]) => {
-      const d = new Date(key);
-      return {
-        label: isNaN(d.getTime()) ? key : dayNames[d.getDay()],
-        sales: Math.round(val.sales),
-        purchase: Math.round(val.purchase),
-      };
-    });
-
-    // Build real monthly chart points from local DB
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const monthlyMap = new Map<string, { label: string; sales: number; purchase: number }>();
-    for (let i = 5; i >= 0; i--) {
-      const baseDate = selectedDate ? new Date(selectedDate) : new Date();
-      const d = new Date(baseDate.getFullYear(), baseDate.getMonth() - i, 1);
-      const key = format(d, 'yyyy-MM');
-      monthlyMap.set(key, { label: monthNames[d.getMonth()], sales: 0, purchase: 0 });
-    }
-
-    for (const r of monthlySalesRes.rows || []) {
-      const key = (r.date || r.createdAt || '').slice(0, 7);
-      const entry = monthlyMap.get(key);
-      if (entry) entry.sales += Number(r.total || 0);
-    }
-    for (const r of monthlyPurchasesRes.rows || []) {
-      const key = (r.date || r.createdAt || '').slice(0, 7);
-      const entry = monthlyMap.get(key);
-      if (entry) entry.purchase += Number(r.total || 0);
-    }
-
-    const monthlySalesData: ChartPoint[] = Array.from(monthlyMap.values()).map((m) => ({
-      label: m.label,
-      sales: Math.round(m.sales),
-      purchase: Math.round(m.purchase),
-    }));
-
-    const hourlySalesData: ChartPoint[] = [
-      { label: '8 am', sales: 0, purchase: 0 },
-      { label: '10 am', sales: 0, purchase: 0 },
-      { label: '12 pm', sales: 0, purchase: 0 },
-      { label: '2 pm', sales: 0, purchase: 0 },
-      { label: '4 pm', sales: 0, purchase: 0 },
-      { label: '6 pm', sales: 0, purchase: 0 },
-      { label: '8 pm', sales: 0, purchase: 0 },
-    ];
+    // Customers with one bill and with more, as the server counts them
+    const billCounts = await db
+      .execute(
+        `SELECT COUNT(*) as bills FROM sales
+         WHERE customerId IS NOT NULL AND LOWER(status) IN ('completed', 'received') GROUP BY customerId`,
+      )
+      .catch(() => ({ rows: [] }));
+    const groups = ((billCounts.rows as any[]) || []).map((row) => Number(row.bills));
+    const returnCount = groups.filter((bills) => bills > 1).length;
 
     return {
       selectedDate: todayStr,
@@ -359,10 +325,11 @@ export class DashboardService {
       recentSales,
       hourlySalesData,
       weeklySalesData,
-      monthlySalesData,
+      dailySalesData,
+      yearlySalesData,
       customerDistribution: {
-        firstTime: totalCustomers > 0 ? 1 : 0,
-        returnCount: Math.max(0, totalCustomers - 1),
+        firstTime: groups.length > 0 ? groups.length - returnCount : totalCustomers,
+        returnCount,
       },
     };
   }

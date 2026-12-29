@@ -8,6 +8,7 @@ import { AddSalesReturnModal } from '../components/AddSalesReturnModal';
 import { useSalesReturns, useDeleteSaleReturn } from '../api/useSalesReturns';
 import { SyncBadge } from '../../../shared/components/data-display/SyncBadge';
 import { useSyncStore } from '../../../core/sync/useSyncStore';
+import { saleRepository } from '../../../core/repositories/SaleRepository';
 import { saleReturnRepository } from '../../../core/repositories/SaleReturnRepository';
 import { ReceiptPrintPreviewModal, ReceiptPrintData } from '../components/ReceiptPrintPreviewModal';
 import {
@@ -20,6 +21,7 @@ import {
   Printer,
   FileText,
 } from 'lucide-react-native';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 interface Props {
   onNavigate: (screen: PosScreenType, id?: string) => void;
@@ -84,7 +86,9 @@ export const SalesReturnScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) 
   const handlePrintReturn = async (item: any) => {
     try {
       const full = (await saleReturnRepository.getById(item.id)) || item;
+      const sale = full.saleId ? await saleRepository.getById(Number(full.saleId)) : null;
       const receipt: ReceiptPrintData = {
+        isInterState: sale?.isInterState,
         invoiceNumber: full.returnNumber,
         reference: full.saleInvoiceNumber ? `Invoice: ${full.saleInvoiceNumber}` : undefined,
         date: full.date,
@@ -102,6 +106,9 @@ export const SalesReturnScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) 
         discount: Number(full.discountTotal || 0),
         gst: Number(full.taxTotal || 0),
         total: Number(full.totalAmount || 0),
+        docTitle: 'SALES RETURN',
+        paid: await saleReturnRepository.cashRefunded(full),
+        due: 0,
         notes: `Sales Return against ${full.saleInvoiceNumber || full.saleId || 'Sale'}.${full.reason ? ` Reason: ${full.reason}` : ''}`,
       };
       setPrintData(receipt);
@@ -185,7 +192,7 @@ export const SalesReturnScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) 
       title: 'Date', 
       flex: 0.9,
       minWidth: 95,
-      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{value}</Text>
+      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{showDate(value)}</Text>
     },
     { 
       key: 'totalAmount', 
@@ -300,7 +307,7 @@ export const SalesReturnScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) 
         </View>
 
         <View style={styles.cardInfoRow}>
-          <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>Date: {item.date}</Text>
+          <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>Date: {showDate(item.date)}</Text>
           <Text style={{ fontSize: 12, color: '#0EA5E9', fontWeight: '500' }}>
             Invoice: {item.saleInvoiceNumber || (item.saleId ? `#${item.saleId}` : '-')}
           </Text>
@@ -385,7 +392,7 @@ export const SalesReturnScreen: React.FC<Props> = ({ onNavigate: _onNavigate }) 
 
               <ScrollView style={{ padding: isMobile ? 12 : 16, maxHeight: 420 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Date: {viewItem.date}</Text>
+                  <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Date: {showDate(viewItem.date)}</Text>
                   <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>Status: {viewItem.status}</Text>
                 </View>
                 {viewItem.reason && (

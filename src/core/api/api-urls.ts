@@ -25,6 +25,9 @@ export const API_ENDPOINTS = {
   SETTINGS: {
     BASE: '/settings',
     BY_KEY: (key: string) => `/settings/${key}`,
+    YEAR_LOCK: '/settings/year-lock',
+    YEAR_END: (year: number) => `/settings/year-end/${year}`,
+    BACKUP: '/settings/year-end-backup',
   },
   SUBCATEGORIES: {
     BASE: '/subcategories',
@@ -91,6 +94,25 @@ export const API_ENDPOINTS = {
     ADJUST_STOCK: '/inventory/adjust-stock',
     TRANSACTIONS: '/inventory/transactions',
   },
+  BRANCHES: {
+    BASE: '/branches',
+    BY_ID: (id: string | number) => `/branches/${id}`,
+  },
+  WAREHOUSES: {
+    BASE: '/warehouses',
+    BY_ID: (id: string | number) => `/warehouses/${id}`,
+  },
+  DEVICES: {
+    REGISTER: '/devices/register',
+  },
+  STOCK_TRANSFERS: {
+    BASE: '/stock-transfers',
+    BY_ID: (id: string | number) => `/stock-transfers/${id}`,
+  },
+  TAX_RATES: {
+    BASE: '/tax-rates',
+    BY_ID: (id: string | number) => `/tax-rates/${id}`,
+  },
   DASHBOARD: {
     METRICS: '/dashboard/metrics',
   },
@@ -114,6 +136,7 @@ export const API_ENDPOINTS = {
     TRANSFER_BY_ID: (id: string | number) => `/banking/transfers/${id}`,
   },
   ACCOUNTING_REPORTS: {
+    BALANCE_SHEET: '/reports/balance-sheet',
     TRIAL_BALANCE: '/reports/trial-balance',
     CASH_FLOW: '/reports/cash-flow',
   },

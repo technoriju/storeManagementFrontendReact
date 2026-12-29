@@ -6,79 +6,8 @@ import { Role } from '../../../types/models';
 
 export const ROLES_QUERY_KEY = ['roles'];
 
-export const DEFAULT_ROLES: Role[] = [
-  {
-    id: 1,
-    name: 'Super Admin',
-    description: 'Full administrative access to all modules and configurations',
-    status: 'ACTIVE',
-    permissions: ['*'],
-    permissionCount: 30,
-    userCount: 1,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 2,
-    name: 'Admin',
-    description: 'Administrator with full management access across branches',
-    status: 'ACTIVE',
-    permissions: [
-      'dashboard:view',
-      'inventory:view', 'inventory:create', 'inventory:edit',
-      'stock:manage', 'stock:adjustment', 'stock:transfer',
-      'sales:view', 'sales:create', 'sales:edit', 'sales:pos',
-      'purchases:view', 'purchases:create', 'purchases:edit',
-      'finance:view', 'finance:create',
-      'customers:manage', 'suppliers:manage',
-      'hrm:view', 'hrm:employees', 'hrm:attendance',
-      'reports:view', 'reports:export',
-      'users:view', 'users:create', 'users:edit',
-      'roles:view',
-      'settings:general', 'settings:invoice',
-    ],
-    permissionCount: 22,
-    userCount: 2,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 3,
-    name: 'Store Manager',
-    description: 'Manages inventory, stock movements, and store operations',
-    status: 'ACTIVE',
-    permissions: [
-      'dashboard:view',
-      'inventory:view', 'inventory:create', 'inventory:edit',
-      'stock:manage', 'stock:adjustment', 'stock:transfer',
-      'sales:view', 'sales:create', 'sales:pos',
-      'purchases:view', 'purchases:create',
-      'customers:manage', 'suppliers:manage',
-      'reports:view',
-    ],
-    permissionCount: 14,
-    userCount: 3,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 4,
-    name: 'Cashier / POS Operator',
-    description: 'Operates Point of Sale terminal, handles receipts and customer checkouts',
-    status: 'ACTIVE',
-    permissions: [
-      'dashboard:view',
-      'sales:view', 'sales:create', 'sales:pos',
-      'customers:manage',
-    ],
-    permissionCount: 5,
-    userCount: 4,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
-
-let localRoles: Role[] = [...DEFAULT_ROLES];
+// Last list from the server, shown while offline
+let localRoles: Role[] = [];
 
 export const useRoles = () => {
   return useQuery<Role[]>({
@@ -108,7 +37,7 @@ export const useRoles = () => {
           return localRoles;
         }
       } catch {
-        // Fallback to local memory / default roles
+        // Offline: show the last list
       }
       return localRoles;
     },
@@ -166,24 +95,20 @@ export const useCreateRole = () => {
         updatedAt: new Date().toISOString(),
       };
 
-      try {
-        const res = await apiClient.post(API_ENDPOINTS.ROLES.BASE, {
-          name: input.name,
-          description: input.description,
-          permissions: input.permissions,
-        });
-        const saved = res.data?.data || res.data;
-        if (saved?.id) {
-          newRole.id = saved.id;
-          if (saved.permissions) {
-            newRole.permissions = Array.isArray(saved.permissions)
-              ? saved.permissions.map((p: any) => (typeof p === 'string' ? p : p.action || p.permission?.action)).filter(Boolean)
-              : input.permissions;
-            newRole.permissionCount = newRole.permissions?.length ?? 0;
-          }
+      const res = await apiClient.post(API_ENDPOINTS.ROLES.BASE, {
+        name: input.name,
+        description: input.description,
+        permissions: input.permissions,
+      });
+      const saved = res.data?.data || res.data;
+      if (saved?.id) {
+        newRole.id = saved.id;
+        if (saved.permissions) {
+          newRole.permissions = Array.isArray(saved.permissions)
+            ? saved.permissions.map((p: any) => (typeof p === 'string' ? p : p.action || p.permission?.action)).filter(Boolean)
+            : input.permissions;
+          newRole.permissionCount = newRole.permissions?.length ?? 0;
         }
-      } catch {
-        // Fallback to local
       }
 
       localRoles = [newRole, ...localRoles];
@@ -220,26 +145,22 @@ export const useUpdateRole = () => {
         updatedAt: new Date().toISOString(),
       };
 
-      try {
-        const res = await apiClient.put(API_ENDPOINTS.ROLES.BY_ID(id), {
-          name: input.name,
-          description: input.description,
-          status: input.status,
-          permissions: input.permissions,
-        });
-        const saved = res.data?.data || res.data;
-        if (saved) {
-          if (saved.permissions) {
-            updated.permissions = Array.isArray(saved.permissions)
-              ? saved.permissions.map((p: any) => (typeof p === 'string' ? p : p.action || p.permission?.action)).filter(Boolean)
-              : input.permissions || [];
-            updated.permissionCount = updated.permissions?.length ?? 0;
-          }
-          if (saved.name) updated.name = saved.name;
-          if (saved.description !== undefined) updated.description = saved.description;
+      const res = await apiClient.put(API_ENDPOINTS.ROLES.BY_ID(id), {
+        name: input.name,
+        description: input.description,
+        status: input.status,
+        permissions: input.permissions,
+      });
+      const saved = res.data?.data || res.data;
+      if (saved) {
+        if (saved.permissions) {
+          updated.permissions = Array.isArray(saved.permissions)
+            ? saved.permissions.map((p: any) => (typeof p === 'string' ? p : p.action || p.permission?.action)).filter(Boolean)
+            : input.permissions || [];
+          updated.permissionCount = updated.permissions?.length ?? 0;
         }
-      } catch {
-        // Fallback to local
+        if (saved.name) updated.name = saved.name;
+        if (saved.description !== undefined) updated.description = saved.description;
       }
 
       localRoles = localRoles.map((r) => (r.id === id ? updated : r));
@@ -260,11 +181,7 @@ export const useDeleteRole = () => {
 
   return useMutation({
     mutationFn: async (id: number) => {
-      try {
-        await apiClient.delete(API_ENDPOINTS.ROLES.BY_ID(id));
-      } catch {
-        // Fallback to local
-      }
+      await apiClient.delete(API_ENDPOINTS.ROLES.BY_ID(id));
 
       localRoles = localRoles.filter((r) => r.id !== id);
       return id;

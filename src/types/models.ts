@@ -38,6 +38,7 @@ export interface User extends BaseEntity {
   role?: string;
   roleId?: number;
   branchId?: number | null;
+  branch?: { id: number; name: string } | null;
   companyId?: number;
   phone?: string;
   isActive?: boolean;
@@ -89,10 +90,14 @@ export interface Product extends BaseEntity {
   barcode?: string;
   hsn?: string;
   gst?: number;
+  /** The prices already contain the GST: bills must not add it */
+  isPriceInclusive?: boolean;
   description?: string;
   price: number;
   cost: number;
   purchasePrice?: number;
+  /** What the stock cost on average; the stock value uses it */
+  averageCost?: number;
   wholesalePrice?: number;
   retailPrice?: number;
   mrp?: number;
@@ -127,6 +132,10 @@ export interface Customer extends BaseEntity {
   taxId?: string;
   gstin?: string;
   outstandingBalance?: number;
+  /** Before the first entry: plus = owes us, minus = advance */
+  openingBalance?: number;
+  /** The user changed it in this edit; only then it is sent */
+  openingChanged?: boolean;
   status?: string;
 }
 
@@ -137,10 +146,16 @@ export interface Supplier extends BaseEntity {
   email?: string;
   phone?: string;
   address?: string;
+  gstin?: string;
+  status?: string;
   outstandingBalance?: number;
+  /** Before the first entry: plus = we owe, minus = advance */
+  openingBalance?: number;
+  /** The user changed it in this edit; only then it is sent */
+  openingChanged?: boolean;
 }
 
-export type PaymentMethod = 'cash' | 'card' | 'upi' | 'other' | 'split';
+export type PaymentMethod = 'cash' | 'card' | 'upi' | 'bank' | 'cheque' | 'other' | 'split';
 export type PaymentType = 'receive' | 'pay';
 
 export interface Payment extends BaseEntity {
@@ -152,6 +167,10 @@ export interface Payment extends BaseEntity {
   notes?: string;
   customerId?: number;
   supplierId?: number;
+  /** Purchase bill it was made with; a supplier uses the same number again next year */
+  purchaseId?: number;
+  /** When the money was paid; `createdAt` is when it was entered */
+  paidAt?: string;
 }
 
 export interface Setting {
@@ -201,7 +220,18 @@ export interface Purchase extends BaseEntity {
   previousDue?: number;
   advancePayment?: number;
   showPreviousBalance?: boolean;
+  /** Cash taken with the bill itself (an advance or a later receipt is not included). */
+  cashReceived?: number;
+  balanceAdjustment?: number;
+  /** GST of this bill is IGST (party in another state); otherwise CGST + SGST */
+  isInterState?: boolean;
+  /** Empty = the default warehouse */
+  warehouseId?: number;
+  /** Date with the time of the bill, as the server has it */
+  billAt?: string;
   clientRequestId?: string;
+  /** Purchase order this bill was made from; only sent when the bill is created */
+  purchaseOrderId?: number;
   items?: PurchaseItem[];
 }
 
@@ -216,6 +246,10 @@ export interface SaleItem {
   gst: number;
   taxAmount: number;
   unitCost?: number;
+  /** Cost of the goods of this line; estimated for old lines and for bills not on the server yet */
+  costAmount?: number;
+  costEstimated?: boolean;
+  hsn?: string;
   unit?: string;
   unitType?: string;
   baseUnitName?: string;
@@ -257,7 +291,18 @@ export interface Sale extends BaseEntity {
   previousDue?: number;
   advancePayment?: number;
   showPreviousBalance?: boolean;
+  /** Cash taken with the bill itself (an advance or a later receipt is not included). */
+  cashReceived?: number;
   balanceAdjustment?: number;
+  /** GST of this bill is IGST (party in another state); otherwise CGST + SGST */
+  isInterState?: boolean;
+  /** Empty = the default warehouse */
+  warehouseId?: number;
+  /** Date with the time of the bill, as the server has it */
+  billAt?: string;
+  paymentMethod?: string;
+  /** Quotation this bill was made from; only sent when the bill is created */
+  quotationId?: number;
   items?: SaleItem[];
 }
 
@@ -284,6 +329,8 @@ export interface SaleReturn extends BaseEntity {
   saleId?: number;
   saleInvoiceNumber?: string;
   returnNumber: string;
+  /** Money handed back in cash with this return (the rest stays as credit) */
+  refundAmount?: number;
   reference?: string;
   customerId?: number;
   customerName?: string;
@@ -318,6 +365,8 @@ export interface PurchaseReturnItem {
 export interface PurchaseReturn extends BaseEntity {
   purchaseId?: number;
   returnNumber: string;
+  /** Money handed back in cash with this return (the rest stays as credit) */
+  refundAmount?: number;
   reference?: string;
   supplierId?: number;
   supplierName?: string;
@@ -360,7 +409,9 @@ export interface Quotation extends BaseEntity {
   taxTotal: number;
   shipping: number;
   grandTotal: number;
-  status: 'Sent' | 'Ordered' | 'Pending' | 'Expired' | 'Accepted';
+  status: 'Sent' | 'Ordered' | 'Pending' | 'Expired' | 'Accepted' | 'Converted';
+  /** Bill made from it */
+  saleId?: number;
   notes?: string;
   items?: QuotationItem[];
 }
@@ -395,6 +446,8 @@ export interface PurchaseOrder extends BaseEntity {
   shipping: number;
   grandTotal: number;
   status: 'Ordered' | 'Pending' | 'Received' | 'Cancelled';
+  /** Purchase bill made from it */
+  purchaseId?: number;
   notes?: string;
   items?: PurchaseOrderItem[];
 }
@@ -412,6 +465,11 @@ export interface Expense extends BaseEntity {
   date: string;
   description?: string;
   reference?: string;
+  /** cash, upi, card, bank ... decides which account the money leaves or enters */
+  paymentMethod?: string;
+  userName?: string;
+  /** Salary slip this expense was made from; it changes only with the slip */
+  payrollId?: number;
   branchId?: number;
   userId?: number;
   status?: string;
@@ -431,6 +489,9 @@ export interface Income extends BaseEntity {
   date: string;
   description?: string;
   reference?: string;
+  /** cash, upi, card, bank ... decides which account the money leaves or enters */
+  paymentMethod?: string;
+  userName?: string;
   branchId?: number;
   userId?: number;
   status?: string;
@@ -446,7 +507,60 @@ export interface BankAccount extends BaseEntity {
   accountType?: 'BANK' | 'CASH';
   openingBalance?: number;
   currentBalance?: number;
+  /** Balance the owner typed in, and when: from then on sales and purchases move this account */
+  linkStartAt?: string | null;
+  linkStartBalance?: number | null;
+  /** Sent once to set today's balance */
+  realBalance?: number;
   status?: string;
+  backendId?: number;
+}
+
+export interface Branch extends BaseEntity {
+  name: string;
+  code?: string;
+  address?: string;
+  phone?: string;
+  backendId?: number;
+}
+
+export interface Warehouse extends BaseEntity {
+  name: string;
+  code?: string;
+  address?: string;
+  branchId?: number;
+  branchName?: string;
+  /** Used when a document names no warehouse */
+  isDefault?: boolean;
+  backendId?: number;
+}
+
+export interface TaxRate extends BaseEntity {
+  name: string;
+  rate: number;
+  status: 'ACTIVE' | 'INACTIVE';
+  productCount?: number;
+  backendId?: number;
+}
+
+export interface StockTransferItem {
+  productId: number;
+  productName: string;
+  quantity: number;
+  unitType: 'base' | 'sub';
+  unit?: string;
+  /** Quantity in the base unit */
+  baseQuantity: number;
+}
+
+export interface StockTransfer extends BaseEntity {
+  fromWarehouseId: number;
+  toWarehouseId: number;
+  fromWarehouseName?: string;
+  toWarehouseName?: string;
+  transferDate: string;
+  notes?: string;
+  items: StockTransferItem[];
   backendId?: number;
 }
 

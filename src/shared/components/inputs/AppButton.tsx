@@ -13,6 +13,7 @@ import {
 import { useTheme } from '../../theme/theme';
 import { moderateScale } from '../../utils/responsive';
 import { useResponsive } from '../../hooks/useResponsive';
+import { useOnce } from '../../hooks/useOnce';
 
 interface ButtonProps extends PressableProps {
   title: string;
@@ -35,8 +36,10 @@ export const AppButton: React.FC<ButtonProps> = ({
   iconPosition = 'left',
   style,
   textStyle,
+  onPress,
   ...props
 }) => {
+  const pressOnce = useOnce(onPress as any);
   const theme = useTheme();
   const { isMouse } = useResponsive();
   const [isHovered, setIsHovered] = useState(false);
@@ -121,6 +124,7 @@ export const AppButton: React.FC<ButtonProps> = ({
         style,
       ]}
       {...(props as any)}
+      onPress={pressOnce}
     >
       {({ pressed }) => (
         isLoading ? (

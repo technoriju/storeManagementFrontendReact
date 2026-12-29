@@ -75,13 +75,13 @@ const parseStr = (val: any): string | undefined => {
 export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
   const theme = useTheme();
   const { isMobile } = useResponsive();
-  const { products, addProduct, fetchProducts } = useProductStore();
+  const { addProduct, fetchProducts } = useProductStore();
   const [selectedFile, setSelectedFile] = useState<any>(null);
   const [parsedRows, setParsedRows] = useState<ParsedProductRow[]>([]);
   const [isParsing, setIsParsing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [importProgress, setImportProgress] = useState(0);
-  const [importResult, setImportResult] = useState<{ success: number; failed: number } | null>(null);
+  const [importResult, setImportResult] = useState<{ success: number; failed: number; errors: string[] } | null>(null);
 
   const handlePickFile = async () => {
     if (Platform.OS === 'web') {
@@ -126,11 +126,11 @@ export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
   const parseWebFile = (file: any) => {
     setIsParsing(true);
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       try {
         const data = new Uint8Array(e.target?.result as ArrayBuffer);
         const workbook = XLSX.read(data, { type: 'array' });
-        processWorkbook(workbook);
+        await processWorkbook(workbook);
       } catch (err) {
         console.error(err);
         Alert.alert('Error', 'Failed to parse Excel file');
@@ -151,7 +151,7 @@ export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
       const uri = file.fileCopyUri || file.uri;
       const b64 = await RNFS.readFile(uri, 'base64');
       const workbook = XLSX.read(b64, { type: 'base64' });
-      processWorkbook(workbook);
+      await processWorkbook(workbook);
     } catch (err) {
       console.error(err);
       Alert.alert('Error', 'Failed to parse Excel file. Please ensure it is a valid format.');
@@ -160,12 +160,15 @@ export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
     }
   };
 
-  const processWorkbook = (workbook: XLSX.WorkBook) => {
+  const processWorkbook = async (workbook: XLSX.WorkBook) => {
     const sheetName = workbook.SheetNames[0];
     const worksheet = workbook.Sheets[sheetName];
     const rawData = XLSX.utils.sheet_to_json(worksheet);
 
-    const existingSkus = new Set(products.map((p) => String(p.sku || '').trim().toLowerCase()));
+    // The list may not be loaded yet: without it a known SKU would be imported again and overwrite
+    // the product with the blanks of the file
+    await fetchProducts(true);
+    const existingSkus = new Set(useProductStore.getState().products.map((p) => String(p.sku || '').trim().toLowerCase()));
     const seenInBatch = new Set<string>();
 
     const rows: ParsedProductRow[] = rawData.map((item: any, index: number) => {
@@ -321,7 +324,7 @@ export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
         const res = await apiClient.post(API_ENDPOINTS.PRODUCTS.BULK_IMPORT, { items });
         const resData = res.data?.data || res.data || {};
         const createdProducts = Array.isArray(resData) ? resData : (resData.data || []);
-        const batchSuccess = (resData.createdCount || 0) + (resData.updatedCount || 0) || createdProducts.length || batchRows.length;
+        const batchSuccess = (resData.createdCount || 0) + (resData.updatedCount || 0);
         const batchFailed = resData.failCount || 0;
 
         successCount += batchSuccess;
@@ -333,8 +336,10 @@ export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
         // Cache created products locally in SQLite repository and store
         for (let i = 0; i < batchRows.length; i++) {
           const row = batchRows[i];
-          const serverProd = createdProducts[i] || createdProducts.find((p: any) => p.sku === row.sku);
-          const serverId = serverProd?.id ? Number(serverProd.id) : Math.floor(Math.random() * -1000000000);
+          // Rows the server refused are not in its answer, so positions do not match
+          const serverProd = createdProducts.find((p: any) => p.sku === row.sku);
+          if (!serverProd?.id) continue;
+          const serverId = Number(serverProd.id);
 
           const localProduct: any = {
             id: serverId,
@@ -362,7 +367,7 @@ export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
             conversionRate: Number(row.subunitVal) || 1,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
-            syncStatus: serverProd ? 'synced' : 'pending_insert',
+            syncStatus: 'synced',
           };
 
           try {
@@ -386,7 +391,7 @@ export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
     } catch {}
 
     setIsImporting(false);
-    setImportResult({ success: successCount, failed: failedCount });
+    setImportResult({ success: successCount, failed: failedCount, errors: allErrors });
   };
 
   const validCount = parsedRows.filter((r) => r.isValid).length;
@@ -452,6 +457,11 @@ export const ProductImportScreen: React.FC<Props> = ({ onNavigate }) => {
                     Failed: {importResult.failed} products
                   </Text>
                 )}
+                {importResult.errors.slice(0, 20).map((message, i) => (
+                  <Text key={i} style={{ color: theme.colors.error, fontSize: 12 }}>
+                    {message}
+                  </Text>
+                ))}
                 <AppButton title="View Product List" onPress={() => onNavigate('list')} style={{ marginTop: 16 }} />
               </View>
             ) : (

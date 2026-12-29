@@ -100,10 +100,13 @@ export class ExpenseCategoryRepository extends BaseRepository<ExpenseCategory> {
         const response = await apiClient.post(API_ENDPOINTS.EXPENSES.CATEGORIES, apiPayload);
         const serverId = response.data?.id || (response.data?.data && response.data.data.id);
         if (serverId && serverId.toString() !== entity.id.toString()) {
+          // The list can have loaded the same record in between
+          await db.execute(`DELETE FROM expense_categories WHERE id = ?`, [Number(serverId)]);
           await db.execute(
             `UPDATE expense_categories SET id = ?, syncStatus = 'synced' WHERE id = ?`,
             [serverId.toString(), entity.id]
           );
+          await outboxRepo.rebaseEntity('expense_categories', entity.id, Number(serverId), Number(serverId));
           syncSuccess = true;
         } else if (response.status >= 200 && response.status < 300) {
           syncSuccess = true;
@@ -124,7 +127,7 @@ export class ExpenseCategoryRepository extends BaseRepository<ExpenseCategory> {
       }
     } catch (error: any) {
       const responseStatus = error?.response?.status ?? error?.statusCode;
-      if (operation === 'delete' && responseStatus >= 400 && responseStatus < 500) {
+      if (operation === 'delete' && responseStatus === 404) {
         return;
       }
       console.error(`Failed to sync expense category ${entity.id}:`, error);

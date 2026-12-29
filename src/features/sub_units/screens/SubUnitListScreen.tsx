@@ -14,25 +14,14 @@ import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
 import { 
-  FileText, 
-  FileSpreadsheet, 
   RefreshCw, 
-  ChevronUp, 
   PlusCircle, 
   Edit, 
   Trash2, 
   ChevronDown 
 } from 'lucide-react-native';
-
-const formatDate = (value?: string) => {
-  if (!value) return '-';
-  const date = new Date(value);
-  if (isNaN(date.getTime())) return value;
-  const dd = String(date.getDate()).padStart(2, '0');
-  const mm = String(date.getMonth() + 1).padStart(2, '0');
-  const yyyy = date.getFullYear();
-  return `${dd}-${mm}-${yyyy}`;
-};
+import { ExportButtons } from '../../../shared/components/data-display/ExportButtons';
+import { showDate } from '../../../shared/utils/dateUtils';
 
 export const SubUnitListScreen = () => {
   const theme = useTheme();
@@ -101,7 +90,7 @@ export const SubUnitListScreen = () => {
       title: 'Created Date', 
       flex: 1.5,
       minWidth: 120,
-      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{formatDate(value)}</Text>
+      render: (value: string) => <Text style={{ color: theme.colors.textSecondary }}>{showDate(value)}</Text>
     },
     { 
       key: 'status', 
@@ -134,12 +123,11 @@ export const SubUnitListScreen = () => {
     <View style={[styles.headerActionsWrapper, isMobile && styles.headerActionsWrapperMobile]}>
       {!isMobile && (
         <>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileText size={16} color="#E11D48" />
-          </Pressable>
-          <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-            <FileSpreadsheet size={16} color="#10B981" />
-          </Pressable>
+          <ExportButtons
+            title="Sub Units"
+            columns={[{ key: 'name', title: 'Sub Unit' }, { key: 'multiplier', title: 'Conversion', align: 'right' }, { key: 'parentUnitName', title: 'Parent Unit' }, { key: 'status', title: 'Status' }]}
+            getRows={() => filteredSubUnits.map((su) => ({ ...su, parentUnitName: units.find(u => String(u.id) === String(su.parentUnitId) || (u.backendId && String(u.backendId) === String(su.parentUnitId)))?.name || '' }))}
+          />
         </>
       )}
       <Pressable 
@@ -153,11 +141,6 @@ export const SubUnitListScreen = () => {
       >
         <RefreshCw size={actionIconSize} color={theme.colors.textSecondary} />
       </Pressable>
-      {!isMobile && (
-        <Pressable style={[styles.iconButton, { borderColor: theme.colors.border }]}>
-          <ChevronUp size={16} color={theme.colors.textSecondary} />
-        </Pressable>
-      )}
       <Pressable 
         style={[
           styles.primaryActionBtn, 
@@ -189,7 +172,7 @@ export const SubUnitListScreen = () => {
   const filters = (
     <View style={[styles.filtersWrapper, isMobile && styles.filtersWrapperMobile]}>
       <Pressable 
-        style={[styles.filterDropdown, { borderColor: theme.colors.border }]}
+        style={[styles.filterDropdown, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}
         onPress={() => {
           setStatusFilter(prev => prev === 'All' ? 'Active' : prev === 'Active' ? 'Inactive' : 'All');
         }}
@@ -269,7 +252,7 @@ export const SubUnitListScreen = () => {
 
         <View style={[styles.cardBottomRow, { borderTopColor: theme.colors.divider }]}>
           <Text style={[styles.cardMeta, { color: theme.colors.textSecondary }]}>
-            {formatDate(item.createdAt)}
+            {showDate(item.createdAt)}
           </Text>
           <View style={styles.cardActionsRow}>
             {renderRowActions(item)}

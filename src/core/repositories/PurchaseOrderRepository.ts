@@ -4,20 +4,32 @@ import { PurchaseOrder, PurchaseOrderItem } from '../../types/models';
 import { db } from '../database/db';
 import { apiClient } from '../api/api-client';
 import { API_ENDPOINTS } from '../api/api-urls';
+import { getLocalDateString } from '../../shared/utils/dateUtils';
+import { OutboxItem, tombstoneRepo } from '../sync/outbox';
+import { deletePlainDocument, queuePlainDocument, saveServerItems, sendPlainDocument } from './plainDocument';
+
+const DOCUMENT = {
+  table: 'purchase_orders',
+  itemTable: 'purchase_order_items',
+  parentKey: 'purchaseOrderId',
+  numberKey: 'orderNumber',
+  partyKey: 'supplierId',
+  endpoint: API_ENDPOINTS.PURCHASE_ORDERS,
+};
 
 export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
   protected tableName = 'purchase_orders';
 
   protected getInsertColumns(): string {
-    return 'id, orderNumber, supplierId, supplierName, orderDate, expectedDate, subtotal, discount, taxTotal, shipping, grandTotal, status, notes, createdAt, updatedAt, syncStatus';
+    return 'id, orderNumber, supplierId, supplierName, orderDate, expectedDate, subtotal, discount, taxTotal, shipping, grandTotal, status, purchaseId, notes, createdAt, updatedAt, syncStatus';
   }
 
   protected getInsertPlaceholders(): string {
-    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+    return '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
   }
 
   protected getUpdateSet(): string {
-    return 'orderNumber = ?, supplierId = ?, supplierName = ?, orderDate = ?, expectedDate = ?, subtotal = ?, discount = ?, taxTotal = ?, shipping = ?, grandTotal = ?, status = ?, notes = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
+    return 'orderNumber = ?, supplierId = ?, supplierName = ?, orderDate = ?, expectedDate = ?, subtotal = ?, discount = ?, taxTotal = ?, shipping = ?, grandTotal = ?, status = ?, purchaseId = ?, notes = ?, createdAt = ?, updatedAt = ?, syncStatus = ?';
   }
 
   protected toRow(entity: PurchaseOrder): any[] {
@@ -34,6 +46,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
       entity.shipping || 0,
       entity.grandTotal || 0,
       entity.status || 'Ordered',
+      entity.purchaseId || null,
       entity.notes || null,
       entity.createdAt,
       entity.updatedAt,
@@ -55,6 +68,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
       shipping: Number(row.shipping || 0),
       grandTotal: Number(row.grandTotal || 0),
       status: (row.status as any) || 'Ordered',
+      purchaseId: Number(row.purchaseId) || undefined,
       notes: row.notes ? String(row.notes) : undefined,
       createdAt: String(row.createdAt || new Date().toISOString()),
       updatedAt: String(row.updatedAt || new Date().toISOString()),
@@ -156,6 +170,7 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
       const data = response.data?.data || response.data || [];
       if (Array.isArray(data)) {
         for (const item of data) {
+          if (await tombstoneRepo.isDeleted(this.tableName, Number(item.id))) continue;
           const existing = await this.getById(item.id);
           if (existing && existing.syncStatus !== 'synced') continue;
 
@@ -164,14 +179,15 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
             orderNumber: item.orderNumber,
             supplierId: item.supplierId,
             supplierName: item.supplier?.name || item.supplierName || 'Unknown Supplier',
-            orderDate: item.orderDate ? item.orderDate.slice(0, 10) : new Date().toISOString().slice(0, 10),
-            expectedDate: item.expectedDate ? item.expectedDate.slice(0, 10) : undefined,
+            orderDate: item.orderDate ? getLocalDateString(item.orderDate) : getLocalDateString(),
+            expectedDate: item.expectedDate ? getLocalDateString(item.expectedDate) : undefined,
             subtotal: Number(item.subTotal ?? item.subtotal ?? 0),
             discount: Number(item.discountTotal ?? item.discount ?? 0),
             taxTotal: Number(item.taxTotal ?? 0),
             shipping: Number(item.shipping ?? 0),
             grandTotal: Number(item.grandTotal ?? 0),
             status: item.status || 'Ordered',
+            purchaseId: Number(item.purchaseId) || undefined,
             notes: item.notes,
             createdAt: item.createdAt || new Date().toISOString(),
             updatedAt: item.updatedAt || new Date().toISOString(),
@@ -183,16 +199,15 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
           } else {
             await this.insert(order, false);
           }
+          await saveServerItems(DOCUMENT, order.id, item.items);
         }
 
         const serverIds = data.map((x: any) => Number(x.id)).filter(Boolean);
-        if (serverIds.length > 0) {
-          const placeholders = serverIds.map(() => '?').join(',');
-          await db.execute(
-            `DELETE FROM ${this.tableName} WHERE syncStatus = 'synced' AND id NOT IN (${placeholders})`,
-            serverIds
-          );
-        }
+        const placeholders = serverIds.map(() => '?').join(',');
+        await db.execute(
+          `DELETE FROM ${this.tableName} WHERE syncStatus = 'synced' AND id NOT IN (${placeholders})`,
+          serverIds
+        );
       }
       return await this.getAll();
     } catch (e) {
@@ -244,46 +259,37 @@ export class PurchaseOrderRepository extends BaseRepository<PurchaseOrder> {
       );
     }
 
-    // Try background API sync
-    try {
-      await apiClient.post(API_ENDPOINTS.PURCHASE_ORDERS.BASE, {
-        orderNumber: order.orderNumber,
-        supplierId: order.supplierId,
-        orderDate: order.orderDate,
-        expectedDate: order.expectedDate,
-        subTotal: order.subtotal,
-        discountTotal: order.discount,
-        taxTotal: order.taxTotal,
-        shipping: order.shipping,
-        grandTotal: order.grandTotal,
-        status: order.status,
-        notes: order.notes,
-        items: items.map((i) => ({
-          productId: i.productId,
-          quantity: i.quantity,
-          unitPrice: i.unitPrice,
-          discount: i.discount || 0,
-          taxAmount: i.taxAmount || 0,
-          total: i.total,
-        })),
-      });
-      order.syncStatus = 'synced';
-      await this.update(order, false);
-    } catch {
-      // Offline fallback
-    }
+    await queuePlainDocument(DOCUMENT, order.id, {
+      orderNumber: order.orderNumber,
+      supplierId: order.supplierId,
+      orderDate: order.orderDate,
+      expectedDate: order.expectedDate,
+      subTotal: order.subtotal,
+      discountTotal: order.discount,
+      taxTotal: order.taxTotal,
+      shipping: order.shipping,
+      grandTotal: order.grandTotal,
+      status: order.status,
+      notes: order.notes,
+      items: items.map((i) => ({
+        productId: i.productId,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        discount: i.discount || 0,
+        taxAmount: i.taxAmount || 0,
+        total: i.total,
+      })),
+    });
 
     return { ...order, items: items as PurchaseOrderItem[] };
   }
 
   public override async delete(id: number): Promise<void> {
-    await db.execute('DELETE FROM purchase_order_items WHERE purchaseOrderId = ?', [id]);
-    await db.execute(`DELETE FROM ${this.tableName} WHERE id = ?`, [id]);
-    try {
-      await apiClient.delete(API_ENDPOINTS.PURCHASE_ORDERS.BY_ID(id));
-    } catch {
-      // offline
-    }
+    await deletePlainDocument(DOCUMENT, id);
+  }
+
+  public async syncOutboxItem(item: OutboxItem): Promise<void> {
+    await sendPlainDocument(DOCUMENT, item);
   }
 }
 

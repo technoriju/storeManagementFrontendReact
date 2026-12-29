@@ -206,7 +206,10 @@ export class CategoryRepository extends BaseRepository<Category> {
         const serverId = response.data?.id || (response.data?.data && response.data.data.id);
         if (serverId && serverId.toString() !== entity.id.toString()) {
            // Update local DB to use server ID instead of temporary local ID
+           // The list can have loaded the same record in between
+           await db.execute(`DELETE FROM categories WHERE id = ?`, [Number(serverId)]);
            await db.execute(`UPDATE categories SET id = ?, syncStatus = 'synced' WHERE id = ?`, [serverId.toString(), entity.id]);
+           await outboxRepo.rebaseEntity('categories', entity.id, Number(serverId), Number(serverId));
            syncSuccess = true;
         } else if (response.status >= 200 && response.status < 300) {
            syncSuccess = true;
@@ -233,7 +236,7 @@ export class CategoryRepository extends BaseRepository<Category> {
         error?.response?.data?.statusCode ??
         error?.statusCode ??
         error?.status;
-      if (operation === 'delete' && responseStatus >= 400 && responseStatus < 500) {
+      if (operation === 'delete' && responseStatus === 404) {
         return;
       }
       console.error(`Failed to sync category ${entity.id} with API:`, error);
@@ -324,6 +327,7 @@ export class CategoryRepository extends BaseRepository<Category> {
                 `UPDATE categories SET id = ?, backendId = ?, syncStatus = 'synced' WHERE id = ?`,
                 [item.id, item.id, pendingRow.id],
               );
+              await outboxRepo.removeForEntity('categories', Number(pendingRow.id));
               await outboxRepo.rebaseEntity('categories', Number(pendingRow.id), Number(item.id), Number(item.id));
             } else {
               await this.insert(item, false);

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { getLocalDateString } from '../../../shared/utils/dateUtils';
+import { dateError, getLocalDateString } from '../../../shared/utils/dateUtils';
+import { discountError } from '../../../shared/utils/discountCheck';
 import {
   View,
   StyleSheet,
@@ -26,6 +27,8 @@ import {
 import { useCustomers } from '../../customers/api/useCustomer';
 import { useCreateQuotation } from '../api/useQuotations';
 import { Product } from '../../products/types';
+import { billGst } from '../../../shared/utils/billGst';
+import { generateBillNumber } from '../../../shared/utils/documentNumber';
 
 interface QuotationItemRow {
   productId: number;
@@ -54,7 +57,7 @@ export const AddQuotationModal: React.FC<Props> = ({ visible, onClose }) => {
   const [customerId, setCustomerId] = useState<string>('');
   const [date, setDate] = useState<string>(() => getLocalDateString());
   const [expiryDate, setExpiryDate] = useState<string>('');
-  const [reference, setReference] = useState<string>(() => `QT-${Math.floor(100000 + Math.random() * 900000)}`);
+  const [reference, setReference] = useState<string>(() => generateBillNumber('QT'));
   const [status, setStatus] = useState<'Sent' | 'Ordered' | 'Pending'>('Sent');
   const [shipping, setShipping] = useState<string>('0');
   const [discountTotal, setDiscountTotal] = useState<string>('0');
@@ -100,7 +103,7 @@ export const AddQuotationModal: React.FC<Props> = ({ visible, onClose }) => {
   useEffect(() => {
     if (visible) {
       setDate(getLocalDateString());
-      setReference(`QT-${Math.floor(100000 + Math.random() * 900000)}`);
+      setReference(generateBillNumber('QT'));
       setErrorMessage(null);
     }
   }, [visible]);
@@ -125,7 +128,7 @@ export const AddQuotationModal: React.FC<Props> = ({ visible, onClose }) => {
   const handleSelectProduct = (product: Product) => {
     const existingIndex = items.findIndex((i) => i.productId === product.id);
     const unitPrice = Number(product.retailPrice || product.price || 0);
-    const taxRate = Number(product.gst || 0);
+    const taxRate = billGst(product);
 
     if (existingIndex >= 0) {
       const updated = [...items];
@@ -217,20 +220,26 @@ export const AddQuotationModal: React.FC<Props> = ({ visible, onClose }) => {
   }, [itemsSubtotal, itemsTax, shipping, discountTotal]);
 
   const handleSubmit = async () => {
-    if (!customerId && customers.length > 0) {
-      setErrorMessage('Please select a customer.');
+    if (!customerId) {
+      setErrorMessage(customers.length > 0 ? 'Please select a customer.' : 'There is no customer yet. Add one under Customers first.');
       return;
     }
     if (items.length === 0) {
       setErrorMessage('Please add at least one product to the quotation.');
       return;
     }
+    const wrong =
+      dateError(date, 'date') || (expiryDate && dateError(expiryDate, 'expiry date')) || discountError(items, discountTotal, itemsTax + (parseFloat(shipping) || 0));
+    if (wrong) {
+      setErrorMessage(wrong);
+      return;
+    }
 
     try {
       await createQuotationMutation.mutateAsync({
         quotation: {
-          quotationNumber: reference || `QT-${Date.now().toString().slice(-6)}`,
-          customerId: Number(customerId) || 1,
+          quotationNumber: reference || generateBillNumber('QT'),
+          customerId: Number(customerId),
           customerName: selectedCustomer?.name || 'Walk-in Customer',
           date: date || getLocalDateString(),
           expiryDate: expiryDate || undefined,

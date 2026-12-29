@@ -272,7 +272,7 @@ export const DesignationListScreen: React.FC = () => {
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       {/* Header */}
       <View style={styles.header}>
-        <View>
+        <View style={{ flexShrink: 1 }}>
           <View style={styles.titleRow}>
             <Share2 size={24} color={theme.colors.primary} style={{ marginRight: 8 }} />
             <Text style={[styles.title, { color: theme.colors.text }]}>Designations</Text>

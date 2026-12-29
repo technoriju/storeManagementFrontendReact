@@ -9,6 +9,7 @@ import {
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AdvancedTable } from '../../../shared/components/data-display/AdvancedTable';
+import { OfflineNote } from '../../../shared/components/data-display/OfflineNote';
 import {
   FileText,
   Building,
@@ -18,6 +19,8 @@ import {
   DollarSign,
 } from 'lucide-react-native';
 import { useBankAccounts, useAccountStatement } from '../api/useBankAccounts';
+import { showDate } from '../../../shared/utils/dateUtils';
+import { computePresetDates, DateFilterBar, DateRangeState } from '../../reports/components/DateFilterBar';
 
 interface AccountStatementScreenProps {
   initialAccountId?: number;
@@ -36,7 +39,11 @@ export const AccountStatementScreen: React.FC<AccountStatementScreenProps> = ({ 
     }
   }, [accounts, selectedAccountId]);
 
-  const { data: statement, isLoading, refetch } = useAccountStatement(selectedAccountId);
+  const [range, setRange] = useState<DateRangeState>({ preset: 'all', ...computePresetDates('all') });
+  const { data: statement, isLoading, refetch } = useAccountStatement(selectedAccountId, {
+    startDate: range.startDate,
+    endDate: range.endDate,
+  });
 
   const summary = statement?.summary || {
     openingBalance: 0,
@@ -55,7 +62,7 @@ export const AccountStatementScreen: React.FC<AccountStatementScreenProps> = ({ 
       flex: 1.2,
       minWidth: 100,
       render: (value: string | undefined) => {
-        const d = value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+        const d = showDate(value);
         return <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>{d}</Text>;
       },
     },
@@ -174,6 +181,11 @@ export const AccountStatementScreen: React.FC<AccountStatementScreenProps> = ({ 
         </ScrollView>
       </View>
 
+      <View style={styles.accountSelectorWrapper}>
+        <DateFilterBar currentRange={range} onChangeRange={setRange} />
+      </View>
+      <OfflineNote needsServer={range.startDate || range.endDate ? 'The statement of a period' : undefined} />
+
       {/* Account Info Bar */}
       {selectedAccount && (
         <View style={[styles.infoBanner, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
@@ -193,7 +205,7 @@ export const AccountStatementScreen: React.FC<AccountStatementScreenProps> = ({ 
       )}
 
       {/* Summary KPI Cards */}
-      <View style={[styles.kpiContainer, isMobile && styles.kpiContainerMobile]}>
+      {(statement || isLoading) && <View style={[styles.kpiContainer, isMobile && styles.kpiContainerMobile]}>
         <View style={[styles.kpiCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
           <View style={[styles.kpiIconWrapper, { backgroundColor: '#E0E7FF' }]}>
             <DollarSign size={20} color="#4F46E5" />
@@ -246,7 +258,7 @@ export const AccountStatementScreen: React.FC<AccountStatementScreenProps> = ({ 
             </Text>
           </View>
         </View>
-      </View>
+      </View>}
 
       {/* Main Table */}
       <View style={styles.tableCard}>

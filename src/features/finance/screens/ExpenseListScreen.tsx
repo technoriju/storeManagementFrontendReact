@@ -16,6 +16,7 @@ import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
+import { PaymentMethodSelect, methodLabel } from '../../../shared/components/forms/PaymentMethodSelect';
 import { Expense } from '../../../types/models';
 import {
   RefreshCw,
@@ -34,6 +35,7 @@ import {
   useDeleteExpense,
 } from '../api/useExpenses';
 import { useExpenseCategories } from '../api/useExpenseCategories';
+import { dateError, getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 
 export const ExpenseListScreen = () => {
   const theme = useTheme();
@@ -65,6 +67,7 @@ export const ExpenseListScreen = () => {
   const [category, setCategory] = useState('');
   const [date, setDate] = useState('');
   const [reference, setReference] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('');
   const [description, setDescription] = useState('');
   const [formError, setFormError] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
@@ -75,8 +78,8 @@ export const ExpenseListScreen = () => {
 
   // Calculate KPIs
   const kpis = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const thisMonthStr = new Date().toISOString().slice(0, 7);
+    const todayStr = getLocalDateString();
+    const thisMonthStr = getLocalDateString().slice(0, 7);
 
     let total = 0;
     let thisMonth = 0;
@@ -85,7 +88,7 @@ export const ExpenseListScreen = () => {
     for (const exp of expenses) {
       const amt = Number(exp.amount) || 0;
       total += amt;
-      const expDate = String(exp.date || exp.createdAt || '').slice(0, 10);
+      const expDate = getLocalDateString(exp.date || exp.createdAt);
       if (expDate === todayStr) {
         today += amt;
       }
@@ -126,8 +129,9 @@ export const ExpenseListScreen = () => {
     setEditingExpense(null);
     setAmount('');
     setCategory(categories[0]?.name || 'Rent & Lease');
-    setDate(new Date().toISOString().slice(0, 10));
+    setDate(getLocalDateString());
     setReference('');
+    setPaymentMethod('CASH');
     setDescription('');
     setFormError('');
     setIsModalVisible(true);
@@ -137,8 +141,9 @@ export const ExpenseListScreen = () => {
     setEditingExpense(exp);
     setAmount(String(exp.amount || ''));
     setCategory(exp.category || (categories[0]?.name || 'General'));
-    setDate(exp.date ? String(exp.date).slice(0, 10) : new Date().toISOString().slice(0, 10));
+    setDate(exp.date ? String(exp.date).slice(0, 10) : getLocalDateString());
     setReference(exp.reference || '');
+    setPaymentMethod(exp.paymentMethod || '');
     setDescription(exp.description || '');
     setFormError('');
     setIsModalVisible(true);
@@ -159,6 +164,11 @@ export const ExpenseListScreen = () => {
       setFormError('Please select or specify a category');
       return;
     }
+    const wrongDate = dateError(date);
+    if (wrongDate) {
+      setFormError(wrongDate);
+      return;
+    }
 
     try {
       if (editingExpense) {
@@ -167,8 +177,9 @@ export const ExpenseListScreen = () => {
           data: {
             amount: numAmount,
             category: category.trim(),
-            date: date || new Date().toISOString().slice(0, 10),
+            date: date || getLocalDateString(),
             reference: reference.trim() || undefined,
+            paymentMethod: paymentMethod || undefined,
             description: description.trim() || undefined,
           },
         });
@@ -176,8 +187,9 @@ export const ExpenseListScreen = () => {
         await addExpenseMutation.mutateAsync({
           amount: numAmount,
           category: category.trim(),
-          date: date || new Date().toISOString().slice(0, 10),
+          date: date || getLocalDateString(),
           reference: reference.trim() || undefined,
+          paymentMethod: paymentMethod || undefined,
           description: description.trim() || undefined,
         });
       }
@@ -228,7 +240,7 @@ export const ExpenseListScreen = () => {
       flex: 1.2,
       minWidth: 100,
       render: (value: string | undefined, _row: Expense) => {
-        const d = value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+        const d = showDate(value);
         return <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>{d}</Text>;
       },
     },
@@ -442,6 +454,8 @@ export const ExpenseListScreen = () => {
               >
                 <Eye size={actionIconSize} color={theme.colors.textSecondary} />
               </Pressable>
+              {/* A salary is changed on its slip (HRM > Payroll) */}
+              {!item.payrollId && (<>
               <Pressable
                 style={[styles.actionBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]}
                 onPress={() => handleOpenEdit(item)}
@@ -454,6 +468,7 @@ export const ExpenseListScreen = () => {
               >
                 <Trash2 size={actionIconSize} color="#DC2626" />
               </Pressable>
+              </>)}
             </View>
           )}
         />
@@ -519,6 +534,8 @@ export const ExpenseListScreen = () => {
             />
           </View>
 
+          <PaymentMethodSelect label="Paid by" value={paymentMethod} onSelect={setPaymentMethod} />
+
           <AppInput
             label="Expense Date (YYYY-MM-DD) *"
             placeholder="YYYY-MM-DD"
@@ -576,8 +593,12 @@ export const ExpenseListScreen = () => {
             <View style={styles.detailRow}>
               <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Date</Text>
               <Text style={[styles.detailVal, { color: theme.colors.text }]}>
-                {selectedExpense.date ? new Date(selectedExpense.date).toLocaleDateString('en-IN') : '-'}
+                {showDate(selectedExpense.date)}
               </Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Paid by</Text>
+              <Text style={[styles.detailVal, { color: theme.colors.text }]}>{methodLabel(selectedExpense.paymentMethod) || 'Not given'}</Text>
             </View>
             <View style={styles.detailRow}>
               <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Reference</Text>

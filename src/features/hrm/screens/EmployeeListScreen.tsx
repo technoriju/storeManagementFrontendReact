@@ -38,6 +38,8 @@ import {
 import { useDepartments } from '../api/useDepartments';
 import { useDesignations } from '../api/useDesignations';
 import { useShifts } from '../api/useShifts';
+import { dateError, getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
+import { contactError } from '../../../shared/utils/contactCheck';
 
 interface EmployeeListScreenProps {
   initialAction?: 'add' | 'list';
@@ -163,8 +165,8 @@ export const EmployeeListScreen: React.FC<EmployeeListScreenProps> = ({ initialA
     setDepartmentId(departments[0]?.id);
     setDesignationId(designations[0]?.id);
     setShiftId(shifts[0]?.id);
-    setJoiningDate(new Date().toISOString().split('T')[0]);
-    setSalary('40000');
+    setJoiningDate(getLocalDateString());
+    setSalary('');
     setEmploymentType('FULL_TIME');
     setStatus('ACTIVE');
     setAddress('');
@@ -183,7 +185,7 @@ export const EmployeeListScreen: React.FC<EmployeeListScreenProps> = ({ initialA
     setDepartmentId(emp.departmentId);
     setDesignationId(emp.designationId);
     setShiftId(emp.shiftId);
-    setJoiningDate(emp.joiningDate || new Date().toISOString().split('T')[0]);
+    setJoiningDate(emp.joiningDate || getLocalDateString());
     setSalary(String(emp.salary || '0'));
     setEmploymentType(emp.employmentType || 'FULL_TIME');
     setStatus(emp.status);
@@ -211,12 +213,17 @@ export const EmployeeListScreen: React.FC<EmployeeListScreenProps> = ({ initialA
       setFormError('Employee code is required');
       return;
     }
-    if (!email.trim() || !email.includes('@')) {
+    if (!email.trim()) {
       setFormError('Valid email address is required');
       return;
     }
     if (!phone.trim()) {
       setFormError('Contact phone is required');
+      return;
+    }
+    const wrong = contactError(phone, email) || (joiningDate.trim() && dateError(joiningDate, 'joining date'));
+    if (wrong) {
+      setFormError(wrong);
       return;
     }
 
@@ -367,7 +374,7 @@ export const EmployeeListScreen: React.FC<EmployeeListScreenProps> = ({ initialA
       width: 120,
       render: (val: number) => (
         <Text style={[styles.cellTextBold, { color: theme.colors.text }]}>
-          ${Number(val || 0).toLocaleString()}
+          ₹{Number(val || 0).toLocaleString()}
         </Text>
       ),
     },
@@ -390,7 +397,7 @@ export const EmployeeListScreen: React.FC<EmployeeListScreenProps> = ({ initialA
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       {/* Header */}
       <View style={styles.header}>
-        <View>
+        <View style={{ flexShrink: 1 }}>
           <View style={styles.titleRow}>
             <Users size={24} color={theme.colors.primary} style={{ marginRight: 8 }} />
             <Text style={[styles.title, { color: theme.colors.text }]}>Employees Directory</Text>
@@ -453,7 +460,7 @@ export const EmployeeListScreen: React.FC<EmployeeListScreenProps> = ({ initialA
             </View>
             <View style={styles.kpiTextCol}>
               <Text style={styles.kpiLabel}>Payroll Base</Text>
-              <Text style={[styles.kpiValue, { color: '#6D28D9' }]}>${kpis.totalSalary.toLocaleString()}</Text>
+              <Text style={[styles.kpiValue, { color: '#6D28D9' }]}>₹{kpis.totalSalary.toLocaleString()}</Text>
             </View>
           </View>
         </View>
@@ -564,7 +571,7 @@ export const EmployeeListScreen: React.FC<EmployeeListScreenProps> = ({ initialA
 
                 <View style={styles.mobileCardFooter}>
                   <Text style={[styles.cellTextBold, { color: theme.colors.text }]}>
-                    ${Number(item.salary || 0).toLocaleString()} /mo
+                    ₹{Number(item.salary || 0).toLocaleString()} /mo
                   </Text>
                   <View style={styles.actionsRow}>
                     <Pressable onPress={() => handleOpenView(item)} style={[styles.actionBtn, { backgroundColor: '#F1F5F9' }]}>
@@ -667,7 +674,7 @@ export const EmployeeListScreen: React.FC<EmployeeListScreenProps> = ({ initialA
             </View>
             <View style={styles.col}>
               <AppInput
-                label="Monthly Salary ($)"
+                label="Monthly Salary (₹)"
                 value={salary}
                 onChangeText={setSalary}
                 placeholder="45000"
@@ -832,12 +839,12 @@ export const EmployeeListScreen: React.FC<EmployeeListScreenProps> = ({ initialA
               </View>
               <View style={styles.detailRow}>
                 <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Joining Date:</Text>
-                <Text style={[styles.detailVal, { color: theme.colors.text }]}>{viewingEmp.joiningDate || '—'}</Text>
+                <Text style={[styles.detailVal, { color: theme.colors.text }]}>{showDate(viewingEmp.joiningDate)}</Text>
               </View>
               <View style={styles.detailRow}>
                 <Text style={[styles.detailKey, { color: theme.colors.textSecondary }]}>Salary / Wage:</Text>
                 <Text style={[styles.detailVal, { color: theme.colors.text, fontWeight: '700' }]}>
-                  ${Number(viewingEmp.salary || 0).toLocaleString()} / month
+                  ₹{Number(viewingEmp.salary || 0).toLocaleString()} / month
                 </Text>
               </View>
             </View>

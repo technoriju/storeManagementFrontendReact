@@ -26,6 +26,7 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
   };
   const months = data?.months || [];
 
+  const returnedText = (v: any) => (Number(v) > 0 ? `-₹${Number(v).toLocaleString()}` : '₹0');
   const maxSales = Math.max(...months.map((m: any) => m.sales || 0), 1);
 
   return (
@@ -96,13 +97,15 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
 
         {/* Table Rows */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ width: '100%' }}>
-          <View style={{ minWidth: 840, width: '100%' }}>
+          <View style={{ minWidth: 1110, width: '100%' }}>
             
             {/* Table Header */}
             <View style={[styles.rowHeader, { backgroundColor: theme.colors.background, borderBottomColor: theme.colors.divider }]}>
               <Text style={[styles.cell, { width: 110, fontWeight: '700', color: theme.colors.textSecondary }]}>MONTH</Text>
-              <Text style={[styles.cell, { width: 180, fontWeight: '700', color: theme.colors.textSecondary }]}>SALES REVENUE (₹)</Text>
-              <Text style={[styles.cell, { width: 130, fontWeight: '700', color: theme.colors.textSecondary }]}>PURCHASES (₹)</Text>
+              <Text style={[styles.cell, { width: 150, fontWeight: '700', color: theme.colors.textSecondary }]}>SALES REVENUE (₹)</Text>
+              <Text style={[styles.cell, { width: 130, fontWeight: '700', color: theme.colors.textSecondary }]}>SALES RETURNED</Text>
+              <Text style={[styles.cell, { width: 120, fontWeight: '700', color: theme.colors.textSecondary }]}>PURCHASES (₹)</Text>
+              <Text style={[styles.cell, { width: 150, fontWeight: '700', color: theme.colors.textSecondary }]}>PURCH. RETURNED</Text>
               <Text style={[styles.cell, { width: 120, fontWeight: '700', color: theme.colors.textSecondary }]}>EXPENSES (₹)</Text>
               <Text style={[styles.cell, { width: 130, fontWeight: '700', color: theme.colors.textSecondary }]}>NET PROFIT (₹)</Text>
               <Text style={[styles.cell, { width: 90, textAlign: 'right', fontWeight: '700', color: theme.colors.textSecondary }]}>MARGIN %</Text>
@@ -126,7 +129,7 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
                   </Text>
 
                   {/* Sales with visual mini-bar */}
-                  <View style={[styles.cell, { width: 180 }]}>
+                  <View style={[styles.cell, { width: 150 }]}>
                     <Text style={{ fontSize: 13, fontWeight: '600', color: theme.colors.text }}>
                       ₹{Number(m.sales).toLocaleString()}
                     </Text>
@@ -135,8 +138,16 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
                     </View>
                   </View>
 
-                  <Text style={[styles.cell, { width: 130, color: theme.colors.textSecondary, fontSize: 13 }]}>
+                  <Text style={[styles.cell, { width: 130, color: Number(m.salesReturned) > 0 ? '#F97316' : theme.colors.textSecondary, fontSize: 13 }]}>
+                    {returnedText(m.salesReturned)}
+                  </Text>
+
+                  <Text style={[styles.cell, { width: 120, color: theme.colors.textSecondary, fontSize: 13 }]}>
                     ₹{Number(m.purchases).toLocaleString()}
+                  </Text>
+
+                  <Text style={[styles.cell, { width: 150, color: Number(m.purchasesReturned) > 0 ? '#F97316' : theme.colors.textSecondary, fontSize: 13 }]}>
+                    {returnedText(m.purchasesReturned)}
                   </Text>
 
                   <Text style={[styles.cell, { width: 120, color: '#D97706', fontSize: 13 }]}>
@@ -161,11 +172,17 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
             {/* Total Footer Row */}
             <View style={[styles.row, { backgroundColor: theme.colors.background, borderTopWidth: 2, borderTopColor: theme.colors.divider }]}>
               <Text style={[styles.cell, { width: 110, fontWeight: '800', color: theme.colors.text }]}>TOTAL</Text>
-              <Text style={[styles.cell, { width: 180, fontWeight: '800', color: theme.colors.text, fontSize: 14 }]}>
+              <Text style={[styles.cell, { width: 150, fontWeight: '800', color: theme.colors.text, fontSize: 14 }]}>
                 ₹{Number(summary.totalTurnover).toLocaleString()}
               </Text>
-              <Text style={[styles.cell, { width: 130, fontWeight: '800', color: theme.colors.textSecondary, fontSize: 14 }]}>
+              <Text style={[styles.cell, { width: 130, fontWeight: '800', color: '#F97316', fontSize: 14 }]}>
+                {returnedText(summary.totalSalesReturned)}
+              </Text>
+              <Text style={[styles.cell, { width: 120, fontWeight: '800', color: theme.colors.textSecondary, fontSize: 14 }]}>
                 ₹{Number(summary.totalPurchases).toLocaleString()}
+              </Text>
+              <Text style={[styles.cell, { width: 150, fontWeight: '800', color: '#F97316', fontSize: 14 }]}>
+                {returnedText(summary.totalPurchasesReturned)}
               </Text>
               <Text style={[styles.cell, { width: 120, fontWeight: '800', color: '#D97706', fontSize: 14 }]}>
                 ₹{Number(summary.totalExpenses).toLocaleString()}

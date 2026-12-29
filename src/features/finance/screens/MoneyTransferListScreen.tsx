@@ -16,6 +16,7 @@ import { useSyncStore } from '../../../core/sync/useSyncStore';
 import { AppDialog } from '../../../shared/components/feedback/AppDialog';
 import { AppInput } from '../../../shared/components/forms/AppInput';
 import { AppButton } from '../../../shared/components/inputs/AppButton';
+import { formatApiErrorMessage } from '../../../shared/utils/errorUtils';
 import { MoneyTransfer } from '../../../types/models';
 import {
   RefreshCw,
@@ -30,6 +31,7 @@ import {
   useDeleteMoneyTransfer,
 } from '../api/useMoneyTransfers';
 import { useBankAccounts } from '../api/useBankAccounts';
+import { dateError, getLocalDateString, showDate } from '../../../shared/utils/dateUtils';
 
 export const MoneyTransferListScreen = () => {
   const theme = useTheme();
@@ -67,7 +69,7 @@ export const MoneyTransferListScreen = () => {
 
   // KPI calculations
   const kpis = useMemo(() => {
-    const thisMonthStr = new Date().toISOString().slice(0, 7);
+    const thisMonthStr = getLocalDateString().slice(0, 7);
     let total = 0;
     let thisMonth = 0;
 
@@ -108,7 +110,7 @@ export const MoneyTransferListScreen = () => {
     setFromAccountId(accounts[0]?.id || null);
     setToAccountId(accounts[1]?.id || null);
     setAmount('');
-    setTransferDate(new Date().toISOString().slice(0, 10));
+    setTransferDate(getLocalDateString());
     setReference('');
     setDescription('');
     setFormError('');
@@ -129,9 +131,21 @@ export const MoneyTransferListScreen = () => {
       setFormError('Please enter a valid transfer amount greater than 0');
       return;
     }
+    const wrongDate = dateError(transferDate);
+    if (wrongDate) {
+      setFormError(wrongDate);
+      return;
+    }
 
     const fromAcc = accounts.find((a) => a.id === fromAccountId);
     const toAcc = accounts.find((a) => a.id === toAccountId);
+    const available = Number(fromAcc?.currentBalance || 0);
+    if (numAmount > available + 0.004) {
+      setFormError(
+        `${fromAcc?.accountName} has only ₹${available.toFixed(2)}. If that is not what is really in it, set the real balance under Bank Accounts first.`,
+      );
+      return;
+    }
 
     try {
       await addTransferMutation.mutateAsync({
@@ -140,13 +154,13 @@ export const MoneyTransferListScreen = () => {
         fromAccountName: fromAcc?.accountName || `Account #${fromAccountId}`,
         toAccountName: toAcc?.accountName || `Account #${toAccountId}`,
         amount: numAmount,
-        transferDate: transferDate || new Date().toISOString().slice(0, 10),
+        transferDate: transferDate || getLocalDateString(),
         reference: reference.trim() || undefined,
         description: description.trim() || undefined,
       });
       setIsModalVisible(false);
     } catch (e: any) {
-      setFormError(e?.message || 'Failed to execute transfer');
+      setFormError(formatApiErrorMessage(e, 'Failed to execute transfer'));
     }
   };
 
@@ -191,7 +205,7 @@ export const MoneyTransferListScreen = () => {
       flex: 1.2,
       minWidth: 100,
       render: (value: string | undefined) => {
-        const d = value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+        const d = showDate(value);
         return <Text style={{ color: theme.colors.textSecondary, fontSize: 13 }}>{d}</Text>;
       },
     },
