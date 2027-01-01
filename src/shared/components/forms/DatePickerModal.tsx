@@ -8,7 +8,7 @@ import {
   Pressable,
   Platform,
 } from 'react-native';
-import { useTheme } from '../../../shared/theme/theme';
+import { useTheme } from '../../theme/theme';
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -19,18 +19,22 @@ import {
 } from 'lucide-react-native';
 import { format, isSameDay } from 'date-fns';
 
-interface DashboardDatePickerModalProps {
+interface DatePickerModalProps {
   visible: boolean;
   selectedDate: Date;
   onSelectDate: (date: Date) => void;
   onClose: () => void;
+  /** Days after this one cannot be picked */
+  maxDate?: Date;
 }
 
-export const DashboardDatePickerModal: React.FC<DashboardDatePickerModalProps> = ({
+/** Calendar to pick a day: the same on the phone and in the browser */
+export const DatePickerModal: React.FC<DatePickerModalProps> = ({
   visible,
   selectedDate,
   onSelectDate,
   onClose,
+  maxDate,
 }) => {
   const theme = useTheme();
 
@@ -47,6 +51,7 @@ export const DashboardDatePickerModal: React.FC<DashboardDatePickerModalProps> =
 
   // Format helper YYYY-MM-DD
   const formatYMD = (d: Date): string => format(d, 'yyyy-MM-dd');
+  const isAfterMax = (d: Date) => !!maxDate && formatYMD(d) > formatYMD(maxDate);
 
   // Days matrix for the current displayed month
   const calendarDays = useMemo(() => {
@@ -75,6 +80,7 @@ export const DashboardDatePickerModal: React.FC<DashboardDatePickerModalProps> =
   };
 
   const handleSelectDay = (day: Date) => {
+    if (isAfterMax(day)) return;
     onSelectDate(day);
     onClose();
   };
@@ -233,6 +239,7 @@ export const DashboardDatePickerModal: React.FC<DashboardDatePickerModalProps> =
 
               const isSelected = isSameDay(day, selectedDate);
               const isCurrentDay = isSameDay(day, today);
+              const blocked = isAfterMax(day);
 
               return (
                 <TouchableOpacity
@@ -240,6 +247,7 @@ export const DashboardDatePickerModal: React.FC<DashboardDatePickerModalProps> =
                   style={styles.dayCell}
                   onPress={() => handleSelectDay(day)}
                   activeOpacity={0.65}
+                  disabled={blocked}
                 >
                   <View
                     style={[
@@ -255,6 +263,7 @@ export const DashboardDatePickerModal: React.FC<DashboardDatePickerModalProps> =
                       style={[
                         styles.dayNumber,
                         { color: isSelected ? '#fff' : theme.colors.text },
+                        blocked && { opacity: 0.3 },
                         isSelected && { fontWeight: '800' },
                         !isSelected && isCurrentDay && { fontWeight: '700', color: theme.colors.primary },
                       ]}
@@ -276,6 +285,7 @@ export const DashboardDatePickerModal: React.FC<DashboardDatePickerModalProps> =
               <input
                 type="date"
                 defaultValue={formatYMD(selectedDate)}
+                max={maxDate ? formatYMD(maxDate) : undefined}
                 onChange={(e) => {
                   const val = e.target.value;
                   if (val && /^\d{4}-\d{2}-\d{2}$/.test(val)) {
@@ -418,7 +428,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   dayLabelText: {
-    width: 40,
+    width: `${100 / 7}%`,
     textAlign: 'center',
     fontSize: 11,
     fontWeight: '600',
@@ -426,11 +436,12 @@ const styles = StyleSheet.create({
   calendarGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
+    // Fixed columns: a short last week stays under its weekdays
+    justifyContent: 'flex-start',
     marginBottom: 4,
   },
   dayCell: {
-    width: 40,
+    width: `${100 / 7}%`,
     height: 36,
     justifyContent: 'center',
     alignItems: 'center',

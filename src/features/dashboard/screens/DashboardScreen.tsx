@@ -14,7 +14,7 @@ import { useAuthStore } from '../../../core/auth/auth.store';
 import { DashboardService, DashboardMetrics } from '../services/dashboard.service';
 import { DashboardCard } from '../components/DashboardCard';
 import { OfflineNote } from '../../../shared/components/data-display/OfflineNote';
-import { DashboardDatePickerModal } from '../components/DashboardDatePickerModal';
+import { DatePickerModal } from '../../../shared/components/forms/DatePickerModal';
 import { DashboardBarChart, DashboardDoughnutChart } from '../components/DashboardChart';
 import {
   Calendar,
@@ -552,7 +552,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
             </View>
           )}
         </View>
-        <DashboardDatePickerModal
+        <DatePickerModal
           visible={isDatePickerOpen}
           selectedDate={selectedDate}
           onSelectDate={handleSelectDate}
@@ -843,7 +843,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateTab 
           />
         </View>
       </View>
-      <DashboardDatePickerModal
+      <DatePickerModal
         visible={isDatePickerOpen}
         selectedDate={selectedDate}
         onSelectDate={handleSelectDate}

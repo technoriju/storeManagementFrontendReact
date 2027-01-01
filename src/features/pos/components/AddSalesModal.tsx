@@ -21,6 +21,7 @@ import {
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppInput } from '../../../shared/components/forms/AppInput';
+import { DateField } from '../../../shared/components/forms/DateField';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { WarehouseSelect } from '../../../shared/components/forms/WarehouseSelect';
 import { documentAsBill } from '../../../shared/utils/convertDocument';
@@ -33,7 +34,6 @@ import {
   X,
   Plus,
   Minus,
-  Calendar,
   Trash2,
   ShoppingCart,
   AlertCircle,
@@ -1335,16 +1335,7 @@ export const AddSalesModal: React.FC<Props> = ({ visible, onClose, editSaleId, f
 
                 {/* Date */}
                 <View style={{ flex: 1 }}>
-                  <AppInput
-                    label="Date *"
-                    placeholder="YYYY-MM-DD"
-                    value={date}
-                    onChangeText={setDate}
-                    style={{ paddingRight: 36 }}
-                  />
-                  <View style={styles.inputIcon}>
-                    <Calendar size={18} color={theme.colors.textSecondary} />
-                  </View>
+                  <DateField label="Date *" value={date} onChange={setDate} accessibilityLabel="Date of the bill" />
                 </View>
 
                 <WarehouseSelect value={warehouseId} onSelect={setWarehouseId} containerStyle={{ flex: 1 }} />
@@ -2655,7 +2646,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  inputIcon: { position: 'absolute', right: 12, top: 35 },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
