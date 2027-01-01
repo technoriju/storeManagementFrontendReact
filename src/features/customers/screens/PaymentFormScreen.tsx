@@ -23,6 +23,9 @@ import { nextLocalId } from '../../../shared/utils/localId';
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppSelect, AppSelectOption } from '../../../shared/components/forms/AppSelect';
+import { DateField } from '../../../shared/components/forms/DateField';
+import { dateError, getLocalDateString } from '../../../shared/utils/dateUtils';
+import { assertYearOpen } from '../../../core/repositories/yearLock';
 import { X, ArrowDownLeft, ArrowUpRight, User, Building2 } from 'lucide-react-native';
 
 const PAYMENT_METHODS: { label: string; value: PaymentMethod }[] = [
@@ -34,6 +37,9 @@ const PAYMENT_METHODS: { label: string; value: PaymentMethod }[] = [
   { label: 'Split', value: 'split' },
   { label: 'Other', value: 'other' },
 ];
+
+/** HH:MM in local time */
+const timeOf = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
 export interface PaymentFormModalProps {
   visible: boolean;
@@ -76,6 +82,9 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
+  // When the money was paid: a payment noted later keeps its real day (cash book, year-end)
+  const [payDate, setPayDate] = useState('');
+  const [payTime, setPayTime] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -88,6 +97,9 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
       setMethod('cash');
       setReference('');
       setNotes('');
+      const nowDate = new Date();
+      setPayDate(getLocalDateString(nowDate));
+      setPayTime(timeOf(nowDate));
       if (payment) {
         setActiveEntityType(payment.supplierId ? 'supplier' : 'customer');
         setActivePaymentType(payment.type);
@@ -96,6 +108,11 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
         setMethod(String(payment.method).toLowerCase() as PaymentMethod);
         setReference(payment.reference || '');
         setNotes(payment.notes || '');
+        const paid = new Date(payment.paidAt || payment.createdAt);
+        if (!isNaN(paid.getTime())) {
+          setPayDate(getLocalDateString(paid));
+          setPayTime(timeOf(paid));
+        }
       }
 
       loadParties();
@@ -165,6 +182,36 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
       return;
     }
 
+    let paidAt = '';
+    if (!payment) {
+      const wrongDate = dateError(payDate, 'payment date');
+      if (wrongDate) {
+        Alert.alert('Validation Error', wrongDate);
+        return;
+      }
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(payTime.trim())) {
+        Alert.alert('Validation Error', 'Enter the time as HH:MM (24 hour), e.g. 14:30');
+        return;
+      }
+      const [y, mo, d] = payDate.trim().split('-').map(Number);
+      const [h, mi] = payTime.trim().split(':').map(Number);
+      const picked = new Date(y, mo - 1, d, h, mi);
+      if (picked.getTime() > Date.now() + 60000) {
+        Alert.alert('Validation Error', 'The payment date and time cannot be in the future.');
+        return;
+      }
+      // Today at the current minute: the exact moment, so payments of the same minute keep their order
+      paidAt = timeOf(picked) === timeOf(new Date()) && getLocalDateString(picked) === getLocalDateString()
+        ? new Date().toISOString()
+        : picked.toISOString();
+      try {
+        await assertYearOpen(paidAt);
+      } catch (e: any) {
+        Alert.alert('Validation Error', e?.message || 'This financial year is closed.');
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
       const now = new Date().toISOString();
@@ -178,6 +225,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
         notes: notes.trim() || undefined,
         customerId: activeEntityType === 'customer' ? selectedPartyId || undefined : undefined,
         supplierId: activeEntityType === 'supplier' ? selectedPartyId || undefined : undefined,
+        paidAt,
         createdAt: now,
         updatedAt: now,
         syncStatus: 'pending_insert',
@@ -440,6 +488,37 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
                   keyboardType="numeric"
                 />
               </View>
+            </View>
+
+            {/* Payment Date & Time */}
+            <View style={styles.sectionBlock}>
+              <Text style={[styles.inputLabel, { color: theme.colors.text }]}>
+                {payment ? 'Payment Date & Time' : 'Payment Date & Time (HH:MM) *'}
+              </Text>
+              <View style={styles.dateTimeRow}>
+                <DateField
+                  value={payDate}
+                  onChange={setPayDate}
+                  maxDate={new Date()}
+                  disabled={Boolean(payment)}
+                  containerStyle={styles.dateInput}
+                  accessibilityLabel="Payment date"
+                />
+                <TextInput
+                  style={[styles.textInput, styles.timeInput, { borderColor: theme.colors.border, color: theme.colors.text }, payment && styles.inputDisabled]}
+                  value={payTime}
+                  onChangeText={setPayTime}
+                  placeholder="HH:MM"
+                  placeholderTextColor={theme.colors.textSecondary}
+                  editable={!payment}
+                  accessibilityLabel="Payment time"
+                />
+              </View>
+              {payment && (
+                <Text style={[styles.hintText, { color: theme.colors.textSecondary }]}>
+                  The date of a saved payment cannot be changed. Delete it and enter it again with the right date.
+                </Text>
+              )}
             </View>
 
             {/* Payment Method */}
@@ -719,6 +798,26 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 13,
     backgroundColor: '#fff',
+  },
+  dateTimeRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  dateInput: {
+    flex: 2,
+    width: 'auto',
+    marginBottom: 0,
+  },
+  timeInput: {
+    flex: 1,
+  },
+  inputDisabled: {
+    backgroundColor: '#F1F5F9',
+    color: '#64748B',
+  },
+  hintText: {
+    fontSize: 11,
+    marginTop: 6,
   },
   notesInput: {
     height: 70,

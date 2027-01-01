@@ -35,7 +35,7 @@ import {
   ArrowLeft,
 } from 'lucide-react-native';
 import { PaymentFormModal } from './PaymentFormScreen';
-import { showDate, showDateTime } from '../../../shared/utils/dateUtils';
+import { showDateTime } from '../../../shared/utils/dateUtils';
 
 interface Props {
   route?: any;
@@ -491,14 +491,11 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
       key: 'createdAt',
       title: 'Date & Time',
       width: 160,
-      render: (val: any, item: Payment) => {
-        const d = new Date(item.createdAt);
-        return (
-          <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>
-            {showDate(item.createdAt)} {d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-          </Text>
-        );
-      },
+      render: (val: any, item: Payment) => (
+        <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>
+          {showDateTime(item.paidAt || item.createdAt)}
+        </Text>
+      ),
     },
     {
       key: 'notes',
@@ -551,8 +548,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
     const name = isCust
       ? (item as any).customerName || (custId ? customerMap[custId]?.name : null) || (item as any).partyName || (custId ? `Customer #${custId}` : 'Customer')
       : (item as any).supplierName || (suppId ? supplierMap[suppId]?.name : null) || (item as any).partyName || (suppId ? `Supplier #${suppId}` : 'Supplier');
-    const d = new Date(item.createdAt);
-    const dateStr = `${showDate(item.createdAt)} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    const dateStr = showDateTime(item.paidAt || item.createdAt);
     const isReceive = item.type === 'receive';
 
     return (
@@ -881,7 +877,7 @@ export const PaymentHistoryScreen: React.FC<Props> = ({
 
               <View style={styles.dialogRow}>
                 <Text style={styles.dialogLabel}>Date & Time:</Text>
-                <Text style={styles.dialogVal}>{showDateTime(viewedPayment.createdAt)}</Text>
+                <Text style={styles.dialogVal}>{showDateTime(viewedPayment.paidAt || viewedPayment.createdAt)}</Text>
               </View>
 
               <View style={styles.dialogRow}>
