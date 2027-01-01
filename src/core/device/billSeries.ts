@@ -14,15 +14,16 @@ import { financialYearLabel, financialYearOf } from '../../shared/utils/financia
  * its own (its number comes from the server once), so two devices without internet never give out
  * the same number.
  */
-export type BillSeries = 'S' | 'SR' | 'PR';
+export type BillSeries = 'S' | 'SR' | 'P' | 'PR';
 
 const TABLES: Record<BillSeries, [table: string, column: string]> = {
   S: ['sales', 'invoiceNumber'],
   SR: ['sale_returns', 'returnNumber'],
+  P: ['purchases', 'invoiceNumber'],
   PR: ['purchase_returns', 'returnNumber'],
 };
 /** Used until the server has given this device its number */
-const OLD_PREFIX: Record<BillSeries, string> = { S: 'SL', SR: 'SR', PR: 'PR' };
+const OLD_PREFIX: Record<BillSeries, string> = { S: 'SL', SR: 'SR', P: 'PO', PR: 'PR' };
 
 /** Longest invoice number GST allows */
 const MAX_LENGTH = 16;

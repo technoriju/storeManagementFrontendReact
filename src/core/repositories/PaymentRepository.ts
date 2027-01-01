@@ -79,6 +79,9 @@ const config: CrudConfig<Payment> = {
     notes: e.notes,
     customerId: e.customerId,
     supplierId: e.supplierId,
+    // The day the money was paid, not the day it reached the server (a payment saved offline on
+    // 31 March must not land in the next financial year)
+    paymentDate: e.paidAt || e.createdAt,
     // Idempotency key: a retried create never records the same payment twice (audit MOB-06)
     clientRequestId: (e as any).clientRequestId || `pay:${e.id}`,
     };

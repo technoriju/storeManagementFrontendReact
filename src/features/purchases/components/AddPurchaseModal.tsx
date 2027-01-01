@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { generateDocumentNumber } from '../../../shared/utils/documentNumber';
 import { usePermissions } from '../../../core/auth/usePermissions';
 import { dateError, getLocalDateString } from '../../../shared/utils/dateUtils';
 import { discountError } from '../../../shared/utils/discountCheck';
@@ -19,6 +18,8 @@ import {
 import { useTheme } from '../../../shared/theme/theme';
 import { useResponsive } from '../../../shared/hooks/useResponsive';
 import { AppInput } from '../../../shared/components/forms/AppInput';
+import { DateField } from '../../../shared/components/forms/DateField';
+import { useBillNumber } from '../../../core/device/useBillNumber';
 import { AppSelect } from '../../../shared/components/forms/AppSelect';
 import { WarehouseSelect } from '../../../shared/components/forms/WarehouseSelect';
 import { documentAsBill } from '../../../shared/utils/convertDocument';
@@ -28,7 +29,6 @@ import { ProductSearchSelect } from '../../../shared/components/inputs/ProductSe
 import {
   X,
   Plus,
-  Calendar,
   Trash2,
   PackageCheck,
   AlertCircle,
@@ -95,7 +95,8 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
   const [supplierId, setSupplierId] = useState<string>('');
   const [warehouseId, setWarehouseId] = useState<number | undefined>(undefined);
   const [date, setDate] = useState<string>(() => getLocalDateString());
-  const [reference, setReference] = useState<string>(() => generateDocumentNumber('PO'));
+  // Same numbering as a sale bill: P3/26-27/00001. The supplier's own bill number can be typed instead.
+  const { number: reference, setNumber: setReference, reset: offerNextNumber, take: takeNumber } = useBillNumber('P', date, visible);
   const [status, setStatus] = useState<'Received' | 'Pending' | 'Ordered'>('Received');
   const [orderTax, setOrderTax] = useState<string>('0');
   const [orderDiscount, setOrderDiscount] = useState<string>('0');
@@ -233,7 +234,8 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
               setSupplierId(existingPurchase.supplierId ? String(existingPurchase.supplierId) : '');
               setWarehouseId(existingPurchase.warehouseId);
               setDate(fromOrder ? getLocalDateString() : getLocalDateString(existingPurchase.date));
-              setReference(fromOrder ? generateDocumentNumber('PO') : existingPurchase.reference || existingPurchase.invoiceNumber || `PO-${numericId}`);
+              if (fromOrder) offerNextNumber();
+              else setReference(existingPurchase.reference || existingPurchase.invoiceNumber || `PO-${numericId}`);
 
               // Populate Status
               const rawStatus = fromOrder ? 'Received' : String(existingPurchase.status || 'Received');
@@ -382,7 +384,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
         })();
       } else {
         setDate(getLocalDateString());
-        setReference(generateDocumentNumber('PO'));
+        offerNextNumber();
         setItems([]);
         setSupplierId('');
         setWarehouseId(undefined);
@@ -893,10 +895,10 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
       }
 
       const clientRequestId = `req_pur_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-      const docNumberFallback = generateDocumentNumber('PO');
+      const docNumber = await takeNumber();
       const purchasePayload = {
-        invoiceNumber: reference || docNumberFallback,
-        reference: reference || docNumberFallback,
+        invoiceNumber: docNumber,
+        reference: docNumber,
         clientRequestId,
         supplierId: effectiveSupplierId,
         supplierName: suppName || 'Unknown Supplier',
@@ -1047,16 +1049,7 @@ export const AddPurchaseModal: React.FC<Props> = ({ visible, onClose, editPurcha
 
                 {/* Date */}
                 <View style={{ flex: 1 }}>
-                  <AppInput
-                    label="Date *"
-                    placeholder="YYYY-MM-DD"
-                    value={date}
-                    onChangeText={setDate}
-                    style={{ paddingRight: 36 }}
-                  />
-                  <View style={styles.inputIcon}>
-                    <Calendar size={18} color={theme.colors.textSecondary} />
-                  </View>
+                  <DateField label="Date *" value={date} onChange={setDate} accessibilityLabel="Date of the bill" />
                 </View>
 
                 <WarehouseSelect value={warehouseId} onSelect={setWarehouseId} containerStyle={{ flex: 1 }} />
@@ -2172,7 +2165,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  inputIcon: { position: 'absolute', right: 12, top: 35 },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
